@@ -70,6 +70,63 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("先看看文件", out)
         self.assertIn("答案在这里", out)
 
+    def _run_tools(self, events) -> str:
+        """events: [(call_name, desc), (result_ok, summary), ...] 流式回放。
+
+        回放结束统一 text_end()（相当于模型开始说话），触发缓冲 flush。
+        """
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        with redirect_stdout(buffer):
+            for event in events:
+                if isinstance(event[0], str):
+                    console.tool_call(event[0], event[1])
+                else:
+                    console.tool_result(event[0], event[1])
+            console.text_end()
+        return buffer.getvalue()
+
+    def test_single_tool_keeps_two_line_style(self):
+        out = self._run_tools([
+            ("read_file", "read_file  a.py"),
+            (True, "共 10 行，显示 1-10"),
+        ])
+        lines = [l for l in out.splitlines() if l.strip()]
+        self.assertIn("● Read", lines[0])
+        self.assertTrue(lines[1].strip().startswith("└"), lines[1])
+        self.assertNotIn("× ", out)  # 单次不打计数
+
+    def test_repeated_tools_merge_into_tree(self):
+        """连续同工具调用合并为树形：一个头 + ├/└ 分支。"""
+        out = self._run_tools([
+            ("read_file", "read_file  a.py"), (True, "共 10 行，显示 1-10"),
+            ("read_file", "read_file  b.py"), (True, "共 20 行，显示 1-20"),
+            ("read_file", "read_file  c.py"), (True, "共 30 行，显示 1-30"),
+        ])
+
+        self.assertIn("× 3", out)                       # 计数
+        self.assertEqual(out.count("● Read"), 1)        # 只有一个头
+        self.assertIn("├", out)                         # 树形分支
+        self.assertIn("└", out)                         # 收尾分支
+        self.assertIn("共 30 行", out)                   # 每条结果仍在
+        lines = [l for l in out.splitlines() if "共" in l]
+        self.assertEqual(len(lines), 3)
+
+    def test_different_tool_breaks_the_batch(self):
+        """换工具立即切块：Read 一块、Bash 一块，不串树。"""
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        with redirect_stdout(buffer):
+            console.tool_call("read_file", "read_file  a.py")
+            console.tool_result(True, "共 10 行")
+            console.tool_call("run_shell", "run_shell  pytest")
+            console.tool_result(True, "3 passed")
+            console.text_end()
+        out = buffer.getvalue()
+        self.assertEqual(out.count("● Read"), 1)
+        self.assertEqual(out.count("● Bash"), 1)
+        self.assertIn("3 passed", out)
+
 
 class WidthTests(unittest.TestCase):
     def test_cjk_counts_two_columns(self):
