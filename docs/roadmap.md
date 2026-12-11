@@ -49,15 +49,17 @@ Plugins
 - 会话目录迁至 `.mini-agent/sessions/`，旧 `.agent/sessions` 兼容回退
 - 新工具：`memory_append` / `memory_read`；新命令：`/memory`
 
-### 1. Hooks（第一优先级，约 150–250 行）
+### 1. Hooks（✅ 已落地，随 v0.3.0 交付）
 
 生命周期钩子，用户自定义代码在关键节点执行：
 
 - 钩子点 5 个：`PreToolUse` / `PostToolUse` / `Stop`（答复完成前）/ `UserPromptSubmit` / `SessionStart`
-- 配置：`.mini-agent/settings.json` 的 `hooks` 字段，命令 + 匹配器（工具名/事件）
-- 语义：退出码 2 = 拦截（原因回灌给模型）；退出码 0/1 = 放行（stderr 可以进上下文）
-- **验收**：PostToolUse 钩子里配 `pytest -q <file>`，模型改完文件自动跑测试、失败信息回灌
-- 关键用例：无钩子配置时零开销；钩子崩溃不打断主循环
+- 配置：`.mini-agent/settings.json` 的 `hooks` 字段，命令 + 匹配器（工具名 glob）
+- 模板变量：`{tool}` `{path}` `{command}` `{session}` `{cwd}`
+- 语义：退出码 2 = 拦截（PreToolUse 拦调用，Stop 拦结束，原因回灌）；
+  0 = 静默放行；1 = 放行 + stderr 回灌；崩溃/超时（30s）按 1 处理，绝不断主循环
+- 验收已达成：PostToolUse 挂 pytest 类命令，模型改完文件自动跑、模型下一轮能看到结果
+  （端到端冒烟 PASS）；无配置零开销；每次触发都落 transcript（可审计）
 
 ### 2. 文件命令（约 80 行）
 
@@ -152,7 +154,8 @@ Plugins
 | --- | --- | --- |
 | v0.1.0 | 2026-12-11 | 初始内核：Loop / 8 工具 / 权限沙箱 / 压缩 / 检查点 |
 | v0.2.0 | 2026-12-11 | 自绘 TUI 全套 + 键位语义 + 配置体系 |
-| v0.3.0 | 待排 | 一期：Hooks / 文件命令 / /sessions / WebFetch |
+| v0.2.1 | 2026-12-11 | 跨对话长期记忆（MEMORY.md/每日日志/自动注入/闲聊过滤）+ docs 三件套 |
+| v0.3.0 | 进行中 | 一期：Hooks（✅ 已落地）/ 文件命令 / /sessions / WebFetch |
 | v0.4.0 | 待排 | 二期：Subagents / Skills / 项目级权限 |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
 

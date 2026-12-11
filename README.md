@@ -90,19 +90,41 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 /think    思考链展开/折叠    /exit     退出（Ctrl-D）
 ```
 
+### Hooks：把验证变成机制
+
+在 `.mini-agent/settings.json` 配置生命周期钩子，比如改完代码强制跑测试：
+
+```json
+{
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "matcher": "edit_file",
+      "command": "pytest -q {path}"
+    }
+  ]
+}
+```
+
+五个事件：`PreToolUse` / `PostToolUse` / `Stop` / `UserPromptSubmit` / `SessionStart`。
+模板变量：`{tool}` `{path}` `{command}` `{session}` `{cwd}`。
+退出码语义：2 = 拦截（原因回灌给模型）；1 = 放行 + stderr 回灌；0 = 静默。
+钩子崩溃或超时（30s）按 1 处理，永远不会打断主循环；无配置时零开销。
+
 ## 已实现的机制
 
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / **memory_append / memory_read**（共 10 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read（共 10 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收） |
+| **Hooks** | 5 个生命周期钩子：PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart；退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环；无配置零开销 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |
-| 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败都不打断进程 |
+| 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
 ## 测试
@@ -111,7 +133,7 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 python -m unittest discover -s tests -v
 ```
 
-61 个用例全部离线运行（25 个内核 + 36 个界面：策略/工具/压缩/记忆过滤与注入、输入框重绘无漂移、软折行与滚动、
+75 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -129,6 +151,7 @@ miniagent/
   session.py   会话、事件日志、检查点
   config.py    配置加载
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
+  hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
   markdown.py  流式 Markdown 渲染

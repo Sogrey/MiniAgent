@@ -17,6 +17,7 @@ from typing import Callable
 
 from . import context, memory, tools
 from .config import Config
+from .hooks import HookRunner
 from .llm import LLMClient, LLMError, LLMResponse
 from .policy import Decision, Policy
 from .session import Session
@@ -142,12 +143,42 @@ class AgentLoop:
             deny_globs=config.deny_globs,
         )
         self.session.policy = self.policy  # 供工具层复用
+        self.hooks = HookRunner(config.workspace)
+        if self.hooks.enabled:
+            self._fire_hooks("SessionStart")
         self.tool_ctx = tools.ToolContext(workspace=config.workspace, session=session, config=config)
         self.messages: list[dict] = session.load_messages() or [
             {"role": "system", "content": self.build_system_prompt()}
         ]
         self.last_repeat: tuple[str, str] | None = None
         self.repeat_count = 0
+
+    # ---------- Hooks ----------
+
+    def _fire_hooks(self, event: str, tool: str = "", args: dict | None = None) -> tuple[bool, str]:
+        """执行钩子。返回 (是否拦截, 回灌文本)。钩子崩溃/超时不打断主循环。"""
+        if not self.hooks.enabled:
+            return False, ""
+        blocked = False
+        feedback: list[str] = []
+        for hook, outcome in self.hooks.fire(
+            event, tool=tool, args=args, session_id=self.session.id
+        ):
+            self.session.append({
+                "type": "hook",
+                "event": event,
+                "tool": tool,
+                "command": hook.command,
+                "exit_code": outcome.exit_code,
+                "stdout": outcome.stdout[:400],
+                "stderr": outcome.stderr[:400],
+            })
+            if outcome.block:
+                blocked = True
+                feedback.append(f"[hook 拦截/{event}] {hook.command}\n{outcome.feedback}")
+            elif outcome.emit_feedback and outcome.feedback:
+                feedback.append(f"[hook/{event}] {outcome.feedback}")
+        return blocked, "\n".join(feedback)
 
     # ---------- 提示词 ----------
 
@@ -175,6 +206,15 @@ class AgentLoop:
     # ---------- 主循环 ----------
 
     def run(self, user_input: str) -> str:
+        blocked, hint = self._fire_hooks("UserPromptSubmit", args={"prompt": user_input})
+        if blocked:
+            self.console.info("\n[输入被 SessionStart/UserPromptSubmit 钩子拦截]")
+            self.console.info(hint)
+            return ""
+        if hint:
+            # 放行但钩子有提示：附在用户消息后，让模型看到 lint 警告类反馈
+            user_input = user_input + "\n\n" + hint
+
         self.messages.append({"role": "user", "content": user_input})
         self.session.append({"type": "user", "content": user_input})
 
@@ -213,6 +253,18 @@ class AgentLoop:
                 hook()
 
             if not response.tool_calls:
+                blocked, hint = self._fire_hooks("Stop")
+                if blocked:
+                    # Stop 钩子拦截：把原因回灌，追加一轮让模型继续修
+                    self.messages.append({
+                        "role": "user",
+                        "content": f"[hook] Stop 钩子要求继续处理：\n{hint}",
+                    })
+                    self.session.append({"type": "hook_stop_continue", "hint": hint[:400]})
+                    self.session.save_messages(self.messages)
+                    continue
+                if hint:
+                    self.console.info(hint)
                 self.session.save_messages(self.messages)
                 return response.content
 
@@ -263,6 +315,12 @@ class AgentLoop:
             self._push_tool_result(call_id, name, f"[denied] {decision.reason or '用户拒绝'}")
             return
 
+        # PreToolUse 钩子：退出码 2 拦截本次调用
+        blocked, hint = self._fire_hooks("PreToolUse", tool=name, args=args)
+        if blocked:
+            self._push_tool_result(call_id, name, f"[blocked] PreToolUse 钩子拦截了本次调用\n{hint}")
+            return
+
         # 简单死循环保护：同一调用连续 3 次，提示模型换策略
         signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
         if signature == self.last_repeat:
@@ -282,6 +340,14 @@ class AgentLoop:
         if not result.ok:
             content = content if content.startswith("[") else f"[error] {content}"
         content = context.truncate_text(content, self.config.max_output_chars, label="工具输出")
+
+        # PostToolUse 钩子：验证回路（如 pytest）；反馈拼进工具结果让模型看到
+        blocked, hint = self._fire_hooks("PostToolUse", tool=name, args=args)
+        if hint and result.ok:
+            content += "\n" + hint
+        elif hint:
+            content += "\n" + hint
+
         self._push_tool_result(call_id, name, content)
         preview = (content.splitlines() or [""])[0][:120]
         if name == "run_shell":
