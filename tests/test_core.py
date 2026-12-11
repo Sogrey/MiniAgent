@@ -12,7 +12,7 @@ from miniagent.config import Config
 from miniagent.llm import LLMResponse
 from miniagent.loop import AgentLoop, Approver
 from miniagent.policy import Policy
-from miniagent.session import Session
+from miniagent.session import Session, recent_other
 
 
 class SilentConsole:
@@ -116,6 +116,15 @@ class ToolTests(unittest.TestCase):
         self.assertTrue(result.ok, result.content)
         self.assertIn("y = 3", (self.env.workspace / "src/a.py").read_text(encoding="utf-8"))
 
+    def test_undo_deletes_newly_created_file(self):
+        """新建文件也记检查点（existed=False）：/undo 可删除它，/rewind code 不会漏。"""
+        result = tools.execute(self.env.ctx, "write_file", {"path": "fresh.py", "content": "x = 1\n"})
+        self.assertTrue(result.ok)
+        self.assertTrue((self.env.workspace / "fresh.py").exists())
+        message = self.env.session.undo_last()
+        self.assertIn("已删除新建文件", message)
+        self.assertFalse((self.env.workspace / "fresh.py").exists())
+
     def test_edit_requires_prior_read(self):
         (self.env.workspace / "b.py").write_text("a = 1\n", encoding="utf-8")
         result = tools.execute(
@@ -131,6 +140,38 @@ class ToolTests(unittest.TestCase):
         result = tools.execute(self.env.ctx, "edit_file", {"path": "c.py", "old_string": "x=1", "new_string": "x=2"})
         self.assertFalse(result.ok)
         self.assertIn("不唯一", result.content)
+
+    def test_write_broken_python_fails_verify(self):
+        """写后快检：坏语法立刻回灌 [verify] 行，不用等 REPL 启动才发现。"""
+        result = tools.execute(
+            self.env.ctx, "write_file",
+            {"path": "broken.py", "content": "def f(:\n    pass\n"},
+        )
+        self.assertTrue(result.ok)  # 文件确实写入了
+        self.assertIn("[verify] 语法检查失败", result.content)
+        self.assertFalse(result.meta.get("verify_ok"))
+
+    def test_edit_broken_python_fails_verify(self):
+        path = self.env.workspace / "good.py"
+        path.write_text("value = 1\n", encoding="utf-8")
+        tools.execute(self.env.ctx, "read_file", {"path": "good.py"})
+        result = tools.execute(
+            self.env.ctx, "edit_file",
+            {"path": "good.py", "old_string": "1", "new_string": "1 def("},
+        )
+        self.assertTrue(result.ok)
+        self.assertIn("[verify] 语法检查失败", result.content)
+
+    def test_good_python_and_non_python_pass_silently(self):
+        result = tools.execute(
+            self.env.ctx, "write_file", {"path": "fine.py", "content": "x = [i for i in range(3)]\n"}
+        )
+        self.assertNotIn("[verify]", result.content)
+        self.assertTrue(result.meta.get("verify_ok"))
+        result = tools.execute(
+            self.env.ctx, "write_file", {"path": "note.md", "content": "# 没有语法检查\n"}
+        )
+        self.assertNotIn("[verify]", result.content)
 
     def test_grep_and_list(self):
         (self.env.workspace / "src").mkdir()
@@ -352,6 +393,97 @@ class LoopTests(unittest.TestCase):
         message = self.env.session.undo_last()
         self.assertIn("已恢复", message)
         self.assertEqual(path.read_text(encoding="utf-8"), "old")
+
+    def test_list_checkpoints_panel(self):
+        """检查点面板：列出本会话全部写操作，相对路径 + 覆盖/新建。"""
+        (self.env.workspace / "sub").mkdir(exist_ok=True)
+        a = self.env.workspace / "sub" / "a.py"
+        a.write_text("old", encoding="utf-8")
+        self.env.session.checkpoint(a)
+        b = self.env.workspace / "b.txt"  # 不存在 → 新建
+        self.env.session.checkpoint(b)
+        records = self.env.session.list_checkpoints()
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]["path"], "sub/a.py")
+        self.assertTrue(records[0]["existed"])
+        self.assertEqual(records[1]["path"], "b.txt")
+        self.assertFalse(records[1]["existed"])
+
+    def test_recent_other_finds_session_within_window(self):
+        """启动提示：24h 内的其它会话可被发现，过期/排除的不出现。"""
+        import time as _time
+
+        root = self.env.session.root
+        other = root / "20261211-100000-abcd"
+        other.mkdir(parents=True)
+        hit = recent_other(root, exclude=self.env.session.id)
+        self.assertEqual(hit["id"], "20261211-100000-abcd")
+        # 排除指定会话后不再返回它（剩下的是 Env 自建会话）
+        self.assertNotEqual((recent_other(root, exclude="20261211-100000-abcd") or {}).get("id"), "20261211-100000-abcd")
+        # 过期窗口外不提示
+        old_ts = _time.time() - 48 * 3600
+        _touch = root / "20200101-000000-oldd"
+        _touch.mkdir(parents=True, exist_ok=True)
+        import os as _os
+        _os.utime(_touch, (old_ts, old_ts))
+        _os.utime(other, (old_ts, old_ts))
+        self.assertIsNone(recent_other(root, exclude=self.env.session.id, within_hours=24))
+
+    def test_turn_snapshot_tree_and_rewind(self):
+        """对话轮次快照：/tree 节点齐全；/rewind 回对话；/rewind code 连文件反向重放。"""
+        s = self.env.session
+
+        def msgs(n):
+            return [{"role": "system", "content": "sys"},
+                    {"role": "user", "content": f"任务{n}"},
+                    {"role": "assistant", "content": f"答复{n}"}]
+
+        # 轮 1：修改已有文件；轮 2：新建文件；轮 3：再修改
+        a = self.env.workspace / "a.py"
+        a.write_text("v1\n", encoding="utf-8")
+        s.save_turn_snapshot(msgs(0), 1, "第一轮任务")
+        s.checkpoint(a); a.write_text("v2\n", encoding="utf-8")
+
+        s.save_turn_snapshot(msgs(1), 2, "第二轮任务")
+        b = self.env.workspace / "b_new.py"
+        s.checkpoint(b); b.write_text("new\n", encoding="utf-8")
+
+        s.save_turn_snapshot(msgs(2), 3, "第三轮任务")
+        s.checkpoint(a); a.write_text("v3\n", encoding="utf-8")
+
+        # /tree：3 个节点，各自统计该轮写操作数
+        rows = s.list_turns()
+        self.assertEqual([r["turn"] for r in rows], [1, 2, 3])
+        self.assertEqual([r["writes"] for r in rows], [1, 1, 1])
+        self.assertEqual(rows[0]["preview"], "第一轮任务")
+
+        # 回退到第 2 轮开始前（v2 状态、b 未建），文件与对话一并回滚
+        outcome = s.rewind(2, with_files=True)
+        self.assertTrue(outcome["ok"])
+        self.assertEqual(a.read_text(encoding="utf-8"), "v2\n")   # v3 撤销
+        self.assertFalse(b.exists())                               # 新建文件删除
+        self.assertEqual(len(s.list_checkpoints()), 1)
+        # 回退后再看：轮 3 的节点已被清掉
+        self.assertEqual([r["turn"] for r in s.list_turns()], [1, 2])
+        # messages 恢复为快照内容
+        self.assertEqual(outcome["messages"][1]["content"], "任务1")
+
+        # 只回对话不动文件：另一次写入后回到对话、文件保留
+        s.checkpoint(a); a.write_text("v4\n", encoding="utf-8")
+        s.save_turn_snapshot(msgs(3), 4, "第四轮任务")
+        outcome = s.rewind(4, with_files=False)
+        self.assertTrue(outcome["ok"])
+        self.assertEqual(a.read_text(encoding="utf-8"), "v4\n")   # 文件未回滚
+        # 回退到不存在的轮次
+        outcome = s.rewind(99, with_files=False)
+        self.assertFalse(outcome["ok"])
+
+    def test_turn_snapshot_rolling_limit(self):
+        s = self.env.session
+        for i in range(1, 35):
+            s.save_turn_snapshot([{"role": "system", "content": "s"}], i, f"轮{i}")
+        snaps = list((s.dir / "turns").glob("*.json"))
+        self.assertEqual(len(snaps), 30)  # 只留最近 30 份
 
     def test_resume_messages(self):
         self.env.session.save_messages([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}])

@@ -177,9 +177,17 @@ class AgentLoop:
             if outcome.block:
                 blocked = True
                 feedback.append(f"[hook 拦截/{event}] {hook.command}\n{outcome.feedback}")
+                self._console_hint(f"[hook 拦截/{event}] {outcome.feedback.splitlines()[0] if outcome.feedback else ''}")
             elif outcome.emit_feedback and outcome.feedback:
                 feedback.append(f"[hook/{event}] {outcome.feedback}")
+                self._console_hint(f"[hook/{event}] {outcome.feedback.splitlines()[0] if outcome.feedback else ''}")
         return blocked, "\n".join(feedback)
+
+    def _console_hint(self, text: str) -> None:
+        """验证回路可见化：钩子反馈同步到终端（黄色），不回灌也看得见。"""
+        hint = getattr(self.console, "hook_hint", None)
+        if hint:
+            hint(text)
 
     # ---------- 提示词 ----------
 
@@ -341,6 +349,9 @@ class AgentLoop:
         if not result.ok:
             content = content if content.startswith("[") else f"[error] {content}"
         content = context.truncate_text(content, self.config.max_output_chars, label="工具输出")
+        if result.ok and "[verify] " in content:
+            # 写后快检失败：终端同步黄色提示，用户不用等模型修复才看到
+            self._console_hint(content.split("[verify] ", 1)[1].splitlines()[0])
 
         # PostToolUse 钩子：验证回路（如 pytest）；反馈拼进工具结果让模型看到
         blocked, hint = self._fire_hooks("PostToolUse", tool=name, args=args)
