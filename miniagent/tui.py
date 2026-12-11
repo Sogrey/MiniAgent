@@ -39,6 +39,8 @@ class Console:
         self._spin = 0
         self._think_verbose = False
         self._last_kind = ""
+        # 最近一次思考全文缓存（折叠模式下也能事后展开看）
+        self._think_text = ""
         # 连续同工具调用折叠缓冲：[(name, desc, ok, summary), ...]
         self._pending: list[tuple[str, str, bool, str]] = []
         self._pending_kind = ""  # 缓冲里的工具名（空 = 无缓冲）
@@ -62,6 +64,8 @@ class Console:
             return
         elapsed = time.time() - self._reason_start
         line = f"  ✻ 思考 {elapsed:.1f}s · {self._reason_len} 字"
+        if self._reason_len >= 40:
+            line += " · /think show 展开"
         if self._tty:
             # 结束后空一行，思考摘要与回答正文不贴在一起
             sys.stdout.write("\r\x1b[K" + theme.sgr(theme.GREY, line) + "\n\n")
@@ -78,6 +82,21 @@ class Console:
     def think_verbose(self) -> bool:
         return self._think_verbose
 
+    @property
+    def last_reasoning(self) -> str:
+        """最近一次思考的全文（至多 8k 字），没有则为空。"""
+        return self._think_text.strip()
+
+    def show_last_reasoning(self) -> None:
+        """展开最近一次思考（/think show 调用）。"""
+        text = self.last_reasoning
+        if not text:
+            print(theme.sgr(theme.GREY, "（本会话还没有思考记录）"))
+            return
+        print(theme.sgr(theme.BOLD, f"⌘ 最近一次思考 · {len(text)} 字"))
+        for line in text.splitlines():
+            print(theme.sgr(theme.GREY, "  │ " + line) if line.strip() else "")
+
     # ---------- loop 调用的接口 ----------
 
     def text(self, chunk: str) -> None:
@@ -89,6 +108,10 @@ class Console:
         self._md.feed(chunk)
 
     def reasoning(self, chunk: str) -> None:
+        # 缓存最近一次思考全文（供 /think show 回看），新一段思考从零开始攒
+        if not self._reasoning:
+            self._think_text = ""
+        self._think_text = (self._think_text + chunk)[-8_000:]
         if self._think_verbose:
             if not self._reasoning:
                 print()

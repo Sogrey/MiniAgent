@@ -70,6 +70,31 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("先看看文件", out)
         self.assertIn("答案在这里", out)
 
+    def test_last_reasoning_cached_and_shown(self):
+        """折叠模式下思考正文被缓存，/think show 可事后展开。"""
+        console = Console(color=False, footer=False)
+        with redirect_stdout(io.StringIO()):
+            console.reasoning("第一段思考：先看文件。")
+            console.text_end()
+            console.reasoning("第二段思考：改完要跑测试。")
+            console.text_end()
+        self.assertIn("改完要跑测试", console.last_reasoning)
+        self.assertNotIn("先看文件", console.last_reasoning)  # 新一段覆盖旧的
+
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            console.show_last_reasoning()
+        out = buffer.getvalue()
+        self.assertIn("⌘ 最近一次思考", out)
+        self.assertIn("第二段思考：改完要跑测试", out)
+
+    def test_show_last_reasoning_empty(self):
+        console = Console(color=False, footer=False)
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            console.show_last_reasoning()
+        self.assertIn("还没有思考记录", buffer.getvalue())
+
     def _run_tools(self, events) -> str:
         """events: [(call_name, desc), (result_ok, summary), ...] 流式回放。
 

@@ -100,10 +100,12 @@ def main(argv: list[str] | None = None) -> int:
     console = Console(color=color)
     approver = Approver(auto=cfg.auto_approve, console=console)
     loop = AgentLoop(cfg, llm, session, approver, console)
+    session_log = memory.SessionLog(cfg.workspace, session.id)
 
     def run_turn(text: str) -> None:
         before = dict(session.usage)
         turn_before = session.turn
+        msg_before = len(loop.messages)
         started = time.time()
         try:
             loop.run(text)
@@ -115,6 +117,11 @@ def main(argv: list[str] | None = None) -> int:
             session.usage["total_tokens"] - before.get("total_tokens", 0),
             session.turn - turn_before,
         )
+        # 每轮结束立即把动作迫盘到每日日志：强杀/断电最多丢当前轮
+        try:
+            session_log.log_turn(loop.messages[msg_before:])
+        except OSError as exc:
+            console.error(f"[会话日志写入失败] {exc}")
 
     def handle_command(line: str):
         """返回 "quit" 表示退出；其余情况返回 True（已处理）。"""
@@ -245,6 +252,9 @@ def main(argv: list[str] | None = None) -> int:
 
         if command.name == "/think":
             arg = rest.strip().lower()
+            if arg == "show":
+                console.show_last_reasoning()
+                return True
             if arg in ("on", "1", "true"):
                 console.set_think_verbose(True)
             elif arg in ("off", "0", "false"):
@@ -252,7 +262,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 console.set_think_verbose(not console.think_verbose)
             console.info(
-                "思考链：" + ("完整显示（灰色）" if console.think_verbose else "折叠（只显示耗时与字数）")
+                "思考链：" + ("完整显示（灰色）" if console.think_verbose else "折叠（只显示耗时与字数）"))
+                + theme.sgr(theme.GREY, "；/think show 展开最近一次思考")
             )
             return True
 
@@ -264,12 +275,11 @@ def main(argv: list[str] | None = None) -> int:
         return True
 
     def log_session_end() -> None:
-        """会话结束时把末次对话摘录进跨对话日志（确定性，不调模型）。"""
-        body = loop.messages
-        if len([m for m in body if m.get("role") == "user"]) == 0:
+        """会话退出收尾：给增量日志补结果与用量（日志块在每轮已落盘）。"""
+        if len([m for m in loop.messages if m.get("role") == "user"]) == 0:
             return  # 本会话没真正聊过，不写日志占文件
         try:
-            memory.log_session_end(cfg.workspace, session.id, body, session.usage)
+            session_log.close(loop.messages, session.usage)
         except OSError as exc:
             console.error(f"[会话日志写入失败] {exc}")
 

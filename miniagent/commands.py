@@ -27,7 +27,7 @@ COMMANDS: list[Command] = [
     Command("/model", "/model [名称]", "查看或切换模型"),
     Command("/plan", "/plan", "切换只读/计划模式（只看不改）"),
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
-    Command("/think", "/think [on|off]", "思考链：完整显示或折叠"),
+    Command("/think", "/think [on|off|show]", "思考链：完整显示或折叠；show 展开最近一次思考"),
     Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
     Command("/sessions", "/sessions", "列出历史会话（配合 --resume 恢复）"),
     Command("/fork", "/fork <序号或ID>", "分叉一个历史会话，从中间另开路线"),
