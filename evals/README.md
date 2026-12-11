@@ -54,3 +54,5 @@ python -m evals.run --offline    # 不调模型：只跑不依赖 e2e 的判定�
   回答要从 messages 里取（run.py `answer_text`）
 - 复合 shell 判定（`&&` 连接、python -c 内嵌换行）在 Windows shell 下行为不稳，
   判定命令要保持单一、简单
+
+> AI生成

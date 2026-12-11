@@ -314,7 +314,16 @@ class FakeLLM:
     def stream(self, messages, tools=None):
         step = self.script[self.index]
         self.index += 1
-        if "tool" in step:
+        if "calls" in step:
+            calls = []
+            for i, (name, args) in enumerate(step["calls"]):
+                calls.append({
+                    "id": f"call_{self.index}_{i}",
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+                })
+            yield {"type": "done", "response": LLMResponse(tool_calls=calls)}
+        elif "tool" in step:
             name, args = step["tool"]
             yield {
                 "type": "done",
@@ -342,6 +351,74 @@ class LoopTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.env.close()
+
+    def test_parallel_reads_keep_result_order(self):
+        """批量读类调用并行执行：tool 结果与 tool_calls 的 id 顺序一致。"""
+        files = {f"f{i}.py": f"value_{i} = {i}\n" for i in range(4)}
+        for name, text in files.items():
+            (self.env.workspace / name).write_text(text, encoding="utf-8")
+        llm = FakeLLM(
+            [
+                {"calls": [(f"read_file", {"path": f"f{i}.py"}) for i in range(4)]},
+                {"text": "读完了。"},
+            ]
+        )
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("把这四个文件都读一遍")
+        tool_msgs = [m for m in loop.messages if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 4)
+        # 每个 tool_call_id 对应的文件内容正确（并行不串结果）
+        callsById = {}
+        for m in loop.messages:
+            for c in m.get("tool_calls") or []:
+                callsById[c["id"]] = json.loads(c["function"]["arguments"]).get("path")
+        for msg in tool_msgs:
+            path = Path(callsById[msg["tool_call_id"]]).name
+            expected = files[path].strip()
+            self.assertIn(expected, msg["content"], f"{path} 的结果串了")
+
+    def test_write_tools_not_parallelized(self):
+        """一批里混入写/命令类：不进并行路径（串行执行，无竞态）。"""
+        llm = FakeLLM(
+            [
+                {"calls": [
+                    ("write_file", {"path": "a.txt", "content": "1"}),
+                    ("write_file", {"path": "b.txt", "content": "2"}),
+                    ("run_shell", {"command": "echo hi"}),
+                ]},
+                {"text": "done"},
+            ]
+        )
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("干三件事")
+        self.assertTrue((self.env.workspace / "a.txt").exists())
+        self.assertTrue((self.env.workspace / "b.txt").exists())
+        tool_msgs = [m for m in loop.messages if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 3)
+
+    def test_single_call_stays_serial(self):
+        """单条调用不进线程池（开销不值当，路径也不变）。"""
+        llm = FakeLLM(
+            [
+                {"tool": ("read_file", {"path": "solo.py"})},
+                {"text": "ok"},
+            ]
+        )
+        (self.env.workspace / "solo.py").write_text("x = 1\n", encoding="utf-8")
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("读 solo.py")
+        tool_msgs = [m for m in loop.messages if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 1)
+        self.assertIn("x = 1", tool_msgs[0]["content"])
 
     def test_end_to_end_loop_writes_file(self):
         llm = FakeLLM(
