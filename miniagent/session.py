@@ -2,7 +2,8 @@
 
 - transcript.jsonl：追加式事件日志，出问题可完整回放；
 - messages.json：上下文快照，支持 --resume；
-- backup/：每次写文件前的原文件快照，/undo 可回滚。
+- backup/：每次写文件前的原文件快照，/undo 可回滚；
+- turns/：对话轮次快照，/tree 查看、/rewind 回退（对话或对话+文件）。
 """
 from __future__ import annotations
 
@@ -83,6 +84,31 @@ class Session:
         with self.checkpoint_log.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+    def list_checkpoints(self) -> list[dict]:
+        """本会话全部写操作记录（ seq / 文件 / 相对路径 / 时间 ），供 /changes 展示。"""
+        if not self.checkpoint_log.is_file():
+            return []
+        records = []
+        for line in self.checkpoint_log.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            path = Path(record["path"])
+            try:
+                rel = path.relative_to(self.workspace).as_posix()
+            except ValueError:
+                rel = path.name
+            records.append({
+                "seq": record["seq"],
+                "path": rel,
+                "existed": record["existed"],
+                "mtime": datetime.fromtimestamp(record["ts"]).strftime("%H:%M:%S"),
+            })
+        return records
+
     def undo_last(self) -> str:
         if not self.checkpoint_log.is_file():
             return "没有可回滚的修改"
@@ -112,6 +138,125 @@ class Session:
         for key in self.usage:
             self.usage[key] += int(usage.get(key) or 0)
 
+    # ---------- 对话轮次快照（/tree /rewind） ----------
+
+    TURN_SNAPSHOT_LIMIT = 30  # 最多保留的轮次快照数，超出删最老
+
+    def _checkpoint_count(self) -> int:
+        if not self.checkpoint_log.is_file():
+            return 0
+        return sum(1 for line in self.checkpoint_log.read_text(encoding="utf-8").splitlines() if line.strip())
+
+    def save_turn_snapshot(self, messages: list[dict], turn_no: int, user_text: str) -> None:
+        """一轮对话开始前存快照：messages + 当时写操作水位（checkpoint 条数）。
+
+        回退到轮次 N = 恢复 messages + （可选）把 N 之后的写操作反向重放。
+        """
+        turns_dir = self.dir / "turns"
+        turns_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "turn": turn_no,
+            "preview": " ".join(user_text.split())[:80],
+            "ts": time.time(),
+            "checkpoint_cursor": self._checkpoint_count(),
+            "messages": messages,
+        }
+        (turns_dir / f"{turn_no:04d}.json").write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+        )
+        # 滚动清理：只留最近 N 份
+        snaps = sorted(turns_dir.glob("*.json"))
+        for stale in snaps[:-self.TURN_SNAPSHOT_LIMIT]:
+            stale.unlink(missing_ok=True)
+
+    def _load_turn(self, turn_no: int) -> dict | None:
+        path = self.dir / "turns" / f"{turn_no:04d}.json"
+        if not path.is_file():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+
+    def list_turns(self) -> list[dict]:
+        """轮次节点列表（供 /tree）：序号、时间、用户消息摘要、该轮写操作数。"""
+        turns_dir = self.dir / "turns"
+        if not turns_dir.is_dir():
+            return []
+        rows = []
+        snaps = sorted(turns_dir.glob("*.json"))
+        cursor_now = self._checkpoint_count()
+        for i, path in enumerate(snaps):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                continue
+            cursor_next = (
+                json.loads(snaps[i + 1].read_text(encoding="utf-8")).get("checkpoint_cursor", cursor_now)
+                if i + 1 < len(snaps)
+                else cursor_now
+            )
+            rows.append({
+                "turn": data["turn"],
+                "mtime": datetime.fromtimestamp(data["ts"]).strftime("%H:%M:%S"),
+                "preview": data.get("preview", ""),
+                "writes": max(0, cursor_next - data.get("checkpoint_cursor", cursor_now)),
+            })
+        return rows
+
+    def rewind_files_to(self, cursor: int) -> list[str]:
+        """把 cursor 之后的写操作反向重放（从新到旧恢复/删除），日志截断到 cursor。
+
+        返回被回滚的文件清单。不存在的备份（日志缺行）跳过并继续。
+        """
+        if not self.checkpoint_log.is_file():
+            return []
+        records = [json.loads(line) for line in
+                   self.checkpoint_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        rolled: list[str] = []
+        for record in reversed(records[cursor:]):
+            path = Path(record["path"])
+            try:
+                if record["existed"]:
+                    shutil.copy2(record["backup"], path)
+                    rolled.append(f"恢复 {path.name}")
+                elif path.exists():
+                    path.unlink()
+                    rolled.append(f"删除新建 {path.name}")
+            except (OSError, KeyError) as exc:
+                rolled.append(f"跳过 {path.name}（备份不可用: {exc}）")
+        self.checkpoint_log.write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in records[:cursor]) + ("\n" if records[:cursor] else ""),
+            encoding="utf-8",
+        )
+        return rolled
+
+    def rewind(self, turn_no: int, with_files: bool) -> dict:
+        """回退到轮次 turn_no 开始之前。返回 {"ok":…, "messages":…, "rolled":…, "message":…}。"""
+        snap = self._load_turn(turn_no)
+        if snap is None:
+            return {"ok": False, "message": f"找不到轮次 {turn_no} 的快照（用 /tree 查看可回退节点）"}
+        messages = snap["messages"]
+        rolled: list[str] = []
+        if with_files:
+            rolled = self.rewind_files_to(snap.get("checkpoint_cursor", 0))
+        self.save_messages(messages)
+        # 快照后的轮次节点一并清除，避免回退后残留"未来"节点
+        turns_dir = self.dir / "turns"
+        for stale in sorted(turns_dir.glob("*.json")):
+            try:
+                if json.loads(stale.read_text(encoding="utf-8")).get("turn", 0) > turn_no:
+                    stale.unlink()
+            except (json.JSONDecodeError, OSError):
+                pass
+        self.append({"type": "rewind", "turn": turn_no, "with_files": with_files})
+        return {
+            "ok": True,
+            "messages": messages,
+            "rolled": rolled,
+            "message": f"已回到第 {turn_no} 轮开始前" + ("（含文件回滚）" if with_files else "（仅对话，文件未动）"),
+        }
+
 
 def latest(root: Path) -> str | None:
     if not root.is_dir():
@@ -120,6 +265,29 @@ def latest(root: Path) -> str | None:
     if not dirs:
         return None
     return max(dirs, key=lambda d: d.stat().st_mtime).name
+
+
+def recent_other(root: Path, exclude: str, within_hours: float = 24.0) -> dict | None:
+    """最近一个其它会话（供启动提示 --resume）。超时窗口外不提示，避免噪音。"""
+    if not root.is_dir():
+        return None
+    now = time.time()
+    best = None
+    for d in root.iterdir():
+        if not d.is_dir() or d.name == exclude:
+            continue
+        mtime = d.stat().st_mtime
+        if now - mtime > within_hours * 3600:
+            continue
+        if best is None or mtime > best[1]:
+            best = (d, mtime)
+    if best is None:
+        return None
+    d, mtime = best
+    return {
+        "id": d.name,
+        "mtime": datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M"),
+    }
 
 
 def list_sessions(root: Path, limit: int = 20) -> list[dict]:

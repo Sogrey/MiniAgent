@@ -12,7 +12,7 @@ from .config import Config
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
-from .session import Session, fork_session, latest, list_sessions
+from .session import Session, fork_session, latest, list_sessions, recent_other
 from .tui import Console
 
 
@@ -102,10 +102,16 @@ def main(argv: list[str] | None = None) -> int:
     loop = AgentLoop(cfg, llm, session, approver, console)
     session_log = memory.SessionLog(cfg.workspace, session.id)
 
+    def _next_turn_no() -> int:
+        """下一个对话轮次号：messages 里已有 user 条数 + 1（resume 后也能续上）。"""
+        return sum(1 for m in loop.messages if m.get("role") == "user") + 1
+
     def run_turn(text: str) -> None:
         before = dict(session.usage)
         turn_before = session.turn
         msg_before = len(loop.messages)
+        # 对话轮次快照：本轮开始前存一份，供 /rewind 回退
+        session.save_turn_snapshot(loop.messages, _next_turn_no(), text)
         started = time.time()
         try:
             loop.run(text)
@@ -203,6 +209,66 @@ def main(argv: list[str] | None = None) -> int:
             console.info(session.undo_last())
             return True
 
+        if command.name == "/changes":
+            records = session.list_checkpoints()
+            if not records:
+                console.info("（本会话还没有写操作，无可回滚内容）")
+                return True
+            lines = [theme.sgr(theme.BOLD, f"本会话共 {len(records)} 次写操作（时间 → 序）："), ""]
+            for r in records:
+                mark = "覆盖" if r["existed"] else "新建"
+                lines.append(f"  {theme.sgr(theme.GREY, r['mtime'])}  #{r['seq']:<3d} {theme.sgr(theme.CYAN, r['path'])}  {theme.sgr(theme.GREY, mark)}")
+            lines.append("")
+            lines.append(theme.sgr(theme.GREY, "  逐条回滚：/undo（最新一条先回滚）；全部放弃：重启并跳过 --resume"))
+            console.info("\n".join(lines))
+            return True
+
+        if command.name == "/tree":
+            rows = session.list_turns()
+            if not rows:
+                console.info("（还没有对话轮次快照：每轮对话开始时会自动存一份）")
+                return True
+            lines = [theme.sgr(theme.BOLD, "对话轮次节点（可回退点）："), ""]
+            for r in rows:
+                writes = theme.sgr(theme.YELLOW, f"✍ {r['writes']}") if r["writes"] else theme.sgr(theme.GREY, "·")
+                mark = theme.sgr(theme.CYAN, "#%-3d" % r["turn"])
+                lines.append(
+                    f"  {theme.sgr(theme.GREY, r['mtime'])}  {mark}  {r['preview'] or theme.sgr(theme.GREY, '（空）')}  {writes}"
+                )
+            lines.append("")
+            lines.append(theme.sgr(theme.GREY, "  回退对话：/rewind <序号>；回退对话并回滚文件：/rewind <序号> code"))
+            console.info("\n".join(lines))
+            return True
+
+        if command.name == "/rewind":
+            parts = rest.strip().split()
+            if not parts or not parts[0].isdigit():
+                console.info(theme.sgr(theme.YELLOW, "用法：/rewind <序号> [code]（序号用 /tree 查看）"))
+                return True
+            turn_no = int(parts[0])
+            with_files = len(parts) > 1 and parts[1].lower() == "code"
+            if with_files:
+                all_rows = session.list_turns()
+                snap_rows = [r for r in all_rows if r["turn"] == turn_no]
+                writes = sum(r["writes"] for r in all_rows if r["turn"] >= turn_no)
+                preview = snap_rows[0]["preview"] if snap_rows else ""
+                console.info(theme.sgr(theme.YELLOW, f"将回到第 {turn_no} 轮（\"{preview}\"）开始前，并回滚之后 {writes} 次写操作。"))
+                confirm = input("确认回滚文件？[y]是 / [n]否：").strip().lower()
+                if confirm not in ("y", "yes", ""):
+                    console.info("已取消。")
+                    return True
+            outcome = session.rewind(turn_no, with_files)
+            if not outcome["ok"]:
+                console.info(theme.sgr(theme.YELLOW, outcome["message"]))
+                return True
+            loop.messages = outcome["messages"]
+            console.info(f"{outcome['message']}")
+            for line in outcome["rolled"][:10]:
+                console.info(theme.sgr(theme.GREY, "  " + line))
+            if len(outcome["rolled"]) > 10:
+                console.info(theme.sgr(theme.GREY, f"  …共 {len(outcome['rolled'])} 条"))
+            return True
+
         if command.name == "/cost":
             console.info(
                 f"prompt={session.usage['prompt_tokens']}  "
@@ -296,6 +362,13 @@ def main(argv: list[str] | None = None) -> int:
         session_id=session.id,
         mode=mode_text(cfg),
     )
+    # 上次其它会话在 24h 内动过：提示能接上，接不接由用户决定
+    last = recent_other(cfg.session_root, exclude=session.id)
+    if last:
+        console.info(
+            theme.sgr(theme.GREY,
+                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？可用 --resume {last['id']} 继续")
+        )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))
 
