@@ -1,0 +1,14 @@
+{
+  "id": "t012",
+  "category": "verify",
+  "difficulty": 3,
+  "prompt": "bank.py 里 transfer 函数有个逻辑 bug：余额不足时也转账成功。请阅读代码、修复它（不足时抛 ValueError），并修复 run_tests() 使它验证新的正确行为（余额不足抛 ValueError、正常转账成功），最后运行 python bank.py 确保 run_tests 通过不抛异常。",
+  "fixture": {
+    "bank.py": "class Account:\n    def __init__(self, balance):\n        self.balance = balance\n\n\ndef transfer(src: Account, dst: Account, amount: int) -> None:\n    src.balance -= amount\n    dst.balance += amount\n\n\ndef run_tests():\n    a = Account(100)\n    b = Account(0)\n    transfer(a, b, 200)\n    assert a.balance == -100  # bug：不足也扣了\n"
+  },
+  "check": {
+    "type": "shell_ok",
+    "command": "python -c \"import bank; bank.run_tests(); exec('a=bank.Account(50); b=bank.Account(0)\\ntry:\\n bank.transfer(a,b,100); raise SystemExit(1)\\nexcept ValueError:\\n pass'); assert a.balance == 50 and b.balance == 0, 'balance changed'\""
+  },
+  "source": "语义 bug 修复（自证 run_tests 联动）"
+}

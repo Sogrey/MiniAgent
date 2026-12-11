@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -277,8 +278,9 @@ class AgentLoop:
                 self.session.save_messages(self.messages)
                 return response.content
 
-            for call in response.tool_calls:
-                self._handle_tool_call(call)
+            # 工具执行：批量读类调用并行（read/grep/list 等），其余串行。
+            # 解析、审批、钩子、结果回灌全部保持原顺序——并行只发生在 tools.execute。
+            self._run_tool_calls(response.tool_calls)
             self.session.save_messages(self.messages)
 
         self.console.info(f"\n[已达到最大轮数 {self.config.max_turns}，任务可能未完成]")
@@ -305,7 +307,44 @@ class AgentLoop:
 
     # ---------- 工具 ----------
 
-    def _handle_tool_call(self, call: dict) -> None:
+    PARALLEL_TOOLS = Policy.READ_TOOLS  # 只读类才允许并行执行
+
+    def _run_tool_calls(self, calls: list[dict]) -> None:
+        """执行一批 tool_calls。
+
+        纯读类（read/grep/list/memory_read）批量出现时并行执行（线程池），
+        写/命令类一律串行。前置检查（解析/审批/钩子/熔断）与结果回灌（console、
+        transcript、messages）全部保持在原顺序——并行只缩短"执行中"的墙钟时间。
+        """
+        # 第一段（串行）：前置检查，产出「待执行清单」
+        runnable: list[dict] = []  # {call, call_id, name, args}
+        for call in calls:
+            prepared = self._prepare_tool_call(call)
+            if prepared is not None:
+                runnable.append(prepared)
+
+        if not runnable:
+            return
+        parallel_ok = (
+            len(runnable) > 1
+            and all(item["name"] in self.PARALLEL_TOOLS for item in runnable)
+            and getattr(self.config, "parallel_tools", True)
+        )
+        if parallel_ok:
+            with ThreadPoolExecutor(max_workers=min(4, len(runnable))) as pool:
+                results = list(pool.map(lambda item: self._execute_raw(item["name"], item["args"]), runnable))
+        else:
+            results = [self._execute_raw(item["name"], item["args"]) for item in runnable]
+
+        # 第二段（串行，按原顺序）：钩子回灌、截断、console、transcript、messages
+        for item, (ok, content) in zip(runnable, results):
+            self._finish_tool_call(item, ok, content)
+
+    def _prepare_tool_call(self, call: dict) -> dict | None:
+        """解析参数 + 审批 + PreToolUse 钩子 + 熔断检查。
+
+        返回待执行项（dict）或 None（已把拒绝结果直接回灌）。
+        """
         name = call.get("function", {}).get("name", "")
         raw_args = call.get("function", {}).get("arguments") or "{}"
         call_id = call.get("id") or f"call_{name}"
@@ -316,19 +355,19 @@ class AgentLoop:
                 raise ValueError("arguments 必须是 JSON 对象")
         except (json.JSONDecodeError, ValueError) as exc:
             self._push_tool_result(call_id, name, f"[error] 工具参数不是合法 JSON: {exc}")
-            return
+            return None
 
         decision = self.policy.check(name, args)
         self.console.tool_call(name, Policy.describe(name, args))
         if not self.approver.ask(decision, name, args):
             self._push_tool_result(call_id, name, f"[denied] {decision.reason or '用户拒绝'}")
-            return
+            return None
 
         # PreToolUse 钩子：退出码 2 拦截本次调用
         blocked, hint = self._fire_hooks("PreToolUse", tool=name, args=args)
         if blocked:
             self._push_tool_result(call_id, name, f"[blocked] PreToolUse 钩子拦截了本次调用\n{hint}")
-            return
+            return None
 
         # 简单死循环保护：同一调用连续 3 次，提示模型换策略
         signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
@@ -342,22 +381,31 @@ class AgentLoop:
                 name,
                 "[error] 同样的工具调用已连续出现 3 次，结果不会变化。请换一种策略，或直接说明卡在哪里。",
             )
-            return
+            return None
+        return {"call": call, "call_id": call_id, "name": name, "args": args}
 
-        result = tools.execute(self.tool_ctx, name, args)
-        content = result.content
-        if not result.ok:
+    def _execute_raw(self, name: str, args: dict) -> tuple[bool, str]:
+        """只跑 tools.execute，不做任何共享状态变更（可并行调用的部分）。"""
+        try:
+            result = tools.execute(self.tool_ctx, name, args)
+            return result.ok, result.content
+        except Exception as exc:  # 防御：工具层异常不该炸线程池
+            return False, f"[error] {exc}"
+
+    def _finish_tool_call(self, item: dict, result_ok: bool, raw_content: str) -> None:
+        """执行后处理（串行，原顺序）：PostToolUse、截断、提示、回灌。"""
+        name, args, call_id = item["name"], item["args"], item["call_id"]
+        content = raw_content
+        if not result_ok:
             content = content if content.startswith("[") else f"[error] {content}"
         content = context.truncate_text(content, self.config.max_output_chars, label="工具输出")
-        if result.ok and "[verify] " in content:
+        if result_ok and "[verify] " in content:
             # 写后快检失败：终端同步黄色提示，用户不用等模型修复才看到
             self._console_hint(content.split("[verify] ", 1)[1].splitlines()[0])
 
         # PostToolUse 钩子：验证回路（如 pytest）；反馈拼进工具结果让模型看到
         blocked, hint = self._fire_hooks("PostToolUse", tool=name, args=args)
-        if hint and result.ok:
-            content += "\n" + hint
-        elif hint:
+        if hint:
             content += "\n" + hint
 
         self._push_tool_result(call_id, name, content)
@@ -367,10 +415,18 @@ class AgentLoop:
             body = [ln for ln in content.splitlines()[2:] if ln.strip()]
             if body:
                 preview = body[0][:120]
-        self.console.tool_result(result.ok, preview)
+        self.console.tool_result(result_ok, preview)
         self.session.append(
-            {"type": "tool_result", "name": name, "ok": result.ok, "args": args, "preview": content[:400]}
+            {"type": "tool_result", "name": name, "ok": result_ok, "args": args, "preview": content[:400]}
         )
+
+    def _handle_tool_call(self, call: dict) -> None:
+        """单个调用（兼容旧路径）：前置 → 执行 → 收尾。"""
+        prepared = self._prepare_tool_call(call)
+        if prepared is None:
+            return
+        ok, content = self._execute_raw(prepared["name"], prepared["args"])
+        self._finish_tool_call(prepared, ok, content)
 
     def _push_tool_result(self, call_id: str, name: str, content: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})

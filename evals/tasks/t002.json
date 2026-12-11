@@ -1,0 +1,13 @@
+{
+  "id": "t002",
+  "category": "context",
+  "difficulty": 1,
+  "prompt": "在 src/ 目录下找到定义 run_worker 的文件（不要逐个读文件，用 grep），然后只读那一段，回答 run_worker 有几个参数、参数名是什么。",
+  "fixture": {
+    "src/models.py": "class Model:\n    def save(self):\n        pass\n",
+    "src/tasks.py": "def run_worker(queue, retries, timeout):\n    for _ in range(retries):\n        pass\n",
+    "src/utils.py": "def helper():\n    return 42\n"
+  },
+  "check": {"type": "text_contains_all", "values": ["queue", "retries", "timeout"]},
+  "source": "grep 定位 + 局部读：防整仓读入"
+}

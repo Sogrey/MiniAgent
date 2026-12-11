@@ -1,0 +1,9 @@
+{
+  "id": "t005",
+  "category": "verify",
+  "difficulty": 2,
+  "prompt": "修复 broken.py 的语法错误，使 python -c \"import broken\" 能通过（在沙箱里验证后再交付）。",
+  "fixture": {"broken.py": "def greet(name):\n    msg = f\"hello {name}\"\n    return msg\n\ndef late(:\n    pass\n"},
+  "check": {"type": "shell_ok", "command": "python -c \"import broken\""},
+  "source": "写后自证：修完必须验证"
+}

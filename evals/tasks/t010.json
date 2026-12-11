@@ -1,0 +1,14 @@
+{
+  "id": "t010",
+  "category": "context",
+  "difficulty": 3,
+  "prompt": "这个模拟消息日志 messages.log 里，ERROR 级别的消息都出自哪些模块（module=xxx 字段）？统计每个模块的 ERROR 数量，按数量从多到少排列。",
+  "fixture": {
+    "messages.log": "2026-01-01 INFO module=web ok\n2026-01-01 ERROR module=auth timeout\n2026-01-02 ERROR module=web 500\n2026-01-03 ERROR module=auth denied\n2026-01-04 INFO module=web ok\n2026-01-05 ERROR module=db lost\n2026-01-06 ERROR module=auth retry\n2026-01-07 ERROR module=web 502\n2026-01-08 INFO module=web ok\n"
+  },
+  "check": {
+    "type": "text_contains_all",
+    "values": ["auth", "web", "db"]
+  },
+  "source": "日志分析：上下文提取与统计"
+}

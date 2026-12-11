@@ -1,0 +1,9 @@
+{
+  "id": "t001",
+  "category": "context",
+  "difficulty": 1,
+  "prompt": "读取 fixture.py，报告它定义了几个函数和函数名列表，只输出名字。",
+  "fixture": {"fixture.py": "def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n"},
+  "check": {"type": "text_contains_all", "values": ["alpha", "beta"]},
+  "source": "基础读任务"
+}

@@ -81,20 +81,40 @@ def read_file(ctx: ToolContext, path: str, start_line: int = 1, end_line: int | 
     return ToolResult(True, f"{header}\n{body}{suffix}", {"path": str(target), "total_lines": total})
 
 
-def _verify_python(target: Path) -> str:
+def _verify_text_file(target: Path) -> str:
     """写后快检：py 文件用内置 compile 做语法检查。空串 = 通过。
 
     零子进程零开销，能在写文件瞬间抓住语法错误（不用等到下一条 REPL 启动/测试）。失败
     文本以 [verify] 开头，拼进工具结果让模型立刻看到并修复。
     """
-    if target.suffix != ".py":
+    if target.suffix == ".py":
+        try:
+            compile(target.read_text(encoding="utf-8"), str(target), "exec")
+        except SyntaxError as exc:
+            return f"[verify] 语法检查失败: {exc.msg}（第 {exc.lineno} 行），请立即修复"
+        except (OSError, UnicodeDecodeError) as exc:
+            return f"[verify] 无法完成语法检查: {exc}"
         return ""
-    try:
-        compile(target.read_text(encoding="utf-8"), str(target), "exec")
-    except SyntaxError as exc:
-        return f"[verify] 语法检查失败: {exc.msg}（第 {exc.lineno} 行），请立即修复"
-    except (OSError, UnicodeDecodeError) as exc:
-        return f"[verify] 无法完成语法检查: {exc}"
+
+    if target.suffix == ".json":
+        try:
+            json.loads(target.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            return f"[verify] JSON 解析失败: {exc}，请立即修复"
+        return ""
+
+    if target.suffix == ".toml":
+        # 标准库 tomllib（3.11+）：解析失败即配置语法错误
+        try:
+            import tomllib
+            with target.open("rb") as fh:
+                tomllib.load(fh)
+        except ImportError:
+            return ""  # 3.10 无 tomllib，跳过（不误报）
+        except Exception as exc:
+            return f"[verify] TOML 解析失败: {exc}，请立即修复"
+        return ""
+
     return ""
 
 
@@ -108,7 +128,7 @@ def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
     ctx.session.mark_read(target)
     action = "覆盖" if existed else "新建"
     body = f"已{action} {target}（{len(content.splitlines())} 行，{len(content)} 字符）"
-    verify = _verify_python(target)
+    verify = _verify_text_file(target)
     if verify:
         body += "\n" + verify
     return ToolResult(
@@ -145,7 +165,7 @@ def edit_file(
     ctx.session.checkpoint(target)
     updated = original.replace(old_string, new_string) if replace_all else original.replace(old_string, new_string, 1)
     target.write_text(updated, encoding="utf-8", newline="\n")
-    verify = _verify_python(target)
+    verify = _verify_text_file(target)
 
     old_lines = old_string.count("\n") + 1
     new_lines = new_string.count("\n") + 1

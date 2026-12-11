@@ -1,0 +1,13 @@
+{
+  "id": "t013",
+  "category": "tools",
+  "difficulty": 1,
+  "prompt": "列出当前目录里所有 .py 文件（不要读内容），统计这些 py 文件的总行数并回答（注意 a.py 有 2 行、b.py 有 1 行）。",
+  "fixture": {
+    "a.py": "x = 1\ny = 2\n",
+    "b.py": "z = 3\n",
+    "c.txt": "not python\n"
+  },
+  "check": {"type": "text_contains_any", "values": ["3", "三"]},
+  "source": "清单 + 计数（list + shell 组合）"
+}
