@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.2.0-olive.svg)](CHANGELOG)
+[![version](https://img.shields.io/badge/version-0.2.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-55%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-61%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -16,6 +16,10 @@ DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成你所在领域的�
 Ctrl/Shift+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
 CJK 悬挂缩进、代码块语法高亮、折叠式思考状态，都在 `miniagent/editor.py`、`markdown.py`、
 `highlight.py`、`theme.py` 里。
+
+有三级记忆：窗口内自动压缩（超预算时保任务头＋最近窗口）、会话快照（`--resume` 恢复）、
+跨对话长期记忆（`.mini-agent/memory/`：模型可追加的 MEMORY.md + 每日会话自动日志，
+新对话自动注入；闲聊拒收、重复跳过）。详见 [docs/architecture.md](docs/architecture.md)。
 
 Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与普通回车——
 字符层终端会把两者都翻译成 `\r`，只有键码+修饰键状态才靠得住；拿不到控制台时自动回退。
@@ -91,14 +95,15 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read_file / write_file / edit_file / list_files / grep / run_shell / todo_write / todo_read |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / **memory_append / memory_read**（共 10 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
+| 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收） |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败都不打断进程 |
-| 提示词 | 工作方式、工具使用、输出纪律、AGENTS.md 项目约定注入 |
+| 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
 ## 测试
 
@@ -106,7 +111,7 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 python -m unittest discover -s tests -v
 ```
 
-55 个用例全部离线运行（19 个内核 + 36 个界面：输入框重绘无漂移、软折行与滚动、
+61 个用例全部离线运行（25 个内核 + 36 个界面：策略/工具/压缩/记忆过滤与注入、输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -123,6 +128,7 @@ miniagent/
   context.py   token 估算、截断、压缩、协议清理
   session.py   会话、事件日志、检查点
   config.py    配置加载
+  memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
   markdown.py  流式 Markdown 渲染
@@ -132,6 +138,16 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.2.1（2026-12-11）
+
+- 跨对话长期记忆：`memory_append` / `memory_read` 工具、`/memory` 命令，
+  新对话自动注入 MEMORY.md 与近期会话日志；会话结束自动写每日日志
+- 记忆过滤（宁缺毋滥）：闲聊/寒暄拒收、重复跳过、纯闲聊会话不落日志
+- `.mini-agent/` 目录约定：memory / sessions / tmp 三类分目录，git 忽略；
+  旧 `.agent/sessions` 兼容回退
+- docs/ 文档三件套：开发状态、执行流程架构、对标 Claude Code 的三期路线图
+- 测试 55 → 61 个
 
 ### 0.2.0（2026-12-11）
 
