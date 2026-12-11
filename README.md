@@ -41,6 +41,29 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 > `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
 > 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.agent/sessions/`。
 
+### 配置项一览
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `base_url` | OpenAI 官方 | OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM） |
+| `model` | gpt-4o-mini | 模型名 |
+| `api_key` | 空 | 密钥；环境变量 `MINIAGENT_API_KEY` / `OPENAI_API_KEY` 优先级更高 |
+| `temperature` | 0.1 | 采样温度 |
+| `timeout` | 120 | 单次请求超时（秒） |
+| `stream` | true | 流式输出；`--no-stream` 关闭 |
+| `max_turns` | 40 | 单轮任务最大工具调用轮数 |
+| `context_budget_tokens` | 96000 | 估算 token 超过该值触发自动压缩 |
+| `keep_recent_tokens` | 24000 | 压缩时保留的最近窗口 |
+| `max_output_chars` | 12000 | 单次工具结果进上下文的字符上限（头 60% + 尾 40%） |
+| `shell` | 自动 | 留空按平台选 PowerShell / bash |
+| `allow_outside_workspace` | false | 允许访问工作区外路径（每次仍需确认） |
+| `auto_approve` | false | 自动批准写入与普通命令（高风险命令仍逐次确认）；`--yes` |
+| `read_only` | false | 只读/计划模式，禁止写入与修改命令；`--plan` |
+| `deny_globs` | 见样例 | 敏感路径规则，命中的读取/写入直接硬拒绝 |
+| `session_root` | .agent/sessions | 会话数据目录（相对路径基于工作区） |
+
+以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
+
 交互命令：输入 `/` 后按 Tab 补全，↑↓ 翻历史。
 
 ```text

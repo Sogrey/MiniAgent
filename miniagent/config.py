@@ -109,11 +109,20 @@ class Config:
         data.setdefault("api_key", _env("OPENAI_API_KEY"))
         data.update({k: v for k, v in (overrides or {}).items() if v is not None})
 
-        cfg = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        known = cls.__dataclass_fields__
+        cfg = cls(**{k: v for k, v in data.items() if k in known})
+        unknown = sorted(k for k in data if k not in known and not k.startswith("_"))
+        if unknown:
+            print(f"[config] 提示：以下配置项不被识别，已忽略 {', '.join(unknown)}")
         cfg.workspace = workspace
         cfg.temperature = float(cfg.temperature)
         cfg.max_turns = int(cfg.max_turns)
         cfg.timeout = int(cfg.timeout)
+        cfg.max_output_chars = int(cfg.max_output_chars)
+        cfg.context_budget_tokens = int(cfg.context_budget_tokens)
+        cfg.keep_recent_tokens = int(cfg.keep_recent_tokens)
+        if not isinstance(cfg.session_root, Path):
+            cfg.session_root = Path(str(cfg.session_root))
         if not cfg.session_root.is_absolute():
             cfg.session_root = workspace / cfg.session_root
         return cfg
