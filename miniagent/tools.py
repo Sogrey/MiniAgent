@@ -81,19 +81,40 @@ def read_file(ctx: ToolContext, path: str, start_line: int = 1, end_line: int | 
     return ToolResult(True, f"{header}\n{body}{suffix}", {"path": str(target), "total_lines": total})
 
 
+def _verify_python(target: Path) -> str:
+    """写后快检：py 文件用内置 compile 做语法检查。空串 = 通过。
+
+    零子进程零开销，能在写文件瞬间抓住语法错误（不用等到下一条 REPL 启动/测试）。失败
+    文本以 [verify] 开头，拼进工具结果让模型立刻看到并修复。
+    """
+    if target.suffix != ".py":
+        return ""
+    try:
+        compile(target.read_text(encoding="utf-8"), str(target), "exec")
+    except SyntaxError as exc:
+        return f"[verify] 语法检查失败: {exc.msg}（第 {exc.lineno} 行），请立即修复"
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"[verify] 无法完成语法检查: {exc}"
+    return ""
+
+
 def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
     target = ctx.session.policy.resolve(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     existed = target.exists()
-    if existed:
-        ctx.session.checkpoint(target)
+    # 覆盖与新建都记检查点：新建记 existed=False（无备份），/undo 与 /rewind code 可据此删除文件
+    ctx.session.checkpoint(target)
     target.write_text(content, encoding="utf-8", newline="\n")
     ctx.session.mark_read(target)
     action = "覆盖" if existed else "新建"
+    body = f"已{action} {target}（{len(content.splitlines())} 行，{len(content)} 字符）"
+    verify = _verify_python(target)
+    if verify:
+        body += "\n" + verify
     return ToolResult(
         True,
-        f"已{action} {target}（{len(content.splitlines())} 行，{len(content)} 字符）",
-        {"path": str(target), "created": not existed},
+        body,
+        {"path": str(target), "created": not existed, "verify_ok": not verify},
     )
 
 
@@ -124,13 +145,20 @@ def edit_file(
     ctx.session.checkpoint(target)
     updated = original.replace(old_string, new_string) if replace_all else original.replace(old_string, new_string, 1)
     target.write_text(updated, encoding="utf-8", newline="\n")
+    verify = _verify_python(target)
 
     old_lines = old_string.count("\n") + 1
     new_lines = new_string.count("\n") + 1
+    body = (
+        f"已修改 {target}：替换 {count if replace_all else 1} 处，"
+        f"行数 {old_lines} → {new_lines}"
+    )
+    if verify:
+        body += "\n" + verify
     return ToolResult(
         True,
-        f"已修改 {target}：替换 {count if replace_all else 1} 处，行数 {old_lines} → {new_lines}",
-        {"path": str(target), "replacements": count if replace_all else 1},
+        body,
+        {"path": str(target), "replacements": count if replace_all else 1, "verify_ok": not verify},
     )
 
 

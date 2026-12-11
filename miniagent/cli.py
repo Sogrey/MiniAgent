@@ -12,7 +12,7 @@ from .config import Config
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
-from .session import Session, fork_session, latest, list_sessions
+from .session import Session, fork_session, latest, list_sessions, recent_other
 from .tui import Console
 
 
@@ -85,7 +85,20 @@ def main(argv: list[str] | None = None) -> int:
         },
         config_path=args.config,
     )
-    session = make_session(cfg, args.resume)
+
+    # 会话运行器 + 重启循环：/fork go 可在同一进程内切入分叉会话，配置/状态不丢
+    resume = args.resume
+    while True:
+        code, restart = _repl(cfg, args, resume)
+        if restart:
+            resume = restart
+            continue
+        return code
+
+
+def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None]:
+    """跑一个会话的完整 REPL。返回 (退出码, 待恢复的新会话 ID)。"""
+    session = make_session(cfg, resume)
 
     llm = LLMClient(
         base_url=cfg.base_url,
@@ -102,10 +115,16 @@ def main(argv: list[str] | None = None) -> int:
     loop = AgentLoop(cfg, llm, session, approver, console)
     session_log = memory.SessionLog(cfg.workspace, session.id)
 
+    def _next_turn_no() -> int:
+        """下一个对话轮次号：messages 里已有 user 条数 + 1（resume 后也能续上）。"""
+        return sum(1 for m in loop.messages if m.get("role") == "user") + 1
+
     def run_turn(text: str) -> None:
         before = dict(session.usage)
         turn_before = session.turn
         msg_before = len(loop.messages)
+        # 对话轮次快照：本轮开始前存一份，供 /rewind 回退
+        session.save_turn_snapshot(loop.messages, _next_turn_no(), text)
         started = time.time()
         try:
             loop.run(text)
@@ -151,23 +170,41 @@ def main(argv: list[str] | None = None) -> int:
                 lines.append(f"  {mark}  {theme.sgr(theme.GREY, row['mtime'])}  {theme.sgr(theme.GREY, row['id'])}")
                 lines.append(f"        {summary}")
             lines.append("")
-            lines.append(theme.sgr(theme.GREY, "  恢复：miniagent --resume <序号或ID>；分叉：/fork <序号或ID>"))
+            lines.append(theme.sgr(theme.GREY, "  切换：/switch <序号或ID>；分叉：/fork <序号或ID> [go]；恢复（重启式）：miniagent --resume <序号或ID>"))
             console.info("\n".join(lines))
             return True
 
         if command.name == "/fork":
-            ref = rest.strip()
-            if not ref:
-                console.info(theme.sgr(theme.YELLOW, "用法：/fork <序号或ID>（用 /sessions 查看列表）"))
+            parts = rest.strip().split()
+            if not parts:
+                console.info(theme.sgr(theme.YELLOW, "用法：/fork <序号或ID> [go]（用 /sessions 查看列表；go 分叉后立即转入）"))
                 return True
+            ref = parts[0]
+            go = len(parts) > 1 and parts[1].lower() in ("go", "switch")
             try:
                 sid = resolve_session(cfg.session_root, ref)
                 new_id = fork_session(cfg.session_root, sid)
                 console.info(f"已分叉会话 {sid} → {new_id}")
                 console.info(theme.sgr(theme.GREY, f"  下次启动：miniagent --resume {new_id}"))
-            except FileNotFoundError as exc:
+                if go:
+                    return "restart", new_id  # 上层重启 REPL 进新会话
+            except FileNotFoundError:
                 console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}"))
             return True
+
+        if command.name == "/switch":
+            ref = rest.strip()
+            if not ref:
+                console.info(theme.sgr(theme.YELLOW, "用法：/switch <序号或ID>（用 /sessions 查看列表）"))
+                return True
+            try:
+                sid = resolve_session(cfg.session_root, ref)
+            except FileNotFoundError:
+                console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}"))
+                return True
+            log_session_end()
+            console.info(theme.sgr(theme.GREY, f"\n—— 切换到会话 {sid} ——\n"))
+            return ("restart", sid)
 
         if command.name == "/help":
             base = commands.help_text(console.width)
@@ -201,6 +238,91 @@ def main(argv: list[str] | None = None) -> int:
 
         if command.name == "/undo":
             console.info(session.undo_last())
+            return True
+
+        if command.name == "/changes":
+            records = session.list_checkpoints()
+            if not records:
+                console.info("（本会话还没有写操作，无可回滚内容）")
+                return True
+            lines = [theme.sgr(theme.BOLD, f"本会话共 {len(records)} 次写操作（时间 → 序）："), ""]
+            for r in records:
+                mark = "覆盖" if r["existed"] else "新建"
+                lines.append(f"  {theme.sgr(theme.GREY, r['mtime'])}  #{r['seq']:<3d} {theme.sgr(theme.CYAN, r['path'])}  {theme.sgr(theme.GREY, mark)}")
+            lines.append("")
+            lines.append(theme.sgr(theme.GREY, "  回滚最新一次写：/undo；撤销整轮对话（含文件）：/rewind；面板实时反映剩余写操作"))
+            console.info("\n".join(lines))
+            return True
+
+        if command.name == "/tree":
+            rows = session.list_turns()
+            if not rows:
+                console.info("（还没有对话轮次快照：每轮对话开始时会自动存一份）")
+                return True
+            lines = [theme.sgr(theme.BOLD, "对话轮次节点（可回退点）："), ""]
+            for r in rows:
+                mark = theme.sgr(theme.CYAN, "#%-3d" % r["turn"])
+                writes = theme.sgr(theme.YELLOW, f"✍ {r['writes']}") if r["writes"] else ""
+                latest = theme.sgr(theme.YELLOW, " ◀ 撤销一步到此") if r["turn"] == rows[-1]["turn"] else ""
+                lines.append(
+                    f"  {theme.sgr(theme.GREY, r['mtime'])}  {mark}  {r['preview'] or theme.sgr(theme.GREY, '（空）')}"
+                    f"  {writes}"
+                    f"  {latest}"
+                )
+            lines.append("")
+            lines.append(theme.sgr(theme.GREY, "  撤销一步：/rewind；回退到指定轮：/rewind <序号>（默认连文件回滚；chat 只回对话）"))
+            console.info("\n".join(lines))
+            return True
+
+        if command.name == "/rewind":
+            parts = rest.strip().split()
+            # 参数序：/rewind [序号] [chat]，序号缺省 = 撤销最近一轮
+            all_rows = session.list_turns()
+            chat_only = "chat" in (p.lower() for p in parts)
+            nums = [p for p in parts if p.isdigit()]
+            if nums:
+                turn_no = int(nums[0])
+            elif parts and not chat_only:
+                console.info(theme.sgr(theme.YELLOW, "用法：/rewind [序号] [chat]（缺省撤销最近一轮；序号用 /tree 查看；默认连文件回滚）"))
+                return True
+            else:
+                if not all_rows:
+                    console.info(theme.sgr(theme.YELLOW, "还没有可回退的对话轮次（用 /tree 查看）"))
+                    return True
+                turn_no = all_rows[-1]["turn"]
+            # 默认连文件一起回滚；chat = 只回对话不动文件
+            with_files = not chat_only
+            if with_files:
+                snap_rows = [r for r in all_rows if r["turn"] == turn_no]
+                writes = sum(r["writes"] for r in all_rows if r["turn"] >= turn_no)
+                preview = snap_rows[0]["preview"] if snap_rows else ""
+                console.info(theme.sgr(theme.YELLOW, f"将回到第 {turn_no} 轮（\"{preview}\"）开始前，并回滚之后 {writes} 次写操作。"))
+                confirm = input("确认回滚文件？[y]是 / [n]否：").strip().lower()
+                if confirm not in ("y", "yes", ""):
+                    console.info("已取消。")
+                    return True
+            outcome = session.rewind(turn_no, with_files)
+            if not outcome["ok"]:
+                console.info(theme.sgr(theme.YELLOW, outcome["message"]))
+                return True
+            loop.messages = outcome["messages"]
+            console.info(f"{outcome['message']}")
+            for item in outcome["rolled"][:10]:
+                console.info(theme.sgr(theme.GREY, f"  {item['action']} {Path(item['path']).name}"))
+            if len(outcome["rolled"]) > 10:
+                console.info(theme.sgr(theme.GREY, f"  …共 {len(outcome['rolled'])} 条"))
+            # 给模型注入回退说明（user 角色承载，兼容所有后端）：模型看到后不会重走被撤销的老路
+            files = [f"{item['action']}:{Path(item['path']).name}" for item in outcome["rolled"]]
+            notice = (
+                "[系统通知] 用户已回退对话到更早的节点"
+                + (f"，并回滚了 {len(outcome['rolled'])} 次文件修改（{'；'.join(files[:6])}）。"
+                   "刚才那轮的做法已被否定。请换一个思路，不要重复刚被撤销的方案；涉及文件改动时先重新读取当前内容。"
+                   if with_files and files else
+                   "（文件未回滚，磁盘保持现状）。刚才那轮回答已被移除，如需继续涉及那些文件，请先重新读取确认现状。")
+            )
+            loop.messages.append({"role": "user", "content": notice})
+            session.save_messages(loop.messages)
+            console.info(theme.sgr(theme.GREY, "  （已向模型注入回退说明，下一轮不会重走老路）"))
             return True
 
         if command.name == "/cost":
@@ -283,10 +405,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             run_turn(args.prompt)
         except KeyboardInterrupt:
-            return 130
+            return 130, None
         finally:
             log_session_end()
-        return 0
+        return 0, None
 
     console.banner(
         version=VERSION,
@@ -296,6 +418,13 @@ def main(argv: list[str] | None = None) -> int:
         session_id=session.id,
         mode=mode_text(cfg),
     )
+    # 上次其它会话在 24h 内动过：提示能接上，接不接由用户决定
+    last = recent_other(cfg.session_root, exclude=session.id)
+    if last:
+        console.info(
+            theme.sgr(theme.GREY,
+                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？可用 --resume {last['id']} 继续")
+        )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))
 
@@ -306,11 +435,11 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             console.info("\n再见。")
             log_session_end()
-            return 0
+            return 0, None
         if line is None:
             console.info("\n再见。")
             log_session_end()
-            return 0
+            return 0, None
 
         text = line.strip()
         if not text:
@@ -319,7 +448,12 @@ def main(argv: list[str] | None = None) -> int:
             outcome = handle_command(text)
             if outcome == "quit":
                 log_session_end()
-                return 0
+                return 0, None
+            if isinstance(outcome, tuple) and outcome[0] == "restart":
+                # /fork go：收尾当前会话，同一进程转入分叉会话
+                log_session_end()
+                console.info(theme.sgr(theme.GREY, f"\n—— 切换到会话 {outcome[1]} ——\n"))
+                return None, outcome[1]
             continue
 
         try:

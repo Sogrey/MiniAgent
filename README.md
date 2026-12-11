@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.3.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.3.2-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-100%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -147,6 +147,8 @@ description: 部署到指定环境
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
+| **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
+| **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
 ## 测试
@@ -155,7 +157,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-100 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+108 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -183,6 +185,19 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.3.2（2026-12-12）
+
+- 写后快检（验证回路）：write/edit .py 后内置 compile 语法检查，失败立即回灌
+  `[verify]` 行（终端同步黄色提示），模型下一轮立即修复
+- 对话轮次快照（状态隔离）：每轮开始前自动存快照（messages + 写操作水位，保留 30 份）；
+  `/tree` 列出节点（时间/用户消息摘要/该轮写操作数，最新节点标 ◀ 撤销一步到此）；
+  `/rewind` 序号可省（缺省撤销最近一轮），默认连文件反向重放回滚（有确认），
+  `chat` 只回对话不动文件
+- 钩子反馈可见化：钩子产出反馈时终端同步黄色提示，不再只在上下文里静默传递
+- `/changes` 列出本会话全部写操作；启动时提示 24h 内未收尾的其它会话（--resume 可接上）
+- 修复：write_file 新建文件不记检查点，导致 /undo 无法删除新建文件、回退会漏删
+- 测试 100 → 108 个
 
 ### 0.3.1（2026-12-11）
 

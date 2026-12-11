@@ -21,6 +21,9 @@ COMMANDS: list[Command] = [
     Command("/clear", "/clear", "清空上下文，开始新话题"),
     Command("/compact", "/compact", "立即压缩上下文"),
     Command("/undo", "/undo", "回滚最近一次文件修改"),
+    Command("/changes", "/changes", "列出本会话全部写操作（配合 /undo）"),
+    Command("/tree", "/tree", "查看对话轮次节点（可回退点）"),
+    Command("/rewind", "/rewind [序号] [chat]", "撤销最近一轮对话（默认连文件回滚）；带序号回退到指定轮；chat 只回对话"),
     Command("/cost", "/cost", "查看本会话 token 用量"),
     Command("/todo", "/todo", "查看 Agent 维护的任务清单"),
     Command("/config", "/config", "查看当前配置"),
@@ -30,7 +33,8 @@ COMMANDS: list[Command] = [
     Command("/think", "/think [on|off]", "思考链：直显（浅灰，默认）或静默（仅摘要行）"),
     Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
     Command("/sessions", "/sessions", "列出历史会话（配合 --resume 恢复）"),
-    Command("/fork", "/fork <序号或ID>", "分叉一个历史会话，从中间另开路线"),
+    Command("/fork", "/fork <序号或ID> [go]", "分叉历史会话另开路线；go 分叉后立即转入"),
+    Command("/switch", "/switch <序号或ID>", "切换到历史会话（当前会话如常保存）"),
     Command("/exit", "/exit", "退出（同 /quit）", ("/quit",)),
 ]
 
