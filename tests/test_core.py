@@ -24,6 +24,21 @@ class SilentConsole:
     def error(self, text): pass
 
 
+class SanityTests(unittest.TestCase):
+    """所有模块必须可导入可解析——REPL 入口不进测试网也要保语法。"""
+
+    def test_all_modules_compile(self):
+        import ast
+        import miniagent
+
+        pkg_dir = Path(miniagent.__file__).parent
+        modules = sorted(pkg_dir.glob("*.py"))
+        self.assertGreater(len(modules), 10)
+        for path in modules:
+            with self.subTest(module=path.name):
+                ast.parse(path.read_text(encoding="utf-8"))
+
+
 class Env:
     def __init__(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

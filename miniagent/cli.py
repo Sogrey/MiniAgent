@@ -262,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 console.set_think_verbose(not console.think_verbose)
             console.info(
-                "思考链：" + ("完整显示（灰色）" if console.think_verbose else "折叠（只显示耗时与字数）"))
+                "思考链：" + ("完整显示（灰色）" if console.think_verbose else "折叠（只显示耗时与字数）")
                 + theme.sgr(theme.GREY, "；/think show 展开最近一次思考")
             )
             return True

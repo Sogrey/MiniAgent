@@ -70,7 +70,7 @@ class Console:
             # 结束后空一行，思考摘要与回答正文不贴在一起
             sys.stdout.write("\r\x1b[K" + theme.sgr(theme.GREY, line) + "\n\n")
         else:
-            print(theme.sgr(theme.GREY, line))
+            print(theme.sgr(theme.GREY, line), flush=True)
         sys.stdout.flush()
         self._reasoning = False
 
@@ -91,11 +91,11 @@ class Console:
         """展开最近一次思考（/think show 调用）。"""
         text = self.last_reasoning
         if not text:
-            print(theme.sgr(theme.GREY, "（本会话还没有思考记录）"))
+            print(theme.sgr(theme.GREY, "（本会话还没有思考记录）"), flush=True)
             return
-        print(theme.sgr(theme.BOLD, f"⌘ 最近一次思考 · {len(text)} 字"))
+        print(theme.sgr(theme.BOLD, f"⌘ 最近一次思考 · {len(text)} 字"), flush=True)
         for line in text.splitlines():
-            print(theme.sgr(theme.GREY, "  │ " + line) if line.strip() else "")
+            print(theme.sgr(theme.GREY, "  │ " + line) if line.strip() else "", flush=True)
 
     # ---------- loop 调用的接口 ----------
 
@@ -192,7 +192,7 @@ class Console:
         total = len(batch)
         suffix = theme.sgr(theme.GREY, f"  × {total}") if total > 1 else ""
         lead = "" if self._last_kind in ("", "banner") else "\n"
-        print(lead + "  " + head + ("  " + theme.sgr(theme.GREY, batch[0][1]) if total == 1 and batch[0][1] else "") + suffix)
+        print(lead + "  " + head + ("  " + theme.sgr(theme.GREY, batch[0][1]) if total == 1 and batch[0][1] else "") + suffix, flush=True)
 
         for i, (name, rest, ok, summary) in enumerate(batch):
             last = i == total - 1
@@ -201,14 +201,14 @@ class Console:
             body = theme.sgr(theme.DIM if ok else theme.RED, summary)
             if total == 1:
                 # 单次：保持原两行样式
-                print("  " + theme.sgr(theme.GREY, "└") + " " + body)
+                print("  " + theme.sgr(theme.GREY, "└") + " " + body, flush=True)
             else:
-                print("  " + branch + " " + ok_mark + " " + body)
+                print("  " + branch + " " + ok_mark + " " + body, flush=True)
 
     def info(self, text: str) -> None:
         self._flush_pending()
         self._md.flush()
-        print(theme.sgr(theme.GREY, text))
+        print(theme.sgr(theme.GREY, text), flush=True)
 
     def error(self, text: str) -> None:
         self._flush_pending()
@@ -233,7 +233,7 @@ class Console:
         if turns:
             bits.append(f"{turns} 轮")
         print()
-        print(theme.sgr(theme.GREY, "  · " + " · ".join(bits)))
+        print(theme.sgr(theme.GREY, "  · " + " · ".join(bits)), flush=True)
 
     def banner(
         self,
