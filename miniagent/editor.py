@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections import deque
 
 from . import theme
 
@@ -25,6 +26,77 @@ class Completer:
 
     def complete(self, text: str, cursor: int) -> tuple[list[tuple[str, str]], int]:
         return [], cursor
+
+
+class _WindowsKeyReader:
+    """用 ReadConsoleInputW 读取原始按键事件。
+
+    为什么不用 msvcrt.getwch：它只返回字符，而终端常把 Ctrl+Enter 也翻译成 '\\r'，
+    "回车发送 / Ctrl+回车换行"就分不出来。原始事件里有 VK_RETURN + Ctrl 修饰键
+    状态，与字符无关，才靠得住。拿不到控制台（管道、SSH 等）时返回 available=False，
+    由调用方回退 msvcrt。
+    """
+
+    VK_END, VK_HOME, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_DELETE = (
+        0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E,
+    )
+    VK_RETURN = 0x0D
+    CTRL = 0x0004 | 0x0008  # RIGHT_CTRL_PRESSED | LEFT_CTRL_PRESSED
+    SHIFT = 0x0010
+
+    def __init__(self) -> None:
+        import ctypes
+        import ctypes.wintypes as wintypes
+
+        self._ctypes = ctypes
+        self._wintypes = wintypes
+        self._handles = {}
+
+        class KEY_EVENT_RECORD(ctypes.Structure):
+            _fields_ = [
+                ("bKeyDown", wintypes.BOOL),
+                ("wRepeatCount", wintypes.WORD),
+                ("wVirtualKeyCode", wintypes.WORD),
+                ("wVirtualScanCode", wintypes.WORD),
+                ("uChar", wintypes.WCHAR),
+                ("dwControlKeyState", wintypes.DWORD),
+            ]
+
+        class INPUT_RECORD(ctypes.Structure):
+            _fields_ = [("EventType", wintypes.WORD), ("Event", KEY_EVENT_RECORD)]
+
+        self._record_type = INPUT_RECORD
+        self._kernel32 = ctypes.windll.kernel32
+        self._handle = self._kernel32.GetStdHandle(-10)  # STD_INPUT_HANDLE
+        self._pending: deque = deque()
+
+    def available(self) -> bool:
+        """stdin 是真实控制台才能读键事件，否则回退 msvcrt。"""
+        if not self._handle or self._handle in (-1, self._ctypes.c_void_p(-1).value):
+            return False
+        mode = self._wintypes.DWORD(0)
+        return bool(self._kernel32.GetConsoleMode(self._handle, self._ctypes.byref(mode)))
+
+    def _fill(self) -> None:
+        batch = (self._record_type * 64)()
+        count = self._wintypes.DWORD(0)
+        ok = self._kernel32.ReadConsoleInputW(
+            self._handle, batch, 64, self._ctypes.byref(count)
+        )
+        if not ok:
+            raise OSError("ReadConsoleInputW 调用失败")
+        for i in range(count.value):
+            record = batch[i]
+            if record.EventType != 0x0001:  # 只关心 KEY_EVENT
+                continue
+            if record.Event.bKeyDown:
+                self._pending.append(record.Event)
+
+    def next_event(self):
+        """阻塞取下一个按键按下事件。"""
+        while not self._pending:
+            self._fill()
+        return self._pending.popleft()
 
 
 class _State:
@@ -362,6 +434,10 @@ class LineEditor:
     # ---------- Windows ----------
 
     def _loop_windows(self, state: _State) -> tuple[str, str]:
+        # 优先原始键事件：只有它能区分 Ctrl+回车 与 回车
+        reader = self._make_key_reader()
+        if reader is not None:
+            return self._loop_windows_events(state, reader)
         import msvcrt
 
         while True:
@@ -380,6 +456,74 @@ class LineEditor:
                 if result:
                     return result
             state.redraw()
+
+    @staticmethod
+    def _make_key_reader():
+        try:
+            reader = _WindowsKeyReader()
+            return reader if reader.available() else None
+        except Exception:  # noqa: BLE001 - 拿不到控制台就回退 msvcrt
+            return None
+
+    def _loop_windows_events(self, state: _State, reader) -> tuple[str, str]:
+        while True:
+            key = self._translate_key_event(reader)
+            if key is None:
+                continue
+            result = state.handle(*key)
+            if result:
+                return result
+            reader_pending = len(reader._pending) if hasattr(reader, "_pending") else 0
+            while reader_pending:
+                key = self._translate_key_event(reader)
+                reader_pending -= 1
+                if key is None:
+                    continue
+                result = state.handle(*key)
+                if result:
+                    return result
+            state.redraw()
+
+    @staticmethod
+    def _translate_key_event(reader) -> tuple[str, str] | None:
+        """把一个原始键事件翻译成 (kind, data)。事件回车/修饰键状态判断换行。"""
+        event = reader.next_event()
+        ctrl = bool(event.dwControlKeyState & _WindowsKeyReader.CTRL)
+        shift = bool(event.dwControlKeyState & _WindowsKeyReader.SHIFT)
+        vk = event.wVirtualKeyCode
+        ch = event.uChar or ""
+
+        if vk == _WindowsKeyReader.VK_RETURN:
+            # 与终端字符翻译无关：Ctrl/Shift 按住就是换行，否则发送
+            return ("newline" if (ctrl or shift) else "enter"), ""
+        vk_map = {
+            _WindowsKeyReader.VK_HOME: "home",
+            _WindowsKeyReader.VK_END: "end",
+            _WindowsKeyReader.VK_LEFT: "left",
+            _WindowsKeyReader.VK_RIGHT: "right",
+            _WindowsKeyReader.VK_UP: "up",
+            _WindowsKeyReader.VK_DOWN: "down",
+            _WindowsKeyReader.VK_DELETE: "delete",
+        }
+        if vk in vk_map:
+            return vk_map[vk], ""
+        if not ch:
+            return None  # 纯修饰键等无字符事件
+
+        control_chars = {
+            "\x03": "interrupt", "\x04": "eof", "\x08": "backspace",
+            "\t": "tab", "\x1b": "esc", "\x15": "kill",
+            "\x0c": "clear", "\x01": "home", "\x05": "end",
+        }
+        if ch in control_chars:
+            return control_chars[ch], ""
+        if ch >= " ":
+            # 非 BMP 字符是两个代理对事件，补读低代理拼回去
+            if "\ud800" <= ch <= "\udbff":
+                low = reader.next_event()
+                ch += low.uChar or ""
+            return "text", ch
+        return None
 
     @staticmethod
     def _windows_key(msvcrt) -> tuple[str, str] | None:

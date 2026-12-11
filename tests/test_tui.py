@@ -210,6 +210,51 @@ class KeyMappingTests(unittest.TestCase):
             editor_mod.LineEditor._posix_key(0, None, fake_os), ("newline", "")
         )
 
+    def test_windows_key_event_enter_vs_ctrl_enter(self):
+        """原始键事件路径：VK_RETURN + Ctrl/Shift = 换行，否则发送。
+
+        这是真实终端里的判定逻辑——msvcrt 拿到的字符无法区分 Ctrl+回车。
+        """
+        VK_RETURN = 0x0D
+        CTRL = 0x0008
+        SHIFT = 0x0010
+        editor_mod = sys.modules["miniagent.editor"]
+
+        class FakeEvent:
+            def __init__(self, vk, ch, state):
+                self.wVirtualKeyCode = vk
+                self.uChar = ch
+                self.dwControlKeyState = state
+
+        class FakeReader:
+            def __init__(self, events):
+                self.events = list(events)
+
+            def next_event(self):
+                return self.events.pop(0)
+
+        translate = editor_mod.LineEditor._translate_key_event
+        # 回车 → 发送
+        self.assertEqual(
+            translate(FakeReader([FakeEvent(VK_RETURN, "\r", 0)])), ("enter", "")
+        )
+        # Ctrl+回车 → 换行（即使终端把字符翻译成了 \r）
+        self.assertEqual(
+            translate(FakeReader([FakeEvent(VK_RETURN, "\r", CTRL)])), ("newline", "")
+        )
+        # Shift+回车 → 换行
+        self.assertEqual(
+            translate(FakeReader([FakeEvent(VK_RETURN, "\r", SHIFT)])), ("newline", "")
+        )
+        # 方向键（VK_UP=0x26，无字符）
+        self.assertEqual(
+            translate(FakeReader([FakeEvent(0x26, "", 0)])), ("up", "")
+        )
+        # 普通字符
+        self.assertEqual(
+            translate(FakeReader([FakeEvent(0x41, "a", 0)])), ("text", "a")
+        )
+
 
 def make_state(text: str = "") -> editor._State:
     write = lambda _: None  # noqa: E731 - 测试不关心转义序列
