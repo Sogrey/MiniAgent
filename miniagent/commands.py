@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import theme
 from .editor import Completer
@@ -28,6 +29,8 @@ COMMANDS: list[Command] = [
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
     Command("/think", "/think [on|off]", "思考链：完整显示或折叠"),
     Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
+    Command("/sessions", "/sessions", "列出历史会话（配合 --resume 恢复）"),
+    Command("/fork", "/fork <序号或ID>", "分叉一个历史会话，从中间另开路线"),
     Command("/exit", "/exit", "退出（同 /quit）", ("/quit",)),
 ]
 
@@ -71,7 +74,24 @@ def help_text(width: int = 100) -> str:
 
 
 class SlashCompleter(Completer):
-    """给行编辑器用的补全器。"""
+    """给行编辑器用的补全器：内置命令 + 工作区的文件命令。"""
+
+    def __init__(self, workspace: Path | None = None) -> None:
+        self.workspace = workspace
 
     def complete(self, text: str, cursor: int) -> tuple[list[tuple[str, str]], int]:
-        return suggest(text, cursor)
+        matches, start = suggest(text, cursor)
+        if self.workspace is not None and matches is not None:
+            # 文件命令只在还没命中内置时才追加，内置优先
+            head = text[:cursor] if cursor is not None else text
+            for fc in _file_commands(self.workspace):
+                if fc.name.startswith(head) and not any(m[0].strip() == fc.name for m in matches):
+                    matches.append((fc.name + " ", fc.description))
+        return matches[:16], start
+
+
+def _file_commands(workspace: Path):
+    """惰性加载文件命令，且不在内置命令库里时才返回。"""
+    from .filecommands import load_file_commands
+
+    return [fc for fc in load_file_commands(workspace) if find(fc.name) is None]

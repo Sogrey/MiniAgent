@@ -36,6 +36,7 @@ SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的�
 - 找符号、报错、配置用 grep；看目录结构用 list_files。避免把整个仓库读进上下文。
 - 改文件用 edit_file 做精确替换；只有新建文件或整体重写才用 write_file。
 - 执行命令用 run_shell，命令要短小、可重复执行；跑测试优先只跑相关文件。
+- 读网页、文档、API 响应用 web_fetch；本地文件不要用 web_fetch。
 - 工具返回 [error] 时，先读懂错误再决定下一步，不要原样重试。
 
 # 记忆

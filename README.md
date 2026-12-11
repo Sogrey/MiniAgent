@@ -111,16 +111,38 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 退出码语义：2 = 拦截（原因回灌给模型）；1 = 放行 + stderr 回灌；0 = 静默。
 钩子崩溃或超时（30s）按 1 处理，永远不会打断主循环；无配置时零开销。
 
+### 文件命令：团队约定不用改代码
+
+放一个 markdown 到 `.mini-agent/commands/`，就是一条斜杠命令：
+
+```markdown
+---
+description: 部署到指定环境
+---
+
+请部署 {env} 环境，先跑测试再推镜像。
+```
+
+输入 `/deploy staging` 即可；同名时内置命令优先；Tab 补全会列出文件命令。
+
+### 会话管理
+
+- `/sessions` 列出历史会话（时间 + 首条消息摘要，新→旧）
+- 恢复：`miniagent --resume <序号或ID>`（序号即 /sessions 列表编号）
+- 分叉：`/fork <序号或ID>` 复制快照，从中间另开一条探索路线，互不污染
+
 ## 已实现的机制
 
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read（共 10 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch**（共 11 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收） |
 | **Hooks** | 5 个生命周期钩子：PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart；退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环；无配置零开销 |
+| **文件命令** | `.mini-agent/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
+| **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |

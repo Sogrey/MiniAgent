@@ -120,3 +120,50 @@ def latest(root: Path) -> str | None:
     if not dirs:
         return None
     return max(dirs, key=lambda d: d.stat().st_mtime).name
+
+
+def list_sessions(root: Path, limit: int = 20) -> list[dict]:
+    """列出会话（新→旧）：ID、修改时间、首条用户消息摘要。供 /sessions 展示。"""
+    if not root.is_dir():
+        return []
+    rows = []
+    for d in sorted((x for x in root.iterdir() if x.is_dir()),
+                    key=lambda x: x.stat().st_mtime, reverse=True)[:limit]:
+        summary = ""
+        messages_file = d / "messages.json"
+        if messages_file.is_file():
+            try:
+                messages = json.loads(messages_file.read_text(encoding="utf-8"))
+                summary = next(
+                    (" ".join(str(m.get("content", "")).split())[:60]
+                     for m in messages
+                     if m.get("role") == "user"),
+                    "",
+                )
+            except (json.JSONDecodeError, OSError):
+                pass
+        rows.append({
+            "id": d.name,
+            "mtime": datetime.fromtimestamp(d.stat().st_mtime).strftime("%m-%d %H:%M"),
+            "summary": summary,
+        })
+    return rows
+
+
+def fork_session(root: Path, session_id: str) -> str:
+    """复制一份会话快照作为分叉起点，返回新会话 ID。
+
+    检查点日志清空：fork 出的会话从新序列号记备份，避免与原会话混淆。
+    """
+    import uuid as _uuid
+
+    source = root / session_id
+    if not source.is_dir():
+        raise FileNotFoundError(f"会话不存在: {session_id}")
+    new_id = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-fork{_uuid.uuid4().hex[:4]}"
+    dest = root / new_id
+    shutil.copytree(source, dest)
+    checkpoint_log = dest / "checkpoints.jsonl"
+    if checkpoint_log.is_file():
+        checkpoint_log.write_text("", encoding="utf-8")
+    return new_id

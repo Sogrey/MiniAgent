@@ -55,6 +55,7 @@ class Decision:
 
 class Policy:
     READ_TOOLS = {"read_file", "list_files", "grep", "memory_read"}
+    WEB_TOOLS = {"web_fetch"}  # 只读网络：URL 边界在工具内部校验（协议/本地地址）
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}
     STATE_TOOLS = {"todo_write", "memory_append"}  # 低风险内部状态：记忆追加只写 .mini-agent/memory/
@@ -110,6 +111,9 @@ class Policy:
             return self._check_shell(args)
         if tool in self.READ_TOOLS:
             return self._check_read(tool, args)
+        if tool in self.WEB_TOOLS:
+            # 只读 GET；协议与本地地址校验在 web_fetch 内部完成
+            return Decision(True)
         if tool in self.STATE_TOOLS:
             return Decision(True)
         return Decision(False, reason=f"未注册的工具: {tool}", hard_deny=True)

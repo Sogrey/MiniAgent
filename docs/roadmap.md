@@ -61,23 +61,24 @@ Plugins
 - 验收已达成：PostToolUse 挂 pytest 类命令，模型改完文件自动跑、模型下一轮能看到结果
   （端到端冒烟 PASS）；无配置零开销；每次触发都落 transcript（可审计）
 
-### 2. 文件命令（约 80 行）
+### 2. 文件命令（✅ 已落地，随 v0.3.0 交付）
 
-- `.mini-agent/commands/*.md` 加载为斜杠命令；frontmatter 定义参数模板
-- `/sessions`、`/release` 这类团队约定就可以从文件来，不用改代码
-- **验收**：放一个 `deploy.md`，`/deploy staging` 展开模板进上下文
+- `.mini-agent/commands/*.md` 加载为斜杠命令；frontmatter 的 description + 位置参数模板
+- 验收已达成：放 `deploy.md`，`/deploy staging` 展开模板进上下文；内置同名命令优先；Tab 补全列出文件命令
 
-### 3. 会话管理 `/sessions`（约 80 行）
+### 3. 会话管理 `/sessions`（✅ 已落地，随 v0.3.0 交付）
 
-- 列出 `.mini-agent/sessions/` 下的会话（时间 + 首条消息摘要）
-- `--resume` 支持按序号/ID；fork：复制快照改名后从中间分叉
-- **验收**：一个会话跑一半 fork 出两条探索路线，互不污染
+- `/sessions` 列表：时间 + 首条用户消息摘要，新→旧
+- `--resume` 支持序号（列表编号）或完整 ID
+- `/fork <序号或ID>`：复制快照分叉，检查点重新计数，原会话不受影响
+- 验收已达成：fork 出的会话独立记账、互不污染
 
-### 4. WebFetch 工具（约 60 行）
+### 4. WebFetch 工具（✅ 已落地，随 v0.3.0 交付）
 
-- urllib 实现：GET → 截断（复用 truncate_text）→ 回灌，尊重超时
-- 只读、区内（URL 白名单待定，默认放行但记审计）
-- **验收**：让 agent 读一个文档页并总结；HTML 太大时正确截断
+- urllib 零依赖实现；HTML 基础剝壳（script/style 剔除、标签转空白、实体解码）
+- 截断：原文 400KB 上限 + 渲染后 8k 字符（复用 truncate_text）；超时 30s
+- 安全边界：仅 http/https；本地/链路本地地址（127.0.0.1/localhost/169.254.169.254 等）硬拒绝，防 SSRF 探内网
+- 验收已达成：外网真实抓取（httpbin HTML）验证剝壳与截断；协议/本地地址拒绝有单测覆盖
 
 ---
 
@@ -155,7 +156,7 @@ Plugins
 | v0.1.0 | 2026-12-11 | 初始内核：Loop / 8 工具 / 权限沙箱 / 压缩 / 检查点 |
 | v0.2.0 | 2026-12-11 | 自绘 TUI 全套 + 键位语义 + 配置体系 |
 | v0.2.1 | 2026-12-11 | 跨对话长期记忆（MEMORY.md/每日日志/自动注入/闲聊过滤）+ docs 三件套 |
-| v0.3.0 | 进行中 | 一期：Hooks（✅ 已落地）/ 文件命令 / /sessions / WebFetch |
+| v0.3.0 | 进行中（功能已全部落地，待发版） | 一期：Hooks / 文件命令 / /sessions / WebFetch |
 | v0.4.0 | 待排 | 二期：Subagents / Skills / 项目级权限 |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
 
