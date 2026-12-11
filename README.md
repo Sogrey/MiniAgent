@@ -230,7 +230,7 @@ miniagent/
 - 记忆过滤（宁缺毋滥）：闲聊/寒暄拒收、重复跳过、纯闲聊会话不落日志
 - `.mini-agent/` 目录约定：memory / sessions / tmp 三类分目录，git 忽略；
   旧 `.agent/sessions` 兼容回退
-- docs/ 文档三件套：开发状态、执行流程架构、对标 Claude Code 的三期路线图
+- docs/ 文档四件套：开发状态、执行流程架构、三期能力路线图、能力雷达（优化优先级基准）
 - 测试 55 → 61 个
 
 ### 0.2.0（2026-12-11）
@@ -258,3 +258,4 @@ prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
 - [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
 - [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
+- [docs/radar.md](docs/radar.md) — 能力雷达：八维评分基准（2026-12-12），优化优先级依据
