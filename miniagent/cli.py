@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from . import __version__ as VERSION
-from . import commands, context, theme, tools
+from . import commands, context, memory, theme, tools
 from .config import Config
 from .editor import LineEditor
 from .llm import LLMClient
@@ -203,14 +203,30 @@ def main(argv: list[str] | None = None) -> int:
             )
             return True
 
+        if command.name == "/memory":
+            console.info(memory.load_prompt_section(cfg.workspace) or "（记忆为空：模型会经 memory_append 积累，也可以直接编辑 MEMORY.md）")
+            return True
+
         console.info(theme.sgr(theme.YELLOW, f"{head} 未实现"))
         return True
+
+    def log_session_end() -> None:
+        """会话结束时把末次对话摘录进跨对话日志（确定性，不调模型）。"""
+        body = loop.messages
+        if len([m for m in body if m.get("role") == "user"]) == 0:
+            return  # 本会话没真正聊过，不写日志占文件
+        try:
+            memory.log_session_end(cfg.workspace, session.id, body, session.usage)
+        except OSError as exc:
+            console.error(f"[会话日志写入失败] {exc}")
 
     if args.prompt:
         try:
             run_turn(args.prompt)
         except KeyboardInterrupt:
             return 130
+        finally:
+            log_session_end()
         return 0
 
     console.banner(
@@ -230,9 +246,11 @@ def main(argv: list[str] | None = None) -> int:
             line = editor.read(hint=hint)
         except KeyboardInterrupt:
             console.info("\n再见。")
+            log_session_end()
             return 0
         if line is None:
             console.info("\n再见。")
+            log_session_end()
             return 0
 
         text = line.strip()
@@ -241,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         if text.startswith("/"):
             outcome = handle_command(text)
             if outcome == "quit":
+                log_session_end()
                 return 0
             continue
 

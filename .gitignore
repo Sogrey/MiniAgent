@@ -1,7 +1,8 @@
 # 配置：真实密钥所在，绝不提交
 config.json
 
-# 会话与运行时数据
+# agent 运行时数据：会话、检查点、跨对话记忆、临时文件
+.mini-agent/
 .agent/
 
 # Python

@@ -31,5 +31,5 @@
     "**/.netrc"
   ],
 
-  "session_root": ".agent/sessions"
+  "session_root": ".mini-agent/sessions"
 }

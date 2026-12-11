@@ -54,10 +54,10 @@ class Decision:
 
 
 class Policy:
-    READ_TOOLS = {"read_file", "list_files", "grep"}
+    READ_TOOLS = {"read_file", "list_files", "grep", "memory_read"}
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}
-    STATE_TOOLS = {"todo_write"}
+    STATE_TOOLS = {"todo_write", "memory_append"}  # 低风险内部状态：记忆追加只写 .mini-agent/memory/
 
     def __init__(
         self,

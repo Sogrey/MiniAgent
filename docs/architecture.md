@@ -75,9 +75,34 @@ TUI 是纯观察者（console 回调），不参与决策，所以可以整体�
 | 编排 = 模型自主决策，不是流程图 | 对齐 Anthropic「Agent 就是 LLM 在循环里用工具」；todo_write 是模型自我编排的手段（提示词要求多步任务先列清单） |
 | 权限顺序 deny > ask > allow，硬拒绝先于一切 | 与 Claude Code 一致；deny 不可被任何模式软化，高风险即使 --yes 也要逐次确认 |
 | 压缩用确定性摘要而非辅助模型 | 第一版刻意不调辅助 LLM：成本高、难调试。真实产品应在此接入（见 roadmap 二期后） |
+| 三级记忆分别落位，长期记忆只追加 | 窗口内压缩（context）→ 会话快照（session）→ 跨对话 MEMORY.md + 每日日志（memory）；memory_append 只追加不覆盖，防模型重写搞坏整份记忆 |
 | TUI 全自绘、零依赖 | 教学骨架的卖点；Windows 下用 ReadConsoleInputW 区分 Ctrl+回车（字符层终端会把两者都翻译成 `\r`） |
 | 非归一化 events：session.jsonl 全事件落盘 | 可完整回放一次任务的每个决策（包括被拒绝的调用），是评测与审计的地基 |
 | 失败不打断：模型调用失败回滚本轮 user 消息 | 避免污染上下文；工具异常以 [error] 回灌让模型自救 |
+
+## 三点五、记忆系统（三级记忆怎么衔接）
+
+```
+新对话启动
+  └─ loop.build_system_prompt
+       ├─ memory.load_prompt_section
+       │    ├─ .mini-agent/memory/MEMORY.md        ← 长期要点（模型 memory_append 攒的）
+       │    └─ .mini-agent/memory/sessions/近2天   ← 自动会话日志（尾部注入）
+       └─ AGENTS.md                                 ← 人工维护的项目约定
+              ↓ 三者拼接为系统提示
+
+会话进行中
+  ├─ token 超预算 → context.compact（只影响本会话 messages，不动文件）
+  └─ 模型可随时 memory_append / memory_read（跨对话读写长期记忆）
+
+会话结束（/exit、Ctrl-D、-p 跑完）
+  └─ memory.log_session_end
+       └─ 把本次会话确定性摘录（任务/步骤/结果/tokens）追加到
+          .mini-agent/memory/sessions/YYYY-MM-DD.md —— 下次新对话可见
+```
+
+设计要点：日志摘录复用 `context._summarize_unit`（谁调用了什么、结果如何），
+不调模型、开销恒定；MEMORY.md 限 8k、日志注入限 4k 字符，超出取尾部保新。
 
 ## 四、时序：一次带审批的写入
 
@@ -103,3 +128,4 @@ TUI 是纯观察者（console 回调），不参与决策，所以可以整体�
 
 > 对照 Claude Code 能力清单的完整差距分析与补齐排期见 [roadmap.md](roadmap.md)。
 
+> AI生成

@@ -27,6 +27,7 @@ COMMANDS: list[Command] = [
     Command("/plan", "/plan", "切换只读/计划模式（只看不改）"),
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
     Command("/think", "/think [on|off]", "思考链：完整显示或折叠"),
+    Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
     Command("/exit", "/exit", "退出（同 /quit）", ("/quit",)),
 ]
 

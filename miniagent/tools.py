@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 MAX_READ_LINES = 600
 MAX_LINE_CHARS = 2_000
-SKIP_DIRS = {".git", "node_modules", ".agent", "__pycache__", ".venv", "dist", "build", ".next"}
+SKIP_DIRS = {".git", "node_modules", ".agent", "__pycache__", ".venv", "dist", "build", ".next", ".mini-agent"}
 
 
 @dataclass
@@ -453,6 +453,44 @@ tool(
 )(todo_write)
 
 tool("todo_read", "读取当前任务清单。", {"type": "object", "properties": {}, "required": []})(todo_read)
+
+
+# --------------------------------------------------------------------------
+# 跨对话记忆（.mini-agent/memory/，见 memory.py 的三级记忆说明）
+# --------------------------------------------------------------------------
+
+
+def memory_append(ctx: ToolContext, text: str) -> ToolResult:
+    from . import memory
+
+    return ToolResult(True, memory.append_to_memory(ctx.workspace, text))
+
+
+def memory_read(ctx: ToolContext) -> ToolResult:
+    from . import memory
+
+    return ToolResult(True, memory.read_memory(ctx.workspace))
+
+
+tool(
+    "memory_append",
+    "向长期记忆追加一条要点（跨对话可见，下次新对话自动加载）。"
+    "适合记录：项目关键决策、踩过的坑、用户的编码偏好、重要文件位置。"
+    "只追加不覆盖；一条只写一件事，带日期会自动补。",
+    {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "要记住的要点，一到两句话，例如：构建必须用 pnpm，npm 会缺依赖"},
+        },
+        "required": ["text"],
+    },
+)(memory_append)
+
+tool(
+    "memory_read",
+    "读取长期记忆（.mini-agent/memory/MEMORY.md 全文）。想不起之前约定时先查这里。",
+    {"type": "object", "properties": {}, "required": []},
+)(memory_read)
 
 
 def schemas() -> list[dict]:

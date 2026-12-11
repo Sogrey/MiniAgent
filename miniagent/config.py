@@ -65,7 +65,7 @@ class Config:
     )
 
     # 会话
-    session_root: Path = field(default_factory=lambda: Path(".agent/sessions"))
+    session_root: Path = field(default_factory=lambda: Path(".mini-agent/sessions"))
     stream: bool = True
 
     @property
@@ -125,6 +125,10 @@ class Config:
             cfg.session_root = Path(str(cfg.session_root))
         if not cfg.session_root.is_absolute():
             cfg.session_root = workspace / cfg.session_root
+        # 新位置为空而旧位置有会话时，回退旧路径，老用户 --resume 不断档
+        legacy = workspace / ".agent" / "sessions"
+        if not cfg.session_root.is_dir() and legacy.is_dir():
+            cfg.session_root = legacy
         return cfg
 
     def require_api_key(self) -> str:

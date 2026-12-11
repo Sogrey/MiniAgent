@@ -159,4 +159,3 @@ prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
 - [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
 
-> AI生成

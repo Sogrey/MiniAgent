@@ -15,10 +15,20 @@
 
 | 层级 | 强度 | 现状 |
 | --- | --- | --- |
-| 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入 |
-| 工具暴露 | **强** | 8 工具 + JSON Schema；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
+| 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入、**跨对话记忆注入（MEMORY.md + 近 2 天会话日志）** |
+| 工具暴露 | **强** | 10 工具 + JSON Schema（含跨对话记忆 memory_append / memory_read）；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
 | 验证回路 | **弱** | 仅靠系统提示词要求"改完跑测试"，无强制钩子——模型不跑也不会被拦（这是 roadmap 一期第一项） |
 | 状态与隔离 | **中** | 写前检查点 + `/undo`、`--resume` 会话恢复、`--plan` 只读模式、max_turns 与重复熔断兜底；无 worktree 并行、无子代理、无会话 fork |
+
+## 记忆系统（三级）
+
+| 级别 | 范围 | 实现 |
+| --- | --- | --- |
+| 短期 | 当前上下文窗口内 | `context.compact`：token 超预算自动压缩，保任务头 + 最近窗口 |
+| 中期 | 单次会话跨轮次 | `session.py`：messages 快照 + `--resume` + 检查点 `/undo` |
+| **长期** | **跨对话、跨进程** | `memory.py`（新增）：`.mini-agent/memory/MEMORY.md`（模型追加长期要点）+ 每日会话日志（会话结束自动确定性摘录）+ 新对话启动自动注入 |
+
+目录约定（项目根，git 忽略）：`​.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
 ## 模块与行数（v0.2.0 实测）
 
@@ -57,6 +67,13 @@ tests/
 - 键位语义：回车发送、Ctrl/Shift+回车换行（Windows 走 `ReadConsoleInputW`
   原始键事件区分修饰键）、Tab 补全菜单、↑↓ 历史
 - 斜杠命令 11 条；配置迁移根目录 `config.json`（git 忽略），17 项配置与样例同步
+
+**v0.2.1（2026-12-11，未发 tag）**
+
+- 跨对话长期记忆（`memory.py`）：`memory_append` / `memory_read` 工具、`/memory` 命令、
+  新对话自动注入 MEMORY.md 与近期会话日志、会话结束自动写每日日志
+- `.mini-agent/` 目录约定：memory / sessions / tmp 三类分目录；
+  会话目录自 `.agent/sessions` 迁入并兼容回退
 
 ## 明确没有的（刻意不做，见 roadmap）
 

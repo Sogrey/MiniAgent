@@ -35,26 +35,39 @@ Plugins
 ## 一期：v0.3.0 —— 补齐架构的自然延伸
 
 不动核心架构，兑现 M1 清单的欠账（stop hook），让"验证回路"从提示词约定变成机制。
+跨对话记忆（用户点名需求）已提前落地（见一期第 0 项）。
+
+### 0. 跨对话记忆（已落地，随 v0.2.x 交付）
+
+三级记忆完整闭环：上下文内压缩（`context.compact`）→
+会话快照/`--resume`（`session.py`）→ 跨对话长期记忆（新增 `memory.py`）：
+
+- `.mini-agent/memory/MEMORY.md`：长期要点，模型经 `memory_append` 追加（只追加不覆盖），人工可编辑
+- `.mini-agent/memory/sessions/YYYY-MM-DD.md`：每日会话自动日志，会话结束时确定性摘录（不调模型，复用压缩的单行摘要）
+- 新对话启动时自动注入系统提示（MEMORY.md 全量 + 近 2 天日志尾部）
+- `.mini-agent/tmp/`：agent 临时产物目录（系统提示告知模型）
+- 会话目录迁至 `.mini-agent/sessions/`，旧 `.agent/sessions` 兼容回退
+- 新工具：`memory_append` / `memory_read`；新命令：`/memory`
 
 ### 1. Hooks（第一优先级，约 150–250 行）
 
 生命周期钩子，用户自定义代码在关键节点执行：
 
 - 钩子点 5 个：`PreToolUse` / `PostToolUse` / `Stop`（答复完成前）/ `UserPromptSubmit` / `SessionStart`
-- 配置：`.miniagent/settings.json` 的 `hooks` 字段，命令 + 匹配器（工具名/事件）
+- 配置：`.mini-agent/settings.json` 的 `hooks` 字段，命令 + 匹配器（工具名/事件）
 - 语义：退出码 2 = 拦截（原因回灌给模型）；退出码 0/1 = 放行（stderr 可以进上下文）
 - **验收**：PostToolUse 钩子里配 `pytest -q <file>`，模型改完文件自动跑测试、失败信息回灌
 - 关键用例：无钩子配置时零开销；钩子崩溃不打断主循环
 
 ### 2. 文件命令（约 80 行）
 
-- `.miniagent/commands/*.md` 加载为斜杠命令；frontmatter 定义参数模板
+- `.mini-agent/commands/*.md` 加载为斜杠命令；frontmatter 定义参数模板
 - `/sessions`、`/release` 这类团队约定就可以从文件来，不用改代码
 - **验收**：放一个 `deploy.md`，`/deploy staging` 展开模板进上下文
 
 ### 3. 会话管理 `/sessions`（约 80 行）
 
-- 列出 `.agent/sessions/` 下的会话（时间 + 首条消息摘要）
+- 列出 `.mini-agent/sessions/` 下的会话（时间 + 首条消息摘要）
 - `--resume` 支持按序号/ID；fork：复制快照改名后从中间分叉
 - **验收**：一个会话跑一半 fork 出两条探索路线，互不污染
 
@@ -80,14 +93,14 @@ Plugins
 
 ### 2. Skills（约 250 行）
 
-- `.miniagent/skills/<name>/SKILL.md` 发现；frontmatter（name + description）
+- `.mini-agent/skills/<name>/SKILL.md` 发现；frontmatter（name + description）
 - 渐进披露：只把"名字 + 描述"注入上下文，模型用 `skill_read` 工具按需拉正文
 - **验收**：放一个"天翼 MaaS 部署"技能，agent 在相关任务中自动加载并按步骤执行
 
 ### 3. 项目级权限规则（约 100 行）
 
-- `.miniagent/settings.json` 的 `permissions.allow / deny` 清单，团队共享
-- 合并顺序：内置 < 用户级 `~/.miniagent/` < 项目 `.miniagent/`（右者优先）
+- `.mini-agent/settings.json` 的 `permissions.allow / deny` 清单，团队共享
+- 合并顺序：内置 < 用户级 `~/.mini-agent/` < 项目 `.mini-agent/`（右者优先）
 - **验收**：项目里放 `deny: run_shell *git push*`，clone 即生效，无需改配置
 
 ### 4. 质量基建（与上并行，持续）
@@ -124,7 +137,7 @@ Plugins
 
 1. **WebSearch 走可配置端点**（SearXNG / 天翼搜索），未配置则该工具不注册——与本地推理同一待遇，不引入 Python 依赖
 2. **子代理权限收窄**：默认只读 + 禁 shell + 禁网络
-3. **目录约定**：`.miniagent/`（项目）+ `~/.miniagent/`（用户）两层合并，项目级覆盖用户级；与 AGENTS.md 构成三层记忆
+3. **目录约定**：`.mini-agent/`（项目）+ `~/.mini-agent/`（用户）两层合并，项目级覆盖用户级；与 AGENTS.md 构成三层记忆
 4. **MCP 先 stdio 后 HTTP**：本地子进程天然可审计
 
 ## 版本节奏约定
@@ -143,4 +156,3 @@ Plugins
 | v0.4.0 | 待排 | 二期：Subagents / Skills / 项目级权限 |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
 
-> AI生成

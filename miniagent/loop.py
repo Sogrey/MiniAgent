@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from . import context, tools
+from . import context, memory, tools
 from .config import Config
 from .llm import LLMClient, LLMError, LLMResponse
 from .policy import Decision, Policy
@@ -36,6 +36,11 @@ SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的�
 - 改文件用 edit_file 做精确替换；只有新建文件或整体重写才用 write_file。
 - 执行命令用 run_shell，命令要短小、可重复执行；跑测试优先只跑相关文件。
 - 工具返回 [error] 时，先读懂错误再决定下一步，不要原样重试。
+
+# 记忆
+- 值得跨对话记住的结论（关键决策、踩坑、用户偏好）用 memory_append 追加，新对话会自动带上。
+- 不确定之前是否约定过什么时，先 memory_read 查长期记忆与近期会话记录。
+- 中间产物（草稿、临时脚本、下载物）放 .mini-agent/tmp/，不要散落在项目里。
 
 # 输出
 - 用中文回答；代码、路径、命令、标识符保持原文。
@@ -153,6 +158,9 @@ class AgentLoop:
             shell=self.config.effective_shell,
             now=datetime.now().strftime("%Y-%m-%d %H:%M"),
         )
+        memory_section = memory.load_prompt_section(self.config.workspace)
+        if memory_section:
+            prompt += "\n\n" + memory_section
         for name in ("AGENTS.md", ".agent/rules.md"):
             path = self.config.workspace / name
             if path.is_file():

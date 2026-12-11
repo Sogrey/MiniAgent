@@ -4,11 +4,10 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from miniagent import context, tools
+from miniagent import context, memory, tools
 from miniagent.config import Config
 from miniagent.llm import LLMResponse
 from miniagent.loop import AgentLoop, Approver
@@ -326,6 +325,64 @@ class LoopTests(unittest.TestCase):
         self.env.session.save_messages([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}])
         again = Session(self.env.workspace, self.env.session.root, self.env.session.id)
         self.assertEqual(again.load_messages()[-1]["content"], "u")
+
+    def test_cross_session_memory_roundtrip(self):
+        """跨对话记忆：会话 1 追加的要点，会话 2 的系统提示里能读到。"""
+        llm = FakeLLM(
+            [
+                {"tool": ("memory_append", {"text": "本项目构建必须用 pnpm"})},
+                {"text": "已记录。"},
+            ]
+        )
+        loop = AgentLoop(
+            self.env.cfg,
+            llm,
+            self.env.session,
+            Approver(auto=True, console=SilentConsole()),
+            SilentConsole(),
+        )
+        loop.run("记住这个项目的构建命令")
+        self.assertIn("pnpm", memory.read_memory(self.env.workspace))
+
+        # 换一个新 AgentLoop（模拟新对话），系统提示应带上这条记忆
+        loop2 = AgentLoop(
+            self.env.cfg,
+            FakeLLM([{"text": "我知道要用 pnpm。"}]),
+            self.env.session,
+            Approver(auto=True, console=SilentConsole()),
+            SilentConsole(),
+        )
+        self.assertIn("pnpm", loop2.build_system_prompt())
+
+    def test_session_log_written_on_end(self):
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "把超时改成 60"},
+            {"role": "assistant", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "edit_file", "arguments": '{"path":"c.py"}'}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "已替换"},
+            {"role": "assistant", "content": "已改完，超时现在是 60。"},
+        ]
+        note = memory.log_session_end(self.env.workspace, "test-session", messages, {"total_tokens": 42})
+        self.assertIn("已写入", note)
+        log_file = memory.log_dir(self.env.workspace) / f"{datetime.now():%Y-%m-%d}.md"
+        text = log_file.read_text(encoding="utf-8")
+        self.assertIn("test-session", text)
+        self.assertIn("把超时改成 60", text)
+        self.assertIn("edit_file", text)
+        self.assertIn("已改完", text)
+
+        # 注入路径：新对话的系统提示应包含近期会话日志
+        loop = AgentLoop(
+            self.env.cfg,
+            FakeLLM([{"text": "ok"}]),
+            self.env.session,
+            Approver(auto=True, console=SilentConsole()),
+            SilentConsole(),
+        )
+        self.assertIn("把超时改成 60", loop.build_system_prompt())
 
 
 if __name__ == "__main__":
