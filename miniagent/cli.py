@@ -85,7 +85,20 @@ def main(argv: list[str] | None = None) -> int:
         },
         config_path=args.config,
     )
-    session = make_session(cfg, args.resume)
+
+    # 会话运行器 + 重启循环：/fork go 可在同一进程内切入分叉会话，配置/状态不丢
+    resume = args.resume
+    while True:
+        code, restart = _repl(cfg, args, resume)
+        if restart:
+            resume = restart
+            continue
+        return code
+
+
+def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None]:
+    """跑一个会话的完整 REPL。返回 (退出码, 待恢复的新会话 ID)。"""
+    session = make_session(cfg, resume)
 
     llm = LLMClient(
         base_url=cfg.base_url,
@@ -157,23 +170,41 @@ def main(argv: list[str] | None = None) -> int:
                 lines.append(f"  {mark}  {theme.sgr(theme.GREY, row['mtime'])}  {theme.sgr(theme.GREY, row['id'])}")
                 lines.append(f"        {summary}")
             lines.append("")
-            lines.append(theme.sgr(theme.GREY, "  恢复：miniagent --resume <序号或ID>；分叉：/fork <序号或ID>"))
+            lines.append(theme.sgr(theme.GREY, "  切换：/switch <序号或ID>；分叉：/fork <序号或ID> [go]；恢复（重启式）：miniagent --resume <序号或ID>"))
             console.info("\n".join(lines))
             return True
 
         if command.name == "/fork":
-            ref = rest.strip()
-            if not ref:
-                console.info(theme.sgr(theme.YELLOW, "用法：/fork <序号或ID>（用 /sessions 查看列表）"))
+            parts = rest.strip().split()
+            if not parts:
+                console.info(theme.sgr(theme.YELLOW, "用法：/fork <序号或ID> [go]（用 /sessions 查看列表；go 分叉后立即转入）"))
                 return True
+            ref = parts[0]
+            go = len(parts) > 1 and parts[1].lower() in ("go", "switch")
             try:
                 sid = resolve_session(cfg.session_root, ref)
                 new_id = fork_session(cfg.session_root, sid)
                 console.info(f"已分叉会话 {sid} → {new_id}")
                 console.info(theme.sgr(theme.GREY, f"  下次启动：miniagent --resume {new_id}"))
-            except FileNotFoundError as exc:
+                if go:
+                    return "restart", new_id  # 上层重启 REPL 进新会话
+            except FileNotFoundError:
                 console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}"))
             return True
+
+        if command.name == "/switch":
+            ref = rest.strip()
+            if not ref:
+                console.info(theme.sgr(theme.YELLOW, "用法：/switch <序号或ID>（用 /sessions 查看列表）"))
+                return True
+            try:
+                sid = resolve_session(cfg.session_root, ref)
+            except FileNotFoundError:
+                console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}"))
+                return True
+            log_session_end()
+            console.info(theme.sgr(theme.GREY, f"\n—— 切换到会话 {sid} ——\n"))
+            return ("restart", sid)
 
         if command.name == "/help":
             base = commands.help_text(console.width)
@@ -219,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
                 mark = "覆盖" if r["existed"] else "新建"
                 lines.append(f"  {theme.sgr(theme.GREY, r['mtime'])}  #{r['seq']:<3d} {theme.sgr(theme.CYAN, r['path'])}  {theme.sgr(theme.GREY, mark)}")
             lines.append("")
-            lines.append(theme.sgr(theme.GREY, "  逐条回滚：/undo（最新一条先回滚）；全部放弃：重启并跳过 --resume"))
+            lines.append(theme.sgr(theme.GREY, "  回滚最新一次写：/undo；撤销整轮对话（含文件）：/rewind；面板实时反映剩余写操作"))
             console.info("\n".join(lines))
             return True
 
@@ -276,10 +307,22 @@ def main(argv: list[str] | None = None) -> int:
                 return True
             loop.messages = outcome["messages"]
             console.info(f"{outcome['message']}")
-            for line in outcome["rolled"][:10]:
-                console.info(theme.sgr(theme.GREY, "  " + line))
+            for item in outcome["rolled"][:10]:
+                console.info(theme.sgr(theme.GREY, f"  {item['action']} {Path(item['path']).name}"))
             if len(outcome["rolled"]) > 10:
                 console.info(theme.sgr(theme.GREY, f"  …共 {len(outcome['rolled'])} 条"))
+            # 给模型注入回退说明（user 角色承载，兼容所有后端）：模型看到后不会重走被撤销的老路
+            files = [f"{item['action']}:{Path(item['path']).name}" for item in outcome["rolled"]]
+            notice = (
+                "[系统通知] 用户已回退对话到更早的节点"
+                + (f"，并回滚了 {len(outcome['rolled'])} 次文件修改（{'；'.join(files[:6])}）。"
+                   "刚才那轮的做法已被否定。请换一个思路，不要重复刚被撤销的方案；涉及文件改动时先重新读取当前内容。"
+                   if with_files and files else
+                   "（文件未回滚，磁盘保持现状）。刚才那轮回答已被移除，如需继续涉及那些文件，请先重新读取确认现状。")
+            )
+            loop.messages.append({"role": "user", "content": notice})
+            session.save_messages(loop.messages)
+            console.info(theme.sgr(theme.GREY, "  （已向模型注入回退说明，下一轮不会重走老路）"))
             return True
 
         if command.name == "/cost":
@@ -362,10 +405,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             run_turn(args.prompt)
         except KeyboardInterrupt:
-            return 130
+            return 130, None
         finally:
             log_session_end()
-        return 0
+        return 0, None
 
     console.banner(
         version=VERSION,
@@ -392,11 +435,11 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             console.info("\n再见。")
             log_session_end()
-            return 0
+            return 0, None
         if line is None:
             console.info("\n再见。")
             log_session_end()
-            return 0
+            return 0, None
 
         text = line.strip()
         if not text:
@@ -405,7 +448,12 @@ def main(argv: list[str] | None = None) -> int:
             outcome = handle_command(text)
             if outcome == "quit":
                 log_session_end()
-                return 0
+                return 0, None
+            if isinstance(outcome, tuple) and outcome[0] == "restart":
+                # /fork go：收尾当前会话，同一进程转入分叉会话
+                log_session_end()
+                console.info(theme.sgr(theme.GREY, f"\n—— 切换到会话 {outcome[1]} ——\n"))
+                return None, outcome[1]
             continue
 
         try:

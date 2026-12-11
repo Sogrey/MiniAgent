@@ -392,7 +392,30 @@ class LoopTests(unittest.TestCase):
         path.write_text("new", encoding="utf-8")
         message = self.env.session.undo_last()
         self.assertIn("已恢复", message)
+        self.assertIn("（已全部回滚）", message)
         self.assertEqual(path.read_text(encoding="utf-8"), "old")
+
+    def test_undo_invalidates_read_marker(self):
+        """undo 回滚后已读标记失效：过时印象不能当续改依据，必须重新 read。"""
+        path = self.env.workspace / "r.py"
+        path.write_text("v1", encoding="utf-8")
+        self.env.session.mark_read(path)
+        self.env.session.checkpoint(path)
+        path.write_text("v2", encoding="utf-8")
+        self.assertTrue(self.env.session.was_read(path))
+        self.env.session.undo_last()
+        self.assertFalse(self.env.session.was_read(path))
+
+    def test_rewind_rolled_items_are_structured(self):
+        """rewind 返回结构化回滚清单（action+path），供 /fork go 展示与模型提示共用。"""
+        s = self.env.session
+        a = self.env.workspace / "u.py"
+        a.write_text("1", encoding="utf-8")
+        s.save_turn_snapshot([{"role": "system", "content": "s"}], 1, "任务一")
+        s.checkpoint(a); a.write_text("2", encoding="utf-8")
+        outcome = s.rewind(1, with_files=True)
+        self.assertTrue(outcome["ok"])
+        self.assertEqual(outcome["rolled"], [{"action": "恢复", "path": str(a.resolve())}])
 
     def test_list_checkpoints_panel(self):
         """检查点面板：列出本会话全部写操作，相对路径 + 覆盖/新建。"""

@@ -55,6 +55,10 @@ class Session:
     def was_read(self, path: Path) -> bool:
         return str(path.resolve()) in self.read_files
 
+    def invalidate_read(self, path: Path) -> None:
+        """文件被回滚/修改到缓存之外：失效已读标记，过时印象不能再当依据。"""
+        self.read_files.discard(str(path.resolve()))
+
     # ---------- 检查点 ----------
 
     def checkpoint(self, path: Path) -> None:
@@ -124,13 +128,17 @@ class Session:
             if path.exists():
                 path.unlink()
             action = "已删除新建文件"
+        # 内容已变：读过的印象作废，再改必须先重读
+        self.invalidate_read(path)
+        remaining = len(records) - 1
         # 重写日志，弹出最后一条
-        remaining = records[:-1]
+        remaining_records = records[:-1]
         self.checkpoint_log.write_text(
-            "\n".join(json.dumps(r, ensure_ascii=False) for r in remaining) + ("\n" if remaining else ""),
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in remaining_records) + ("\n" if remaining_records else ""),
             encoding="utf-8",
         )
-        return f"{action}: {path}"
+        tail = f"（剩余 {remaining} 次可回滚）" if remaining else "（已全部回滚）"
+        return f"{action}: {path} {tail}"
 
     # ---------- 用量 ----------
 
@@ -204,27 +212,29 @@ class Session:
             })
         return rows
 
-    def rewind_files_to(self, cursor: int) -> list[str]:
+    def rewind_files_to(self, cursor: int) -> list[dict]:
         """把 cursor 之后的写操作反向重放（从新到旧恢复/删除），日志截断到 cursor。
 
-        返回被回滚的文件清单。不存在的备份（日志缺行）跳过并继续。
+        返回结构化清单 [{action, path}]，供回退提示与终端展示共用。
+        不存在的备份（日志缺行）跳过并继续。
         """
         if not self.checkpoint_log.is_file():
             return []
         records = [json.loads(line) for line in
                    self.checkpoint_log.read_text(encoding="utf-8").splitlines() if line.strip()]
-        rolled: list[str] = []
+        rolled: list[dict] = []
         for record in reversed(records[cursor:]):
             path = Path(record["path"])
             try:
                 if record["existed"]:
                     shutil.copy2(record["backup"], path)
-                    rolled.append(f"恢复 {path.name}")
+                    rolled.append({"action": "恢复", "path": str(path)})
                 elif path.exists():
                     path.unlink()
-                    rolled.append(f"删除新建 {path.name}")
+                    rolled.append({"action": "删除新建", "path": str(path)})
+                self.invalidate_read(path)
             except (OSError, KeyError) as exc:
-                rolled.append(f"跳过 {path.name}（备份不可用: {exc}）")
+                rolled.append({"action": "跳过", "path": f"{path}（备份不可用: {exc}）"})
         self.checkpoint_log.write_text(
             "\n".join(json.dumps(r, ensure_ascii=False) for r in records[:cursor]) + ("\n" if records[:cursor] else ""),
             encoding="utf-8",

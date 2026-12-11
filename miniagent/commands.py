@@ -33,7 +33,8 @@ COMMANDS: list[Command] = [
     Command("/think", "/think [on|off]", "思考链：直显（浅灰，默认）或静默（仅摘要行）"),
     Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
     Command("/sessions", "/sessions", "列出历史会话（配合 --resume 恢复）"),
-    Command("/fork", "/fork <序号或ID>", "分叉一个历史会话，从中间另开路线"),
+    Command("/fork", "/fork <序号或ID> [go]", "分叉历史会话另开路线；go 分叉后立即转入"),
+    Command("/switch", "/switch <序号或ID>", "切换到历史会话（当前会话如常保存）"),
     Command("/exit", "/exit", "退出（同 /quit）", ("/quit",)),
 ]
 
