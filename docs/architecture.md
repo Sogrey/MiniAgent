@@ -128,4 +128,3 @@ TUI 是纯观察者（console 回调），不参与决策，所以可以整体�
 
 > 对照 Claude Code 能力清单的完整差距分析与补齐排期见 [roadmap.md](roadmap.md)。
 
-> AI生成

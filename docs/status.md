@@ -28,7 +28,13 @@
 | 中期 | 单次会话跨轮次 | `session.py`：messages 快照 + `--resume` + 检查点 `/undo` |
 | **长期** | **跨对话、跨进程** | `memory.py`（新增）：`.mini-agent/memory/MEMORY.md`（模型追加长期要点）+ 每日会话日志（会话结束自动确定性摘录）+ 新对话启动自动注入 |
 
-目录约定（项目根，git 忽略）：`​.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
+**过滤策略（宁缺毋滥，防记忆膨胀）**：
+
+- `memory_append` 有两道门：闲聊/寒暄直接拒收；重复内容跳过；工具描述明确告知"临时状态、闲聊、代码里一眼能看出的事实、敏感信息不要记"
+- 会话日志只记有价值会话：无工具调用且无有效任务的纯闲聊会话整体舍弃
+- 注入上限：MEMORY.md 8k、近期日志 4k 字符，超出取尾保新
+
+目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
 ## 模块与行数（v0.2.0 实测）
 
@@ -72,6 +78,7 @@ tests/
 
 - 跨对话长期记忆（`memory.py`）：`memory_append` / `memory_read` 工具、`/memory` 命令、
   新对话自动注入 MEMORY.md 与近期会话日志、会话结束自动写每日日志
+- 记忆过滤：闲聊/寒暄拒收、重复跳过、纯闲聊会话不写日志（宁缺毋滥）
 - `.mini-agent/` 目录约定：memory / sessions / tmp 三类分目录；
   会话目录自 `.agent/sessions` 迁入并兼容回退
 

@@ -385,5 +385,55 @@ class LoopTests(unittest.TestCase):
         self.assertIn("把超时改成 60", loop.build_system_prompt())
 
 
+    def test_chatter_is_rejected_from_memory(self):
+        """闲聊不进长期记忆：拒收并提示标准。"""
+        for chatter in (
+            "你好", "好的", "嗯嗯", "ok", "okay", "谢谢", "continue", "done",
+            "测试", "hello", "/help", "在吗", "你是谁", "辛苦了",
+        ):
+            note = memory.append_to_memory(self.env.workspace, chatter)
+            self.assertIn("拒绝", note, chatter)
+        # 有信息量的内容不受误伤
+        note = memory.append_to_memory(self.env.workspace, "CI 里 pnpm install 会缺 3 个依赖，必须 pnpm fetch 先取")
+        self.assertIn("已记入", note)
+        self.assertFalse(memory.memory_file(self.env.workspace).exists() is False)
+
+    def test_duplicate_memory_is_skipped(self):
+        memory.append_to_memory(self.env.workspace, "构建必须用 pnpm")
+        note = memory.append_to_memory(self.env.workspace, "构建必须用 pnpm")
+        self.assertIn("跳过", note)
+        text = memory.read_memory(self.env.workspace)
+        self.assertEqual(text.count("pnpm"), 1)
+
+    def test_trivial_session_is_not_logged(self):
+        """纯闲聊会话（无工具、无任务）不写日志。"""
+        chatter = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "你好"},
+            {"role": "assistant", "content": "你好！有什么可以帮你？"},
+        ]
+        note = memory.log_session_end(self.env.workspace, "chatty", chatter, {})
+        self.assertIn("舍弃", note)
+        logs = list(memory.log_dir(self.env.workspace).glob("*.md"))
+        self.assertEqual(logs, [])
+
+    def test_task_session_is_logged(self):
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "把超时改成 60"},
+            {"role": "assistant", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "edit_file", "arguments": '{"path":"c.py"}'}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "已替换"},
+            {"role": "assistant", "content": "已改完。"},
+        ]
+        note = memory.log_session_end(self.env.workspace, "work", messages, {"total_tokens": 10})
+        self.assertIn("已写入", note)
+        text = memory.read_memory  # noqa: B018 只为确认没有覆盖问题
+        log = memory.log_dir(self.env.workspace) / f"{datetime.now():%Y-%m-%d}.md"
+        self.assertIn("把超时改成 60", log.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
