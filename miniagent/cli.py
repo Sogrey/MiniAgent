@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import __version__ as VERSION
 from . import commands, context, theme, tools
 from .config import Config
 from .editor import LineEditor
@@ -13,8 +14,6 @@ from .llm import LLMClient
 from .loop import AgentLoop, Approver
 from .session import Session, latest
 from .tui import Console
-
-VERSION = "0.1.0"
 
 
 def build_parser() -> argparse.ArgumentParser:

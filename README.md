@@ -1,5 +1,10 @@
 # MiniAgent
 
+[![version](https://img.shields.io/badge/version-0.2.0-olive.svg)](CHANGELOG)
+[![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
+[![tests](https://img.shields.io/badge/tests-55%20passing-brightgreen.svg)](#测试)
+
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
 
@@ -8,11 +13,14 @@ DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成你所在领域的�
 「领域 Agent」的编排假设。
 
 终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（回车发送、
-Ctrl+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
+Ctrl/Shift+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
 CJK 悬挂缩进、代码块语法高亮、折叠式思考状态，都在 `miniagent/editor.py`、`markdown.py`、
 `highlight.py`、`theme.py` 里。
 
-## 运行
+Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与普通回车——
+字符层终端会把两者都翻译成 `\r`，只有键码+修饰键状态才靠得住；拿不到控制台时自动回退。
+
+## 快速开始
 
 需要 Python 3.10+，无需安装依赖。
 
@@ -66,6 +74,9 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 
 交互命令：输入 `/` 后按 Tab 补全，↑↓ 翻历史。
 
+**输入框按键**：回车发送消息；Ctrl+回车（或 Shift+回车）在框内换行，可编辑多行消息；
+Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
+
 ```text
 /help     命令列表          /clear    清空上下文
 /compact  立即压缩          /undo     回滚最近一次文件修改
@@ -95,8 +106,9 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 python -m unittest discover -s tests -v
 ```
 
-48 个用例全部离线运行（19 个内核 + 29 个界面：输入框重绘无漂移、软折行与滚动、
-模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态），不需要 API Key。非 TTY 环境（管道、CI）自动退回
+55 个用例全部离线运行（19 个内核 + 36 个界面：输入框重绘无漂移、软折行与滚动、
+模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、回车/换行键码翻译），
+不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
 
 ## 目录
@@ -115,9 +127,26 @@ miniagent/
   theme.py     颜色、宽字符宽度、折行
   markdown.py  流式 Markdown 渲染
   highlight.py 代码块语法高亮
-  editor.py    输入框（边框、补全菜单、历史、软折行）
+  editor.py    输入框（边框、原始键事件、补全菜单、历史、软折行）
   commands.py  斜杠命令表与补全
 ```
+
+## 更新日志
+
+### 0.2.0（2026-12-11）
+
+- 自绘终端界面全套：带边框输入框、流式 Markdown、CJK 折行与悬挂缩进、
+  代码块语法高亮（py/js/ts/json/bash）、折叠式思考状态、工具调用节点式渲染
+- 输入框：回车发送，Ctrl/Shift+回车换行（Windows 用 `ReadConsoleInputW` 原始键事件
+  区分修饰键），Tab 补全菜单，↑↓ 历史，提交后冻结为用户消息卡片
+- 斜杠命令补齐：`/model` `/plan` `/auto` `/think [on|off]`
+- 配置迁移到根目录 `config.json`（git 忽略），完整 17 项配置与样例同步，
+  兼容旧路径 `.agent/config.json`；未知字段启动提示
+- 测试 19 → 55 个，全部离线可跑
+
+### 0.1.0（2026-12-11）
+
+- 初始内核：Agent Loop、8 工具、三层权限沙箱、上下文压缩、会话检查点与 `/undo`
 
 ## 与生产版的差距
 
