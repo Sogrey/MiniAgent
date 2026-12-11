@@ -8,13 +8,16 @@
 目录约定（workspace 根，git 应忽略）：
   .mini-agent/
     memory/MEMORY.md               长期要点：模型经 memory_append 追加，人工可编辑
-    memory/sessions/YYYY-MM-DD.md  每日会话自动日志：会话结束时确定性摘录（不调模型）
+    memory/sessions/YYYY-MM-DD.md  每日会话自动日志：每轮增量落盘（不调模型）
     tmp/                           agent 工作临时目录（系统提示告知模型可用）
 
-日志摘录复用 context 的单行摘要（谁调用了什么、结果如何），保证零依赖、开销恒定。
+日志只记关键信息（任务 / 动作 / 结果 / 用量），不记流水账：
+不搬工具结果预览，重复同工具调用合并计数，失败标记 ✗；
+每轮结束立即迫盘，强杀进程最多丢当前轮。
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -161,47 +164,135 @@ def read_memory(workspace: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-# ---------- 会话日志（cli 在会话结束时调用，确定性、不调模型） ----------
+def _failed(result_text: str) -> bool:
+    """工具结果是否算失败（日志里标记 ✗）。"""
+    if result_text.startswith(("[error]", "[denied]", "[blocked]")):
+        return True
+    m = re.search(r"exit=(-?\d+)", result_text)
+    return bool(m and int(m.group(1)) != 0)
 
-def log_session_end(workspace: Path, session_id: str, messages: list[dict], usage: dict) -> str:
-    """把一次会话摘录成日志块，追加到当天的 sessions/YYYY-MM-DD.md。
 
-    闲聊会话（无工具调用、无有效任务）直接舍弃，不写日志占文件。
+def _call_hint(args: dict) -> str:
+    for key in ("path", "file", "command", "pattern", "query", "url"):
+        if args.get(key):
+            return str(args[key])
+    return ""
+
+
+def summarize_actions(turn_messages: list[dict]) -> str:
+    """把一轮消息压成一行「动作」：工具调用去重计数，不带结果预览。
+
+    格式：read_file × 3（a.py、b.py、c.py）；run_shell(python -m unittest) ✗
     """
-    if is_trivial_session(messages):
-        return "闲聊会话，不值得记录，已舍弃"
-    ensure_dirs(workspace)
-    today = datetime.now()
-    path = log_dir(workspace) / f"{today:%Y-%m-%d}.md"
+    groups: list[tuple[str, list[str], int, int]] = []  # (名称, hints, 次数, 失败数)
+    for unit in context.split_units(turn_messages):
+        msg = unit.first
+        if msg.get("role") != "assistant" or not msg.get("tool_calls"):
+            continue
+        calls = msg["tool_calls"]
+        follow = [m for m in unit.messages[1:] if m.get("role") == "tool"]
+        for i, call in enumerate(calls):
+            fn = call.get("function", {})
+            name = fn.get("name", "?")
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            result = follow[i].get("content", "") if i < len(follow) else ""
+            failed = _failed(str(result))
+            if groups and groups[-1][0] == name:
+                name_, hints, n, bad = groups[-1]
+                hints.append(_call_hint(args))
+                groups[-1] = (name_, hints, n + 1, bad + int(failed))
+            else:
+                groups.append((name, [_call_hint(args)], 1, int(failed)))
 
-    user_texts = [m.get("content", "") for m in messages if m.get("role") == "user"]
-    task = next((t for t in user_texts if not is_chatter(str(t))), "") if user_texts else ""
-    task = " ".join(str(task).split())[:160]
+    parts: list[str] = []
+    for name, hints, n, bad in groups:
+        shown = [h for h in hints if h]
+        shown = shown[:4]
+        more = n - len(shown)
+        inner = "、".join(context._one_line(h, 48) for h in shown)
+        if more > 0:
+            inner += f"、…共{n}个" if inner else f"共{n}个"
+        mark = " ✗" if bad else ""
+        body = f"({inner})" if inner else ""
+        parts.append(f"{name} × {n}{body}{mark}" if n > 1 else f"{name}{body}{mark}")
+    return "；".join(parts)
 
-    bodies = [m for m in messages if m.get("role") != "system"]
-    steps = [context._summarize_unit(u) for u in context.split_units(bodies)]
-    # 每条用户消息都是一步；日志里只保留工具调用与最后回复，避免与任务行重复
-    steps = [s for s in steps if not s.startswith("- 用户:")]
-    if len(steps) > 12:
-        steps = steps[:6] + [f"- …（中间 {len(steps) - 8} 步省略）"] + steps[-2:]
 
-    final = ""
-    for m in reversed(messages):
-        if m.get("role") == "assistant" and m.get("content"):
-            final = " ".join(str(m["content"]).split())[:200]
-            break
+class SessionLog:
+    """每日会话日志的增量写入器：每轮落盘，强杀最多丢当前轮。
 
-    lines = [f"## {today:%H:%M} 会话 {session_id}"]
-    if task:
-        lines.append(f"- 任务: {task}")
-    if steps:
-        lines.extend(steps)
-    if final:
-        lines.append(f"- 结果: {final}")
-    total = int(usage.get("total_tokens") or 0)
-    if total:
-        lines.append(f"- tokens: {total}")
+    格式（只记关键，不记流水账）：
 
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n\n")
-    return f"会话日志已写入 {path.name}"
+      ## 23:35 会话 <id>                    ← 首个有效轮次时写入
+      - 任务: 把超时改成 60
+      - 动作: read_file × 3（a.py、b.py、c.py）；run_shell(python -m unittest) ✗
+      - 动作: edit_file(c.py)                ← 每轮一行
+      - 结果: 已改完，超时现在是 60。
+      - tokens: 42420                       ← close() 时写入
+
+    "用户编程习惯 / 收益”类长期要点由模型经 memory_append 写入 MEMORY.md，
+    日志只管“这个会话做了什么、结果如何”。
+    """
+
+    def __init__(self, workspace: Path, session_id: str) -> None:
+        self.workspace = workspace
+        self.session_id = session_id
+        self._header_written = False
+        self._turns_logged = 0
+
+    def _today_file(self) -> Path:
+        return log_dir(self.workspace) / f"{datetime.now():%Y-%m-%d}.md"
+
+    def _append(self, lines: list[str]) -> None:
+        ensure_dirs(self.workspace)
+        with self._today_file().open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+    def log_turn(self, turn_messages: list[dict]) -> bool:
+        """一轮结束立即迫盘（cli 在每次 run_turn 后调用）。
+
+        纯闲聊轮不写；首个有效轮次先写块头与任务行。
+        """
+        action = summarize_actions(turn_messages)
+        task = ""
+        for m in turn_messages:
+            if m.get("role") == "user" and not is_chatter(str(m.get("content", ""))):
+                task = " ".join(str(m["content"]).split())[:160]
+                break
+        if not self._header_written:
+            if not action and not task:
+                return False  # 整轮闲聊，还没有值得开块的内容
+            head = [f"## {datetime.now():%H:%M} 会话 {self.session_id}"]
+            if task:
+                head.append(f"- 任务: {task}")
+            self._append(head)
+            self._header_written = True
+        if action:
+            self._append([f"- 动作: {action}"])
+            self._turns_logged += 1
+        return True
+
+    def close(self, messages: list[dict], usage: dict) -> str:
+        """会话退出时收尾：补最后回复与用量。从未写过块头则放弃（闲聊会话）。"""
+        if not self._header_written:
+            if is_trivial_session(messages):
+                return "闲聊会话，不值得记录，已舍弃"
+            # 兜底：没经过 log_turn 的旧路径（如测试直接调 close）
+            self.log_turn(messages)
+        final = ""
+        for m in reversed(messages):
+            if m.get("role") == "assistant" and m.get("content") and not is_chatter(str(m["content"])):
+                final = " ".join(str(m["content"]).split())[:200]
+                break
+        lines: list[str] = []
+        if final:
+            lines.append(f"- 结果: {final}")
+        total = int(usage.get("total_tokens") or 0)
+        if total:
+            lines.append(f"- tokens: {total}")
+        if lines:
+            self._append(lines)
+        return f"会话日志已写入 {self._today_file().name}"

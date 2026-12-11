@@ -230,6 +230,23 @@ class ContextTests(unittest.TestCase):
         cleaned = context.sanitize(messages)
         self.assertFalse(any(m.get("role") == "tool" for m in cleaned))
 
+    def test_summarize_unit_pairs_results_by_call_id(self):
+        """批量调用的结果预览按 tool_call_id 配对，不能共享第一条。"""
+        messages = [
+            {"role": "assistant", "tool_calls": [
+                {"id": "ca", "type": "function",
+                 "function": {"name": "read_file", "arguments": '{"path":"a.py"}'}},
+                {"id": "cb", "type": "function",
+                 "function": {"name": "read_file", "arguments": '{"path":"b.py"}'}},
+            ]},
+            {"role": "tool", "tool_call_id": "ca", "content": "A 的内容"},
+            {"role": "tool", "tool_call_id": "cb", "content": "B 的内容"},
+        ]
+        (unit,) = context.split_units(messages)
+        line = context._summarize_unit(unit)
+        self.assertIn("read_file(a.py) -> A 的内容", line)
+        self.assertIn("read_file(b.py) -> B 的内容", line)
+
 
 class FakeLLM:
     """按脚本产出事件，用来在无网络环境下验证整个循环。"""
@@ -354,25 +371,30 @@ class LoopTests(unittest.TestCase):
         )
         self.assertIn("pnpm", loop2.build_system_prompt())
 
-    def test_session_log_written_on_end(self):
-        messages = [
-            {"role": "system", "content": "sys"},
+    def test_session_log_incremental_persist(self):
+        """每轮落盘：log_turn 后文件立刻有内容，强杀最多丢当前轮。"""
+        slog = memory.SessionLog(self.env.workspace, "test-session")
+        turn = [
             {"role": "user", "content": "把超时改成 60"},
             {"role": "assistant", "tool_calls": [
                 {"id": "c1", "type": "function",
                  "function": {"name": "edit_file", "arguments": '{"path":"c.py"}'}}
             ]},
             {"role": "tool", "tool_call_id": "c1", "content": "已替换"},
-            {"role": "assistant", "content": "已改完，超时现在是 60。"},
         ]
-        note = memory.log_session_end(self.env.workspace, "test-session", messages, {"total_tokens": 42})
-        self.assertIn("已写入", note)
+        self.assertTrue(slog.log_turn(turn))
         log_file = memory.log_dir(self.env.workspace) / f"{datetime.now():%Y-%m-%d}.md"
-        text = log_file.read_text(encoding="utf-8")
+        text = log_file.read_text(encoding="utf-8")  # close 之前就已在盘上
         self.assertIn("test-session", text)
         self.assertIn("把超时改成 60", text)
-        self.assertIn("edit_file", text)
-        self.assertIn("已改完", text)
+        self.assertIn("edit_file(c.py)", text)
+        self.assertNotIn("已替换", text)  # 不记工具结果预览（反流水账）
+
+        slog.close(turn + [{"role": "assistant", "content": "已改完，超时现在是 60。"}],
+                   {"total_tokens": 42})
+        text = log_file.read_text(encoding="utf-8")
+        self.assertIn("- 结果: 已改完", text)
+        self.assertIn("- tokens: 42", text)
 
         # 注入路径：新对话的系统提示应包含近期会话日志
         loop = AgentLoop(
@@ -408,18 +430,17 @@ class LoopTests(unittest.TestCase):
     def test_trivial_session_is_not_logged(self):
         """纯闲聊会话（无工具、无任务）不写日志。"""
         chatter = [
-            {"role": "system", "content": "sys"},
             {"role": "user", "content": "你好"},
             {"role": "assistant", "content": "你好！有什么可以帮你？"},
         ]
-        note = memory.log_session_end(self.env.workspace, "chatty", chatter, {})
-        self.assertIn("舍弃", note)
+        slog = memory.SessionLog(self.env.workspace, "chatty")
+        self.assertFalse(slog.log_turn(chatter))
+        self.assertIn("舍弃", slog.close(chatter, {}))
         logs = list(memory.log_dir(self.env.workspace).glob("*.md"))
         self.assertEqual(logs, [])
 
     def test_task_session_is_logged(self):
         messages = [
-            {"role": "system", "content": "sys"},
             {"role": "user", "content": "把超时改成 60"},
             {"role": "assistant", "tool_calls": [
                 {"id": "c1", "type": "function",
@@ -428,11 +449,39 @@ class LoopTests(unittest.TestCase):
             {"role": "tool", "tool_call_id": "c1", "content": "已替换"},
             {"role": "assistant", "content": "已改完。"},
         ]
-        note = memory.log_session_end(self.env.workspace, "work", messages, {"total_tokens": 10})
-        self.assertIn("已写入", note)
-        text = memory.read_memory  # noqa: B018 只为确认没有覆盖问题
+        slog = memory.SessionLog(self.env.workspace, "work")
+        self.assertTrue(slog.log_turn(messages))
+        slog.close(messages, {"total_tokens": 10})
         log = memory.log_dir(self.env.workspace) / f"{datetime.now():%Y-%m-%d}.md"
         self.assertIn("把超时改成 60", log.read_text(encoding="utf-8"))
+
+    def test_log_merges_repeated_tools_and_marks_failure(self):
+        """动作行：同工具相邻去重计数，失败调用标记 ✗。"""
+        turn = [
+            {"role": "user", "content": "看下这几个文件再跑测试"},
+            {"role": "assistant", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "read_file", "arguments": '{"path":"a.py"}'}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "# a.py 共 10 行"},
+            {"role": "assistant", "tool_calls": [
+                {"id": "c2", "type": "function",
+                 "function": {"name": "read_file", "arguments": '{"path":"b.py"}'}}
+            ]},
+            {"role": "tool", "tool_call_id": "c2", "content": "# b.py 共 20 行"},
+            {"role": "assistant", "tool_calls": [
+                {"id": "c3", "type": "function",
+                 "function": {"name": "run_shell", "arguments": '{"command":"pytest"}'}}
+            ]},
+            {"role": "tool", "tool_call_id": "c3", "content": "$ pytest exit=1 3.2s FAILED"},
+        ]
+        slog = memory.SessionLog(self.env.workspace, "merger")
+        slog.log_turn(turn)
+        log = memory.log_dir(self.env.workspace) / f"{datetime.now():%Y-%m-%d}.md"
+        text = log.read_text(encoding="utf-8")
+        self.assertIn("read_file × 2(a.py、b.py)", text)
+        self.assertIn("run_shell(pytest) ✗", text)
+        self.assertNotIn("共 10 行", text)  # 结果预览不进日志
 
 
 if __name__ == "__main__":
