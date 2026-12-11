@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.2.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.3.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-61%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-94%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -145,7 +145,7 @@ description: 部署到指定环境
 | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
-| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |
+| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
@@ -155,8 +155,8 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-75 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，界面含输入框重绘无漂移、软折行与滚动、
-模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、回车/换行键码翻译），
+94 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
 
@@ -183,6 +183,19 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.3.0（2026-12-11）
+
+- 生命周期钩子（Hooks）：PreToolUse / PostToolUse / Stop / UserPromptSubmit /
+  SessionStart 五事件，退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环，
+  无配置零开销；钩子子进程强制 UTF-8 输出，Windows 下中文不再乱码
+- 文件命令：`.mini-agent/commands/*.md` 加载为斜杠命令（frontmatter 描述 + 位置参数模板），
+  团队约定不用改代码
+- 会话管理：`/sessions` 列表、`miniagent --resume <序号或ID>`、`/fork <序号或ID>` 分叉快照
+- WebFetch 工具：`web_fetch`（标准库 urllib，HTML 剥壳，本地/内网地址硬拒绝防 SSRF），
+  工具总数 10→11
+- TUI：连续同工具调用合并为树形显示（`● Read × 3` + ├/└ 分支），单次保持原两行样式
+- 测试 61 → 94 个
 
 ### 0.2.1（2026-12-11）
 
@@ -219,4 +232,3 @@ prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
 - [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
 - [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
-

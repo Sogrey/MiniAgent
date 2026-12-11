@@ -156,7 +156,6 @@ Plugins
 | v0.1.0 | 2026-12-11 | 初始内核：Loop / 8 工具 / 权限沙箱 / 压缩 / 检查点 |
 | v0.2.0 | 2026-12-11 | 自绘 TUI 全套 + 键位语义 + 配置体系 |
 | v0.2.1 | 2026-12-11 | 跨对话长期记忆（MEMORY.md/每日日志/自动注入/闲聊过滤）+ docs 三件套 |
-| v0.3.0 | 进行中（功能已全部落地，待发版） | 一期：Hooks / 文件命令 / /sessions / WebFetch |
+| v0.3.0 | 2026-12-11 | 一期：Hooks / 文件命令 / /sessions 与 /fork / WebFetch / 工具树形合并 |
 | v0.4.0 | 待排 | 二期：Subagents / Skills / 项目级权限 |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
-
