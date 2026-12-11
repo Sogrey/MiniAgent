@@ -151,5 +151,12 @@ miniagent/
 ## 与生产版的差距
 
 这份骨架刻意不做：多智能体编排、MCP、LSP/tree-sitter 代码索引、OS 级沙箱、
-prompt caching、辅助模型摘要、评测集。这些是第二阶段的事，取舍与优先级见根目录
-调研报告第 6、8 节。
+prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
+
+详细文档见 [docs/](docs/)：
+
+- [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
+- [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
+- [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
+
+> AI生成

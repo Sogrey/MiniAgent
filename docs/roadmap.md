@@ -1,0 +1,146 @@
+# MiniAgent 开发路线图
+
+> 基准：v0.2.0（2026-12-11）。对标 Claude Code Agent SDK 能力清单（官方文档，一手信源），
+> 分三期补齐；每期给出目标、任务、验收标准与预估工作量。
+> 工作量按"1 人，业余时间开发"折算，中置信度。
+
+## 排期总览
+
+```markmap
+# MiniAgent 路线图
+## 一期 v0.3.0 补齐架构延伸
+Hooks
+文件命令
+会话管理
+WebFetch
+## 二期 v0.4.x 编排能力
+Skills
+Subagents
+项目级权限
+## 三期 v0.5.x 生态接入
+MCP stdio
+MCP HTTP
+Plugins
+```
+
+| 期 | 版本 | 主题 | 核心交付 | 预估 |
+| --- | --- | --- | --- | --- |
+| 一期 | v0.3.0 | 补齐架构自然延伸 | Hooks、文件命令、/sessions、WebFetch | 约 400 行 + 测试，3–4 周 |
+| 二期 | v0.4.x | 编排能力 | Subagents、Skills、项目级权限规则 | 约 700 行，4–6 周 |
+| 三期 | v0.5.x | 生态接入 | MCP stdio → StreamableHTTP、Plugins | 约 800 行，4–6 周 |
+| 持续 | — | 质量基建 | 30 任务评测集、轨迹回放、辅助模型摘要 | 与二期并行 |
+
+---
+
+## 一期：v0.3.0 —— 补齐架构的自然延伸
+
+不动核心架构，兑现 M1 清单的欠账（stop hook），让"验证回路"从提示词约定变成机制。
+
+### 1. Hooks（第一优先级，约 150–250 行）
+
+生命周期钩子，用户自定义代码在关键节点执行：
+
+- 钩子点 5 个：`PreToolUse` / `PostToolUse` / `Stop`（答复完成前）/ `UserPromptSubmit` / `SessionStart`
+- 配置：`.miniagent/settings.json` 的 `hooks` 字段，命令 + 匹配器（工具名/事件）
+- 语义：退出码 2 = 拦截（原因回灌给模型）；退出码 0/1 = 放行（stderr 可以进上下文）
+- **验收**：PostToolUse 钩子里配 `pytest -q <file>`，模型改完文件自动跑测试、失败信息回灌
+- 关键用例：无钩子配置时零开销；钩子崩溃不打断主循环
+
+### 2. 文件命令（约 80 行）
+
+- `.miniagent/commands/*.md` 加载为斜杠命令；frontmatter 定义参数模板
+- `/sessions`、`/release` 这类团队约定就可以从文件来，不用改代码
+- **验收**：放一个 `deploy.md`，`/deploy staging` 展开模板进上下文
+
+### 3. 会话管理 `/sessions`（约 80 行）
+
+- 列出 `.agent/sessions/` 下的会话（时间 + 首条消息摘要）
+- `--resume` 支持按序号/ID；fork：复制快照改名后从中间分叉
+- **验收**：一个会话跑一半 fork 出两条探索路线，互不污染
+
+### 4. WebFetch 工具（约 60 行）
+
+- urllib 实现：GET → 截断（复用 truncate_text）→ 回灌，尊重超时
+- 只读、区内（URL 白名单待定，默认放行但记审计）
+- **验收**：让 agent 读一个文档页并总结；HTML 太大时正确截断
+
+---
+
+## 二期：v0.4.x —— 编排能力
+
+依赖一期（Hooks 是子代理的验证手段，命令加载是 Skills 的地基）。
+
+### 1. Subagents（约 300 行，性价比最高的"高级能力"）
+
+- 复用现有 `AgentLoop`：嵌套一个循环，SilentConsole、独立 messages、受限 Policy
+- 新工具 `task(description, agent_type) → 摘要`；子代理默认**只读、禁 shell、禁网络**，
+  防提示注入借道子代理绕过主代理审批链
+- 访问全局 deny_globs；轮数预算（默认 15）独立于主循环
+- **验收**：「梳理这个项目的错误处理」派子代理，主上下文只收到摘要，token 用量显著低于单代理直读
+
+### 2. Skills（约 250 行）
+
+- `.miniagent/skills/<name>/SKILL.md` 发现；frontmatter（name + description）
+- 渐进披露：只把"名字 + 描述"注入上下文，模型用 `skill_read` 工具按需拉正文
+- **验收**：放一个"天翼 MaaS 部署"技能，agent 在相关任务中自动加载并按步骤执行
+
+### 3. 项目级权限规则（约 100 行）
+
+- `.miniagent/settings.json` 的 `permissions.allow / deny` 清单，团队共享
+- 合并顺序：内置 < 用户级 `~/.miniagent/` < 项目 `.miniagent/`（右者优先）
+- **验收**：项目里放 `deny: run_shell *git push*`，clone 即生效，无需改配置
+
+### 4. 质量基建（与上并行，持续）
+
+- 30 个真实任务评测集（本仓库自己就是第一批任务："加一个高亮语言"这类）
+- transcript.jsonl 轨迹回放工具，失败任务可复现
+- 压缩摘要升级：可选接辅助模型（config 开关，默认保持确定性摘要）
+
+---
+
+## 三期：v0.5.x —— 生态接入
+
+### 1. MCP stdio 客户端（约 300 行）
+
+- JSON-RPC 2.0 over subprocess（标准库 subprocess，不破零依赖）
+- 握手 `initialize` → `tools/list` → 动态注册为工具；调用走 `tools/call`
+- 生命周期随会话启停；每个调用记 transcript（可审计）
+- **验收**：接一个 stdio 的 filesystem / git MCP server，工具自动出现在 schema 列表
+
+### 2. MCP StreamableHTTP（约 200 行）
+
+- 鉴权（Bearer / 自定义头）、重连、超时；安全面大，放最后
+- config.json 增加 `mcp_servers` 字段（stdio 与 http 同一格式）
+
+### 3. Plugins（约 300 行）
+
+- 打包格式：skills + agents + hooks + MCP server 的目录约定 + 清单文件
+- 按本地路径加载（`--plugin ./my-plugin`），不做事先发布
+- **验收**：一个自包含插件目录拷进来即整体生效
+
+---
+
+## 设计决策（已定稿，实现前不再讨论）
+
+1. **WebSearch 走可配置端点**（SearXNG / 天翼搜索），未配置则该工具不注册——与本地推理同一待遇，不引入 Python 依赖
+2. **子代理权限收窄**：默认只读 + 禁 shell + 禁网络
+3. **目录约定**：`.miniagent/`（项目）+ `~/.miniagent/`（用户）两层合并，项目级覆盖用户级；与 AGENTS.md 构成三层记忆
+4. **MCP 先 stdio 后 HTTP**：本地子进程天然可审计
+
+## 版本节奏约定
+
+- 每个 issue 独立分支合并到 dev；小步提交，Conventional Commits
+- 每期结束：版本号 + tag + 跑全量测试 + docs/ 三个文件同步更新
+- 一项能力"完成"的定义：代码 + 测试 + docs 更新 + 真实任务里用过一次
+
+## 里程碑（含历史）
+
+| 版本 | 日期 | 内容 |
+| --- | --- | --- |
+| v0.1.0 | 2026-12-11 | 初始内核：Loop / 8 工具 / 权限沙箱 / 压缩 / 检查点 |
+| v0.2.0 | 2026-12-11 | 自绘 TUI 全套 + 键位语义 + 配置体系 |
+| v0.3.0 | 待排 | 一期：Hooks / 文件命令 / /sessions / WebFetch |
+| v0.4.0 | 待排 | 二期：Subagents / Skills / 项目级权限 |
+| v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
+
+> AI生成
