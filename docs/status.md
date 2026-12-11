@@ -64,7 +64,7 @@ miniagent/
 ```
 
 测试：`test_core.py` 31 / `test_tui.py` 34 / `test_hooks.py` 14 / `test_phase1.py` 16 /
-`test_editor_screen.py` 5，共 98 用例。
+`test_editor_screen.py` 5，共 100 用例。
 
 ## 已交付（按版本）
 
@@ -80,13 +80,6 @@ miniagent/
   原始键事件区分修饰键）、Tab 补全菜单、↑↓ 历史
 - 斜杠命令 11 条；配置迁移根目录 `config.json`（git 忽略），17 项配置与样例同步
 
-**v0.3.1（2026-12-11）**
-
-- 思考链直显：推理正文浅灰流式直接显示（默认），结束收摘要行；/think off 静默
-- 会话日志每轮增量落盘，强杀不丢；去流水账（任务/动作/结果，去掉结果预览，同工具去重计数，失败标 ✗）
-- 修复压缩摘要批量调用预览错位（按 tool_call_id 配对）；修复 REPL 启动语法错误
-  与管道下输出滞留（统一 flush）；测试 94 → 100
-
 **v0.3.0（2026-12-11）**
 
 - Hooks：5 生命周期钩子（PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart），
@@ -95,6 +88,13 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.3.1（2026-12-11）**
+
+- 思考链直显：推理正文浅灰流式直接显示（默认），结束收摘要行；/think off 静默
+- 会话日志每轮增量落盘，强杀不丢；去流水账（任务/动作/结果，去掉结果预览，同工具去重计数，失败标 ✗）
+- 修复压缩摘要批量调用预览错位（按 tool_call_id 配对）；修复 REPL 启动语法错误
+  与管道下输出滞留（统一 flush）；测试 94 → 100
 
 **v0.2.1（2026-12-11）**
 
@@ -118,6 +118,6 @@ LSP/tree-sitter 索引、OS 级沙箱、prompt caching、辅助模型摘要、�
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.2.1，tag `v0.2.1`；
-  v0.3.0/v0.3.1 已在本地 dev，待推送）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.3.1（8e62592），
+  tag 记录至 `v0.3.1`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
