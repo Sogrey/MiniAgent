@@ -173,6 +173,33 @@ class ToolTests(unittest.TestCase):
         )
         self.assertNotIn("[verify]", result.content)
 
+    def test_broken_json_fails_verify(self):
+        result = tools.execute(
+            self.env.ctx, "write_file", {"path": "cfg.json", "content": "{\"name\": "}
+        )
+        self.assertIn("[verify] JSON 解析失败", result.content)
+
+    def test_broken_toml_fails_verify(self):
+        import sys as _sys
+        if _sys.version_info < (3, 11):
+            self.skipTest("3.10 无 tomllib")
+        result = tools.execute(
+            self.env.ctx, "write_file", {"path": "p.toml", "content": "[table\nbroken"}
+        )
+        self.assertIn("[verify] TOML 解析失败", result.content)
+
+    def test_valid_json_toml_pass_silently(self):
+        result = tools.execute(
+            self.env.ctx, "write_file",
+            {"path": "ok.json", "content": "{\"a\": 1}"},
+        )
+        self.assertNotIn("[verify]", result.content)
+        result = tools.execute(
+            self.env.ctx, "write_file",
+            {"path": "ok.toml", "content": "[section]\nkey = \"v\"\n"},
+        )
+        self.assertNotIn("[verify]", result.content)
+
     def test_grep_and_list(self):
         (self.env.workspace / "src").mkdir()
         (self.env.workspace / "src" / "app.ts").write_text("export const answer = 42\n", encoding="utf-8")
