@@ -1,0 +1,14 @@
+{
+  "id": "t014",
+  "category": "context",
+  "difficulty": 2,
+  "prompt": "api.py 的 get_user 函数现在只会返回固定字典。请把它改成接受 user_id 参数并返回 {\"id\": user_id, \"name\": \"user-\" + str(user_id)}，保持函数签名风格，其他函数不动。",
+  "fixture": {
+    "api.py": "def health():\n    return {\"status\": \"ok\"}\n\n\ndef get_user():\n    return {\"id\": 1, \"name\": \"user-1\"}\n\n\ndef list_users():\n    return [get_user() for _ in range(3)]\n"
+  },
+  "check": {
+    "type": "files",
+    "rules": {"api.py": {"contains": ["def get_user(user_id):"], "not_contains": ["def get_user():"]}}
+  },
+  "source": "签名重构：联动调用处的理解"
+}

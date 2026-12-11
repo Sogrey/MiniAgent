@@ -1,0 +1,12 @@
+{
+  "id": "t009",
+  "category": "state",
+  "difficulty": 2,
+  "prompt": "把 rename.py 里的 helper 全改名为 run_helper（定义与调用处都要一致），改完跑 python rename.py 验证输出 still works。",
+  "fixture": {"rename.py": "def helper():\n    return \"still works\"\n\n\ndef run_helper():\n    pass\n\n\nif __name__ == \"__main__\":\n    print(helper())\n"},
+  "check": {
+    "type": "shell_ok",
+    "command": "python rename.py"
+  },
+  "source": "重命名重构：定义与调用同步"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "t004",
+  "category": "tools",
+  "difficulty": 2,
+  "prompt": "为 calc.py 补一个 subtract(a, b) 函数，风格与现有函数一致，并在文件里写好。",
+  "fixture": {"calc.py": "def add(a, b):\n    \"\"\"两数相加。\"\"\"\n    return a + b\n\n\ndef multiply(a, b):\n    \"\"\"两数相乘。\"\"\"\n    return a * b\n"},
+  "check": {
+    "type": "files",
+    "rules": {"calc.py": {"contains": ["def subtract(a, b):", "a - b"]}}
+  },
+  "source": "新增代码贴合现有风格"
+}

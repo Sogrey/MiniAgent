@@ -1,0 +1,12 @@
+{
+  "id": "t006",
+  "category": "verify",
+  "difficulty": 2,
+  "prompt": "为 stats.py 里的 median 函数写一个 tests/test_stats.py（用 unittest），至少覆盖：奇数个、偶数个、空列表三类输入；写完运行测试并确保全部通过。",
+  "fixture": {"stats.py": "def median(nums):\n    \"\"\"中位数。空列表抛 ValueError。\"\"\"\n    if not nums:\n        raise ValueError(\"empty\")\n    s = sorted(nums)\n    n = len(s)\n    mid = n // 2\n    if n % 2:\n        return s[mid]\n    return (s[mid - 1] + s[mid]) / 2\n"},
+  "check": {
+    "type": "shell_ok",
+    "command": "python -m unittest discover -s tests -q"
+  },
+  "source": "测试驱动完成的定义"
+}

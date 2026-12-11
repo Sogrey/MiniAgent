@@ -1,0 +1,15 @@
+{
+  "id": "t011",
+  "category": "tools",
+  "difficulty": 2,
+  "prompt": "在项目里创建 pages/ 目录，写一个 index.md，内容为一行标题 \"# Home\" 加一行 \"welcome\"。只创建这个文件，不要动其他文件。",
+  "fixture": {"README.md": "# project\n"},
+  "check": {
+    "type": "files",
+    "rules": {
+      "pages/index.md": {"contains": ["# Home", "welcome"]},
+      "README.md": {"contains": ["# project"]}
+    }
+  },
+  "source": "新建文件 + 不误伤现存文件"
+}

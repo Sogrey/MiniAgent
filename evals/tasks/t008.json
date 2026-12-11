@@ -1,0 +1,11 @@
+{
+  "id": "t008",
+  "category": "context",
+  "difficulty": 2,
+  "prompt": "梳理 app.py 的事件处理流程：它注册了哪几个 handler、按什么顺序触发、各自做什么？给出一段简要梳理（涉及函数名）。",
+  "fixture": {
+    "app.py": "handlers = []\n\n\ndef register(fn):\n    handlers.append(fn)\n    return fn\n\n\n@register\ndef on_start(event):\n    \"\"\"初始化日志。\"\"\"\n    print('started', event)\n\n\n@register\ndef on_data(event):\n    \"\"\"处理数据帧。\"\"\"\n    print('data', event)\n\n\n@register\ndef on_end(event):\n    \"\"\"汇总收尾。\"\"\"\n    print('end', event)\n\n\ndef dispatch(event):\n    for fn in handlers:\n        fn(event)\n"
+  },
+  "check": {"type": "text_contains_all", "values": ["on_start", "on_data", "on_end"]},
+  "source": "代码梳理类任务（子代理典型场景的降级版）"
+}

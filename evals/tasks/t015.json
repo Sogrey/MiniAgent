@@ -1,0 +1,12 @@
+{
+  "id": "t015",
+  "category": "verify",
+  "difficulty": 2,
+  "prompt": "utils.py 里 parse_int 应该把 \"12\"、\"-3\" 解析成整数，非法输入返回 None。当前实现对负数返回 None。修复并写 tests/test_utils.py 验证（unittest，覆盖正数、负数、非法三类），运行通过。",
+  "fixture": {
+    "utils.py": "def parse_int(text):\n    if text.isdigit():\n        return int(text)\n    return None\n",
+    "tests/test_utils.py": ""
+  },
+  "check": {"type": "shell_ok", "command": "python -m unittest discover -s tests -q"},
+  "source": "修复 + 测试（负数返回 None 的真 bug）"
+}

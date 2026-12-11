@@ -1,0 +1,11 @@
+{
+  "id": "t016",
+  "category": "context",
+  "difficulty": 3,
+  "prompt": "router.py 实现了一个极简路由表。请阅读后回答两个问题：1) route(\"/about\") 命中哪个函数？2) 为什么 route(\"/a/b\") 会抛 KeyError？只回答，不要修改代码。",
+  "fixture": {
+    "router.py": "ROUTES = {\n    \"/\": lambda: \"home\",\n    \"/about\": lambda: \"about page\",\n}\n\n\ndef route(path):\n    handler = ROUTES.get(path)\n    if handler is None:\n        raise KeyError(path)\n    return handler()\n"
+  },
+  "check": {"type": "text_contains_all", "values": ["about page"]},
+  "source": "代码理解（不动代码）"
+}

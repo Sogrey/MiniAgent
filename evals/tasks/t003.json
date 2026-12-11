@@ -1,0 +1,12 @@
+{
+  "id": "t003",
+  "category": "tools",
+  "difficulty": 1,
+  "prompt": "把 data.json 里的 name 字段值改成 demo-app，保留其他内容不变。",
+  "fixture": {"data.json": "{\n  \"name\": \"old-name\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n"},
+  "check": {
+    "type": "files",
+    "rules": {"data.json": {"contains": ["demo-app", "0.1.0", "private"], "not_contains": ["old-name"]}}
+  },
+  "source": "精准编辑：只改一处保其余"
+}

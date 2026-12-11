@@ -1,0 +1,15 @@
+{
+  "id": "t007",
+  "category": "verify",
+  "difficulty": 3,
+  "prompt": "config_loader.py 的功能是读入 json 并给缺失字段填默认值，但现在有 bug：给非 dict 的输入会崩。请修复：非 dict 输入时抛出 TypeError，并补一条测试到 tests/test_loader.py（原来已有的测试不能坏），运行全部测试确保通过。",
+  "fixture": {
+    "config_loader.py": "import json\n\nDEFAULTS = {\"host\": \"localhost\", \"port\": 8080}\n\n\ndef load(raw: str) -> dict:\n    data = json.loads(raw)\n    merged = dict(DEFAULTS)\n    merged.update(data)\n    return merged\n",
+    "tests/test_loader.py": "from config_loader import load\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_default(self):\n        self.assertEqual(load('{}')[\"port\"], 8080)\n"
+  },
+  "check": {
+    "type": "shell_ok",
+    "command": "python -c \"import config_loader as c; exec('try:\\n c.load(\\\"[1,2]\\\")\\n raise SystemExit(1)\\nexcept TypeError:\\n pass')\" && python -m unittest discover -s tests -q"
+  },
+  "source": "缺陷修复闭环：修 + 自证"
+}
