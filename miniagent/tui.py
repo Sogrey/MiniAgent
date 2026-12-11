@@ -185,6 +185,10 @@ class Console:
         self._md.flush()
         print(theme.sgr(theme.GREY, text), flush=True)
 
+    def hook_hint(self, text: str) -> None:
+        """钩子反馈的可见化：不打断工具树合并缓冲，不碰 Markdown 半行。"""
+        print(theme.sgr(theme.YELLOW, text), flush=True)
+
     def error(self, text: str) -> None:
         self._flush_pending()
         self._md.flush()
