@@ -241,11 +241,12 @@ class Session:
         if with_files:
             rolled = self.rewind_files_to(snap.get("checkpoint_cursor", 0))
         self.save_messages(messages)
-        # 快照后的轮次节点一并清除，避免回退后残留"未来"节点
+        # 回退到的轮次及其后节点一并清除：当前状态已就是"第 turn_no 轮开始前"，
+        # 保留它会让再次 /rewind（撤销一步）原地踏步；连续撤销应逐步往回走
         turns_dir = self.dir / "turns"
         for stale in sorted(turns_dir.glob("*.json")):
             try:
-                if json.loads(stale.read_text(encoding="utf-8")).get("turn", 0) > turn_no:
+                if json.loads(stale.read_text(encoding="utf-8")).get("turn", 0) >= turn_no:
                     stale.unlink()
             except (json.JSONDecodeError, OSError):
                 pass

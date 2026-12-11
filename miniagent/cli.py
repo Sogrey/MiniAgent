@@ -230,26 +230,38 @@ def main(argv: list[str] | None = None) -> int:
                 return True
             lines = [theme.sgr(theme.BOLD, "对话轮次节点（可回退点）："), ""]
             for r in rows:
-                writes = theme.sgr(theme.YELLOW, f"✍ {r['writes']}") if r["writes"] else theme.sgr(theme.GREY, "·")
                 mark = theme.sgr(theme.CYAN, "#%-3d" % r["turn"])
+                writes = theme.sgr(theme.YELLOW, f"✍ {r['writes']}") if r["writes"] else ""
+                latest = theme.sgr(theme.YELLOW, " ◀ 撤销一步到此") if r["turn"] == rows[-1]["turn"] else ""
                 lines.append(
-                    f"  {theme.sgr(theme.GREY, r['mtime'])}  {mark}  {r['preview'] or theme.sgr(theme.GREY, '（空）')}  {writes}"
+                    f"  {theme.sgr(theme.GREY, r['mtime'])}  {mark}  {r['preview'] or theme.sgr(theme.GREY, '（空）')}"
+                    f"  {writes}"
+                    f"  {latest}"
                 )
             lines.append("")
-            lines.append(theme.sgr(theme.GREY, "  回退（默认连文件一起回滚）：/rewind <序号>；只回对话不动文件：/rewind <序号> chat"))
+            lines.append(theme.sgr(theme.GREY, "  撤销一步：/rewind；回退到指定轮：/rewind <序号>（默认连文件回滚；chat 只回对话）"))
             console.info("\n".join(lines))
             return True
 
         if command.name == "/rewind":
             parts = rest.strip().split()
-            if not parts or not parts[0].isdigit():
-                console.info(theme.sgr(theme.YELLOW, "用法：/rewind <序号> [chat]（序号用 /tree 查看；默认连文件一起回滚）"))
+            # 参数序：/rewind [序号] [chat]，序号缺省 = 撤销最近一轮
+            all_rows = session.list_turns()
+            chat_only = "chat" in (p.lower() for p in parts)
+            nums = [p for p in parts if p.isdigit()]
+            if nums:
+                turn_no = int(nums[0])
+            elif parts and not chat_only:
+                console.info(theme.sgr(theme.YELLOW, "用法：/rewind [序号] [chat]（缺省撤销最近一轮；序号用 /tree 查看；默认连文件回滚）"))
                 return True
-            turn_no = int(parts[0])
+            else:
+                if not all_rows:
+                    console.info(theme.sgr(theme.YELLOW, "还没有可回退的对话轮次（用 /tree 查看）"))
+                    return True
+                turn_no = all_rows[-1]["turn"]
             # 默认连文件一起回滚；chat = 只回对话不动文件
-            with_files = not (len(parts) > 1 and parts[1].lower() in ("chat", "no"))
+            with_files = not chat_only
             if with_files:
-                all_rows = session.list_turns()
                 snap_rows = [r for r in all_rows if r["turn"] == turn_no]
                 writes = sum(r["writes"] for r in all_rows if r["turn"] >= turn_no)
                 preview = snap_rows[0]["preview"] if snap_rows else ""

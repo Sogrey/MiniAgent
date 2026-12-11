@@ -463,10 +463,15 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(a.read_text(encoding="utf-8"), "v2\n")   # v3 撤销
         self.assertFalse(b.exists())                               # 新建文件删除
         self.assertEqual(len(s.list_checkpoints()), 1)
-        # 回退后再看：轮 3 的节点已被清掉
-        self.assertEqual([r["turn"] for r in s.list_turns()], [1, 2])
+        # 回退后再看：该轮及其后的节点已清掉（连续 /rewind 可逐步往回走）
+        self.assertEqual([r["turn"] for r in s.list_turns()], [1])
         # messages 恢复为快照内容
         self.assertEqual(outcome["messages"][1]["content"], "任务1")
+        # 再撤销一步：回到第 1 轮前，第 1 轮的修改（v1→v2）也回滚
+        outcome = s.rewind(1, with_files=True)
+        self.assertTrue(outcome["ok"])
+        self.assertEqual(a.read_text(encoding="utf-8"), "v1\n")
+        self.assertEqual(s.list_turns(), [])
 
         # 只回对话不动文件：另一次写入后回到对话、文件保留
         s.checkpoint(a); a.write_text("v4\n", encoding="utf-8")
