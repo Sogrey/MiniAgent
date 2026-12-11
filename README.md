@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.2.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.3.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-61%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-100%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -90,19 +90,63 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 /think    思考链展开/折叠    /exit     退出（Ctrl-D）
 ```
 
+### Hooks：把验证变成机制
+
+在 `.mini-agent/settings.json` 配置生命周期钩子，比如改完代码强制跑测试：
+
+```json
+{
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "matcher": "edit_file",
+      "command": "pytest -q {path}"
+    }
+  ]
+}
+```
+
+五个事件：`PreToolUse` / `PostToolUse` / `Stop` / `UserPromptSubmit` / `SessionStart`。
+模板变量：`{tool}` `{path}` `{command}` `{session}` `{cwd}`。
+退出码语义：2 = 拦截（原因回灌给模型）；1 = 放行 + stderr 回灌；0 = 静默。
+钩子崩溃或超时（30s）按 1 处理，永远不会打断主循环；无配置时零开销。
+
+### 文件命令：团队约定不用改代码
+
+放一个 markdown 到 `.mini-agent/commands/`，就是一条斜杠命令：
+
+```markdown
+---
+description: 部署到指定环境
+---
+
+请部署 {env} 环境，先跑测试再推镜像。
+```
+
+输入 `/deploy staging` 即可；同名时内置命令优先；Tab 补全会列出文件命令。
+
+### 会话管理
+
+- `/sessions` 列出历史会话（时间 + 首条消息摘要，新→旧）
+- 恢复：`miniagent --resume <序号或ID>`（序号即 /sessions 列表编号）
+- 分叉：`/fork <序号或ID>` 复制快照，从中间另开一条探索路线，互不污染
+
 ## 已实现的机制
 
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / **memory_append / memory_read**（共 10 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch**（共 11 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
-| 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收） |
+| 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
+| **Hooks** | 5 个生命周期钩子：PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart；退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环；无配置零开销 |
+| **文件命令** | `.mini-agent/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
+| **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
-| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |
-| 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败都不打断进程 |
+| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
+| 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
 ## 测试
@@ -111,8 +155,8 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 python -m unittest discover -s tests -v
 ```
 
-61 个用例全部离线运行（25 个内核 + 36 个界面：策略/工具/压缩/记忆过滤与注入、输入框重绘无漂移、软折行与滚动、
-模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、回车/换行键码翻译），
+100 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
 
@@ -129,6 +173,7 @@ miniagent/
   session.py   会话、事件日志、检查点
   config.py    配置加载
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
+  hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
   markdown.py  流式 Markdown 渲染
@@ -138,6 +183,30 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.3.1（2026-12-11）
+
+- 思考链直显：推理正文浅灰流式直接显示（默认），结束收一行摘要 `✻ 思考 x.xs · N 字`；
+  `/think off` 静默；超长思考（2000 字）截断提示，不刷屏
+- 会话日志增量落盘：每一轮结束立即写盘（任务/动作行），强杀进程、断电最多丢当前轮；
+  退出时补结果与 tokens 行
+- 日志去流水账：不再搬工具结果预览（文件内容片段），同工具相邻调用合并计数
+  （`read_file × 2(a.py、b.py)`），失败调用标记 ✗；只保留任务 / 动作 / 结果 / tokens
+- 修复：上下文压缩摘要里批量工具调用共享同一条结果预览（改为按 tool_call_id 配对）
+- 测试 94 → 98 个
+
+### 0.3.0（2026-12-11）
+
+- 生命周期钩子（Hooks）：PreToolUse / PostToolUse / Stop / UserPromptSubmit /
+  SessionStart 五事件，退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环，
+  无配置零开销；钩子子进程强制 UTF-8 输出，Windows 下中文不再乱码
+- 文件命令：`.mini-agent/commands/*.md` 加载为斜杠命令（frontmatter 描述 + 位置参数模板），
+  团队约定不用改代码
+- 会话管理：`/sessions` 列表、`miniagent --resume <序号或ID>`、`/fork <序号或ID>` 分叉快照
+- WebFetch 工具：`web_fetch`（标准库 urllib，HTML 剥壳，本地/内网地址硬拒绝防 SSRF），
+  工具总数 10→11
+- TUI：连续同工具调用合并为树形显示（`● Read × 3` + ├/└ 分支），单次保持原两行样式
+- 测试 61 → 94 个
 
 ### 0.2.1（2026-12-11）
 
@@ -174,4 +243,3 @@ prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
 - [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
 - [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
-

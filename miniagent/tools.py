@@ -495,6 +495,81 @@ tool(
 )(memory_read)
 
 
+# --------------------------------------------------------------------------
+# WebFetch：读一个 URL 的文本（urllib，零依赖）
+# --------------------------------------------------------------------------
+
+_WEBFETCH_TIMEOUT = 30
+_WEBFETCH_MAX_BYTES = 400_000  # 约 400KB 原文上限，渲染后再按字符截断
+
+
+def web_fetch(ctx: ToolContext, url: str) -> ToolResult:
+    """GET 一个 http(s) URL，返回文本。HTML 只做最小剥壳（标签→空格），
+
+    不做完整 HTML→Markdown（那是二期 Skills 的事）；目标是"能读文档与 API 响应"。
+    本地地址（127.0.0.1/localhost）与 https/http 之外协议直接拒绝。
+    """
+    import urllib.request
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ToolError(f"只支持 http/https，收到 {parsed.scheme!r}")
+    host = parsed.hostname or ""
+    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254"):
+        raise ToolError("拒绝访问本地/链路本地地址")
+
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "miniagent/0.3", "Accept": "text/*,application/json,*/*"},
+    )
+    with urllib.request.urlopen(req, timeout=_WEBFETCH_TIMEOUT) as resp:
+        content_type = resp.headers.get("Content-Type", "")
+        raw = resp.read(_WEBFETCH_MAX_BYTES + 1)
+        truncated = len(raw) > _WEBFETCH_MAX_BYTES
+        raw = raw[:_WEBFETCH_MAX_BYTES]
+
+    text = _decode(raw)
+    if "html" in content_type.lower() or text.lstrip()[:1] == "<":
+        text = _html_to_text(text)
+
+    from . import context as ctx_mod
+
+    body = ctx_mod.truncate_text(text, 8_000, label="网页内容")
+    header = f"# {url}\n# type={content_type or 'unknown'}{'（已截断）' if truncated else ''}\n\n"
+    return ToolResult(True, header + body)
+
+
+_HTML_STRIP = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
+_HTML_TAGS = re.compile(r"<[^>]+>")
+_HTML_WS = re.compile(r"[ \t]*\n[ \t\n]*")
+
+
+def _html_to_text(html: str) -> str:
+    text = _HTML_STRIP.sub(" ", html)
+    text = text.replace("</p>", "\n").replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
+    text = text.replace("</div>", "\n").replace("</li>", "\n").replace("</h1>", "\n").replace("</h2>", "\n").replace("</h3>", "\n")
+    text = _HTML_TAGS.sub(" ", text)
+    text = text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+tool(
+    "web_fetch",
+    "抓取一个 http/https URL 并返回文本内容（HTML 会做基础剥壳）。"
+    "适合读文档页、API JSON 响应、raw 文件。超时 30s，内容截断到 8000 字符。"
+    "不要用它读本地文件（用 read_file），不要重复抓同一 URL。",
+    {
+        "type": "object",
+        "properties": {
+            "url": {"type": "string", "description": "完整 URL，如 https://example.com/docs"},
+        },
+        "required": ["url"],
+    },
+)(web_fetch)
+
+
 def schemas() -> list[dict]:
     return [
         {"type": "function", "function": {"name": v["name"], "description": v["description"], "parameters": v["parameters"]}}

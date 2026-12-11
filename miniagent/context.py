@@ -105,8 +105,10 @@ def _summarize_unit(unit: Unit) -> str:
     if role == "assistant":
         calls = msg.get("tool_calls") or []
         if calls:
+            results = {m.get("tool_call_id"): m for m in unit.messages[1:] if m.get("role") == "tool"}
+            ordered = [m for m in unit.messages[1:] if m.get("role") == "tool"]
             parts = []
-            for call in calls:
+            for idx, call in enumerate(calls):
                 fn = call.get("function", {})
                 name = fn.get("name", "?")
                 try:
@@ -114,12 +116,11 @@ def _summarize_unit(unit: Unit) -> str:
                 except json.JSONDecodeError:
                     args = {}
                 hint = args.get("path") or args.get("command") or args.get("pattern") or ""
+                # 按 tool_call_id 配对结果；配不上退回按序号（截断/异常时的兜底）
+                follow = results.get(call.get("id")) or (ordered[idx] if idx < len(ordered) else None)
                 result = ""
-                for follow in unit.messages[1:]:
-                    if follow.get("role") == "tool":
-                        head = _one_line(follow.get("content", ""), 80)
-                        result = f" -> {head}"
-                        break
+                if follow is not None:
+                    result = f" -> {_one_line(follow.get('content', ''), 80)}"
                 parts.append(f"{name}({_one_line(str(hint), 60)}){result}")
             return "- 助手调用: " + "；".join(parts)
         return f"- 助手: {_one_line(msg.get('content', ''))}"

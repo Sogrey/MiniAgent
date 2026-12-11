@@ -7,12 +7,12 @@ import time
 from pathlib import Path
 
 from . import __version__ as VERSION
-from . import commands, context, memory, theme, tools
+from . import commands, context, filecommands, memory, theme, tools
 from .config import Config
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
-from .session import Session, latest
+from .session import Session, fork_session, latest, list_sessions
 from .tui import Console
 
 
@@ -23,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-m", "--model", help="模型名，覆盖配置")
     p.add_argument("--base-url", help="OpenAI 兼容端点，如 https://api.example.com/v1")
     p.add_argument("-p", "--print", dest="prompt", help="一次性执行后退出")
-    p.add_argument("--resume", nargs="?", const="latest", help="恢复会话（默认最近一个）")
+    p.add_argument("--resume", nargs="?", const="latest", help="恢复会话（默认最近一个；可传序号如 3 或完整 ID）")
     p.add_argument("--max-turns", type=int, help="最大工具轮数")
     p.add_argument("--yes", action="store_true", help="自动批准写文件与普通命令（高风险命令仍需确认）")
     p.add_argument("--plan", action="store_true", help="只读/计划模式，禁止写入与修改命令")
@@ -36,11 +36,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def make_session(cfg: Config, resume: str | None) -> Session:
     if resume:
-        sid = latest(cfg.session_root) if resume == "latest" else resume
+        sid = latest(cfg.session_root) if resume == "latest" else resolve_session(cfg.session_root, resume)
         if not sid or not (cfg.session_root / sid).is_dir():
             raise SystemExit(f"找不到会话: {resume}")
         return Session(cfg.workspace, cfg.session_root, sid)
     return Session(cfg.workspace, cfg.session_root)
+
+
+def resolve_session(root: Path, ref: str) -> str:
+    """会话引用解析：完整 ID 原样返回；纯数字按 /sessions 列表序号解析。"""
+    if ref.isdigit():
+        rows = list_sessions(root, limit=50)
+        idx = int(ref) - 1
+        if 0 <= idx < len(rows):
+            return rows[idx]["id"]
+    return ref
 
 
 def mode_text(cfg: Config) -> str:
@@ -90,10 +100,12 @@ def main(argv: list[str] | None = None) -> int:
     console = Console(color=color)
     approver = Approver(auto=cfg.auto_approve, console=console)
     loop = AgentLoop(cfg, llm, session, approver, console)
+    session_log = memory.SessionLog(cfg.workspace, session.id)
 
     def run_turn(text: str) -> None:
         before = dict(session.usage)
         turn_before = session.turn
+        msg_before = len(loop.messages)
         started = time.time()
         try:
             loop.run(text)
@@ -105,20 +117,68 @@ def main(argv: list[str] | None = None) -> int:
             session.usage["total_tokens"] - before.get("total_tokens", 0),
             session.turn - turn_before,
         )
+        # 每轮结束立即把动作迫盘到每日日志：强杀/断电最多丢当前轮
+        try:
+            session_log.log_turn(loop.messages[msg_before:])
+        except OSError as exc:
+            console.error(f"[会话日志写入失败] {exc}")
 
     def handle_command(line: str):
         """返回 "quit" 表示退出；其余情况返回 True（已处理）。"""
         head, _, rest = line.partition(" ")
         command = commands.find(head)
         if command is None:
+            # 内置命令没有 → 查文件命令（.mini-agent/commands/*.md）
+            for file_command in filecommands.load_file_commands(cfg.workspace):
+                if head == file_command.name:
+                    run_turn(filecommands.expand_template(file_command, rest.strip()))
+                    return True
             console.info(theme.sgr(theme.YELLOW, f"未知命令 {head}，输入 /help 查看全部"))
             return True
 
         if command.name == "/exit":
             return "quit"
 
+        if command.name == "/sessions":
+            rows = list_sessions(cfg.session_root)
+            if not rows:
+                console.info("（暂无历史会话）")
+                return True
+            lines = [theme.sgr(theme.BOLD, f"共 {len(rows)} 个会话（新→旧）"), ""]
+            for i, row in enumerate(rows, 1):
+                mark = theme.sgr(theme.CYAN, f"{i:>3}")
+                summary = row["summary"] or theme.sgr(theme.GREY, "（无消息）")
+                lines.append(f"  {mark}  {theme.sgr(theme.GREY, row['mtime'])}  {theme.sgr(theme.GREY, row['id'])}")
+                lines.append(f"        {summary}")
+            lines.append("")
+            lines.append(theme.sgr(theme.GREY, "  恢复：miniagent --resume <序号或ID>；分叉：/fork <序号或ID>"))
+            console.info("\n".join(lines))
+            return True
+
+        if command.name == "/fork":
+            ref = rest.strip()
+            if not ref:
+                console.info(theme.sgr(theme.YELLOW, "用法：/fork <序号或ID>（用 /sessions 查看列表）"))
+                return True
+            try:
+                sid = resolve_session(cfg.session_root, ref)
+                new_id = fork_session(cfg.session_root, sid)
+                console.info(f"已分叉会话 {sid} → {new_id}")
+                console.info(theme.sgr(theme.GREY, f"  下次启动：miniagent --resume {new_id}"))
+            except FileNotFoundError as exc:
+                console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}"))
+            return True
+
         if command.name == "/help":
-            console.info(commands.help_text(console.width))
+            base = commands.help_text(console.width)
+            extra = filecommands.load_file_commands(cfg.workspace)
+            if extra:
+                lines = [base, "", theme.sgr(theme.BOLD, "文件命令（.mini-agent/commands/）"), ""]
+                for fc in extra:
+                    lines.append("  " + theme.sgr(theme.CYAN, fc.name) + "  " + theme.sgr(theme.GREY, fc.description))
+                console.info("\n".join(lines))
+            else:
+                console.info(base)
             return True
 
         if command.name == "/clear":
@@ -199,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 console.set_think_verbose(not console.think_verbose)
             console.info(
-                "思考链：" + ("完整显示（灰色）" if console.think_verbose else "折叠（只显示耗时与字数）")
+                "思考链：" + ("直接显示（浅灰，默认）" if console.think_verbose else "静默（只收摘要行）")
             )
             return True
 
@@ -211,12 +271,11 @@ def main(argv: list[str] | None = None) -> int:
         return True
 
     def log_session_end() -> None:
-        """会话结束时把末次对话摘录进跨对话日志（确定性，不调模型）。"""
-        body = loop.messages
-        if len([m for m in body if m.get("role") == "user"]) == 0:
+        """会话退出收尾：给增量日志补结果与用量（日志块在每轮已落盘）。"""
+        if len([m for m in loop.messages if m.get("role") == "user"]) == 0:
             return  # 本会话没真正聊过，不写日志占文件
         try:
-            memory.log_session_end(cfg.workspace, session.id, body, session.usage)
+            session_log.close(loop.messages, session.usage)
         except OSError as exc:
             console.error(f"[会话日志写入失败] {exc}")
 
@@ -238,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
         mode=mode_text(cfg),
     )
 
-    editor = LineEditor(commands.SlashCompleter())
+    editor = LineEditor(commands.SlashCompleter(cfg.workspace))
 
     while True:
         hint = f"{mode_text(cfg)} · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出"

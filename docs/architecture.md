@@ -127,4 +127,3 @@ TUI 是纯观察者（console 回调），不参与决策，所以可以整体�
 - **上下文估算是经验公式**（CJK 约 1.6 字/token），非精确 token 计数
 
 > 对照 Claude Code 能力清单的完整差距分析与补齐排期见 [roadmap.md](roadmap.md)。
-
