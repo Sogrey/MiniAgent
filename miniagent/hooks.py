@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -134,6 +135,9 @@ def run_hook(hook: Hook, cwd: Path, tool: str = "", args: dict | None = None,
              session_id: str = "") -> HookOutcome:
     """执行一条钩子命令。崩溃/超时都不抛异常——钩子永远不能打断主循环。"""
     command = build_command(hook.command, tool, args, session_id, str(cwd))
+    # 输出按 UTF-8 解码，同时让子进程也用 UTF-8 写管道
+    # （Windows 下 Python 子进程默认随 ANSI 代码页写 cp936，中文会解成乱码）
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     try:
         proc = subprocess.run(
             command,
@@ -144,6 +148,7 @@ def run_hook(hook: Hook, cwd: Path, tool: str = "", args: dict | None = None,
             errors="replace",
             timeout=HOOK_TIMEOUT,
             cwd=str(cwd),
+            env=env,
         )
         return HookOutcome(
             exit_code=proc.returncode,
