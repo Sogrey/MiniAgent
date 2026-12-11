@@ -65,7 +65,7 @@ def help_text(width: int = 100) -> str:
         name = theme.sgr(theme.CYAN, theme.pad(command.usage, name_w))
         lines.append("  " + name + theme.sgr(theme.GREY, theme.truncate(command.desc, room)))
     lines.append("")
-    lines.append(theme.sgr(theme.GREY, "  提示：输入 / 后按 Tab 补全；↑↓ 翻历史；Ctrl-C 中断当前轮次，Ctrl-D 退出。"))
+    lines.append(theme.sgr(theme.GREY, "  提示：回车发送，Ctrl+回车换行；输入 / 后按 Tab 补全；↑↓ 翻历史；Ctrl-D 退出。"))
     return "\n".join(lines)
 
 

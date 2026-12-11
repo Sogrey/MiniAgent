@@ -7,10 +7,10 @@ Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查�
 DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成你所在领域的工具，就能验证
 「领域 Agent」的编排假设。
 
-终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（软折行、
-Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、CJK 悬挂缩进、
-代码块语法高亮、折叠式思考状态，都在 `miniagent/editor.py`、`markdown.py`、`highlight.py`、
-`theme.py` 里。
+终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（回车发送、
+Ctrl+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
+CJK 悬挂缩进、代码块语法高亮、折叠式思考状态，都在 `miniagent/editor.py`、`markdown.py`、
+`highlight.py`、`theme.py` 里。
 
 ## 运行
 
@@ -84,7 +84,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
-| 输入框 | 带边框卡片、CJK 软折行、Tab 补全菜单、↑↓ 历史、Ctrl-J 换行、提交后冻结为用户卡片 |
+| 输入框 | 带边框卡片、回车发送、Ctrl+回车换行（Ctrl-J 等效）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败都不打断进程 |
 | 提示词 | 工作方式、工具使用、输出纪律、AGENTS.md 项目约定注入 |
@@ -124,3 +124,5 @@ miniagent/
 这份骨架刻意不做：多智能体编排、MCP、LSP/tree-sitter 代码索引、OS 级沙箱、
 prompt caching、辅助模型摘要、评测集。这些是第二阶段的事，取舍与优先级见根目录
 调研报告第 6、8 节。
+
+> AI生成

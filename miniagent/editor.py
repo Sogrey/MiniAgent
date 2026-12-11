@@ -302,7 +302,7 @@ class LineEditor:
     # ---------- 对外 ----------
 
     def read(self, hint: str = "", plain_prompt: str = "你 ❯ ") -> str | None:
-        """读一行。返回 None 表示 EOF（Ctrl-D）。"""
+        """读一条消息。回车发送，Ctrl+回车换行。返回 None 表示 EOF（Ctrl-D）。"""
         if not self._interactive():
             try:
                 return input(plain_prompt)
@@ -393,7 +393,7 @@ class LineEditor:
             return (kind, "") if kind else None
         if ch == "\r":
             return "enter", ""
-        if ch == "\n":  # Ctrl-J：在输入框里换行
+        if ch == "\n":  # Ctrl+回车（或 Ctrl-J）：在输入框里换行
             return "newline", ""
         if ch == "\t":
             return "tab", ""
@@ -431,6 +431,11 @@ class LineEditor:
         old = termios.tcgetattr(fd)
         try:
             tty.setcbreak(fd)
+            # 禁用 ICRNL：不把回车（CR）翻译成 LF，
+            # 这样 \r = 回车发送、\n = Ctrl+回车换行，两个键才能区分
+            attrs = termios.tcgetattr(fd)
+            attrs[0] &= ~termios.ICRNL
+            termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
             while True:
                 kind, data = self._posix_key(fd, select, os)
                 result = state.handle(kind, data)
@@ -455,8 +460,10 @@ class LineEditor:
             }
             return mapping.get(seq, "esc"), ""
 
-        if raw in (b"\r", b"\n"):
+        if raw == b"\r":
             return "enter", ""
+        if raw == b"\n":  # Ctrl+回车（或 Ctrl-J）：在输入框里换行
+            return "newline", ""
         if raw == b"\t":
             return "tab", ""
         if raw == b"\x03":

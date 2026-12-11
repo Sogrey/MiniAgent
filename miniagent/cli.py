@@ -226,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     editor = LineEditor(commands.SlashCompleter())
 
     while True:
-        hint = f"{mode_text(cfg)} · /help 命令 · Tab 补全 · Ctrl-D 退出"
+        hint = f"{mode_text(cfg)} · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出"
         try:
             line = editor.read(hint=hint)
         except KeyboardInterrupt:

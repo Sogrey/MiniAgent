@@ -171,6 +171,46 @@ class _RecordingCompleter(editor.Completer):
         return [], cursor
 
 
+class KeyMappingTests(unittest.TestCase):
+    """回车发送 / Ctrl+回车换行：Windows 与 POSIX 两套键码翻译必须一致。"""
+
+    def test_windows_entermaps(self):
+        editor_mod = sys.modules["miniagent.editor"]
+
+        class FakeMsvcrt:
+            def __init__(self, keys):
+                self.keys = list(keys)
+                self.pos = 0
+
+            def getwch(self):
+                ch = self.keys[self.pos]
+                self.pos += 1
+                return ch
+
+        # \r = 回车（发送），\n = Ctrl+回车（换行），Ctrl-J = \n 同效
+        fake = FakeMsvcrt(["\r", "\n"])
+        self.assertEqual(editor_mod.LineEditor._windows_key(fake), ("enter", ""))
+        self.assertEqual(editor_mod.LineEditor._windows_key(fake), ("newline", ""))
+
+    def test_posix_keymaps(self):
+        editor_mod = sys.modules["miniagent.editor"]
+        import select as _select  # noqa: F401
+
+        class FakeOs:
+            def read(self, fd, n):
+                return self.payload.pop(0)
+
+        fake_os = FakeOs()
+        fake_os.payload = [b"\r"]
+        self.assertEqual(
+            editor_mod.LineEditor._posix_key(0, None, fake_os), ("enter", "")
+        )
+        fake_os.payload = [b"\n"]
+        self.assertEqual(
+            editor_mod.LineEditor._posix_key(0, None, fake_os), ("newline", "")
+        )
+
+
 def make_state(text: str = "") -> editor._State:
     write = lambda _: None  # noqa: E731 - 测试不关心转义序列
     state = editor._State("你 ❯ ", "你 ❯ ", _RecordingCompleter(), [], write, 40)
@@ -185,6 +225,24 @@ class EditorTests(unittest.TestCase):
         for ch in "abc":
             state.handle("text", ch)
         self.assertEqual(state.handle("enter")[1], "abc")
+
+    def test_enter_sends_and_ctrl_enter_breaks_line(self):
+        """回车提交消息；Ctrl+回车（newline）在框内插入换行后再提交。"""
+        state = make_state()
+        state.handle("text", "第一行")
+        self.assertIsNone(state.handle("newline"))  # Ctrl+回车：换行，不提交
+        self.assertEqual(state.buf, "第一行\n")
+        state.handle("text", "第二行")
+        kind, line = state.handle("enter")  # 回车：提交
+        self.assertEqual(kind, "submit")
+        self.assertEqual(line, "第一行\n第二行")
+
+        # 多行内容提交后，输入框卡片内应有两行
+        state2 = make_state()
+        state2.buf = "第一行\n第二行"
+        state2.cursor = len(state2.buf)
+        rows = state2._layout_text()[0]
+        self.assertEqual(len(rows), 2)
 
     def test_backspace_and_delete(self):
         state = make_state("abc")
