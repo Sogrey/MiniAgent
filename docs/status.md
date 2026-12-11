@@ -18,14 +18,14 @@
 | 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入、**跨对话记忆注入（MEMORY.md + 近 2 天会话日志）** |
 | 工具暴露 | **强** | 11 工具 + JSON Schema（记忆 memory_append/memory_read + **web_fetch**）；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
 | 验证回路 | **中+** | **Hooks 已落地**：5 生命周期钩子，PreToolUse 退出码 2 可拦截、PostToolUse 退出码 1 可回灌提示；无配置零开销；反馈终端黄色可见；**写后快检**（.py 语法检查失败立即回灌）；差默认 lint/test 钩子 |
-| 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（对话或对话+文件回退）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底；无 worktree 并行、无子代理 |
+| 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底；无 worktree 并行、无子代理 |
 
 ## 记忆系统（三级）
 
 | 级别 | 范围 | 实现 |
 | --- | --- | --- |
 | 短期 | 当前上下文窗口内 | `context.compact`：token 超预算自动压缩，保任务头 + 最近窗口 |
-| 中期 | 单次会话跨轮次 | `session.py`：messages 快照 + `--resume` + 检查点 `/undo` + **轮次快照 `/tree` `/rewind`（对话或对话+文件回退）** |
+| 中期 | 单次会话跨轮次 | `session.py`：messages 快照 + `--resume` + 检查点 `/undo` + **轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）** |
 | **长期** | **跨对话、跨进程** | `memory.py`：`.mini-agent/memory/MEMORY.md`（模型追加长期要点：决策、踩坑、用户习惯、收益）+ 每日会话日志 + 新对话启动自动注入 |
 
 **过滤策略（宁缺吣滥，防记忆膨胀）**：
@@ -92,8 +92,8 @@ miniagent/
 **v0.3.2（2026-12-12）**
 
 - 写后快检：write/edit .py 后 compile 语法检查，失败立即回灌 [verify] 行 + 终端黄色提示
-- 对话轮次快照：/tree 节点列表（时间/摘要/该轮写操作数）、/rewind N 回退对话、
-  /rewind N code 连文件反向重放检查点回滚（有确认）；快照保留 30 份
+- 对话轮次快照：/tree 节点列表（时间/摘要/该轮写操作数）、/rewind N 默认连文件
+  反向重放检查点回滚（有确认）、/rewind N chat 只回对话；快照保留 30 份
 - 钩子反馈终端可见化（hook_hint）；/changes 写操作面板；启动提示未收尾会话
 - 修复：新建文件不记检查点（/undo 漏删、/rewind 漏滚）；测试 100 → 108
 

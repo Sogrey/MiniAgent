@@ -23,7 +23,7 @@ COMMANDS: list[Command] = [
     Command("/undo", "/undo", "回滚最近一次文件修改"),
     Command("/changes", "/changes", "列出本会话全部写操作（配合 /undo）"),
     Command("/tree", "/tree", "查看对话轮次节点（可回退点）"),
-    Command("/rewind", "/rewind <序号> [code]", "回退到某轮对话开始前；code 连文件一起回滚"),
+    Command("/rewind", "/rewind <序号> [chat]", "回退到某轮对话开始前（默认连文件一起回滚；chat 只回对话）"),
     Command("/cost", "/cost", "查看本会话 token 用量"),
     Command("/todo", "/todo", "查看 Agent 维护的任务清单"),
     Command("/config", "/config", "查看当前配置"),

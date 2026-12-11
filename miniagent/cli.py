@@ -236,17 +236,18 @@ def main(argv: list[str] | None = None) -> int:
                     f"  {theme.sgr(theme.GREY, r['mtime'])}  {mark}  {r['preview'] or theme.sgr(theme.GREY, '（空）')}  {writes}"
                 )
             lines.append("")
-            lines.append(theme.sgr(theme.GREY, "  回退对话：/rewind <序号>；回退对话并回滚文件：/rewind <序号> code"))
+            lines.append(theme.sgr(theme.GREY, "  回退（默认连文件一起回滚）：/rewind <序号>；只回对话不动文件：/rewind <序号> chat"))
             console.info("\n".join(lines))
             return True
 
         if command.name == "/rewind":
             parts = rest.strip().split()
             if not parts or not parts[0].isdigit():
-                console.info(theme.sgr(theme.YELLOW, "用法：/rewind <序号> [code]（序号用 /tree 查看）"))
+                console.info(theme.sgr(theme.YELLOW, "用法：/rewind <序号> [chat]（序号用 /tree 查看；默认连文件一起回滚）"))
                 return True
             turn_no = int(parts[0])
-            with_files = len(parts) > 1 and parts[1].lower() == "code"
+            # 默认连文件一起回滚；chat = 只回对话不动文件
+            with_files = not (len(parts) > 1 and parts[1].lower() in ("chat", "no"))
             if with_files:
                 all_rows = session.list_turns()
                 snap_rows = [r for r in all_rows if r["turn"] == turn_no]
