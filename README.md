@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.3.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.3.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-94%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-98%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -139,7 +139,7 @@ description: 部署到指定环境
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch**（共 11 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
-| 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收） |
+| 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
 | **Hooks** | 5 个生命周期钩子：PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart；退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环；无配置零开销 |
 | **文件命令** | `.mini-agent/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
 | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、`/fork` 分叉快照 |
@@ -155,7 +155,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-94 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+98 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -183,6 +183,17 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.3.1（2026-12-11）
+
+- 思考回看：折叠模式下思考全文进缓存（8k 上限），`/think show` 展开最近一次思考；
+  摘要行附 `/think show` 提示
+- 会话日志增量落盘：每一轮结束立即写盘（任务/动作行），强杀进程、断电最多丢当前轮；
+  退出时补结果与 tokens 行
+- 日志去流水账：不再搬工具结果预览（文件内容片段），同工具相邻调用合并计数
+  （`read_file × 2(a.py、b.py)`），失败调用标记 ✗；只保留任务 / 动作 / 结果 / tokens
+- 修复：上下文压缩摘要里批量工具调用共享同一条结果预览（改为按 tool_call_id 配对）
+- 测试 94 → 98 个
 
 ### 0.3.0（2026-12-11）
 

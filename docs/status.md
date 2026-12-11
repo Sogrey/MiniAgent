@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.3.0**（2026-12-11）
-> 代码规模：实现 3,608 行 + 测试 1,250 行，零第三方依赖，94 个离线用例全绿
+> 基准版本：**v0.3.1**（2026-12-11）
+> 代码规模：实现 3,721 行 + 测试 ~1,400 行，零第三方依赖，98 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)。
 
@@ -26,12 +26,16 @@
 | --- | --- | --- |
 | 短期 | 当前上下文窗口内 | `context.compact`：token 超预算自动压缩，保任务头 + 最近窗口 |
 | 中期 | 单次会话跨轮次 | `session.py`：messages 快照 + `--resume` + 检查点 `/undo` |
-| **长期** | **跨对话、跨进程** | `memory.py`（新增）：`.mini-agent/memory/MEMORY.md`（模型追加长期要点）+ 每日会话日志（会话结束自动确定性摘录）+ 新对话启动自动注入 |
+| **长期** | **跨对话、跨进程** | `memory.py`：`.mini-agent/memory/MEMORY.md`（模型追加长期要点：决策、踩坑、用户习惯、收益）+ 每日会话日志 + 新对话启动自动注入 |
 
-**过滤策略（宁缺毋滥，防记忆膨胀）**：
+**过滤策略（宁缺吣滥，防记忆膨胀）**：
 
 - `memory_append` 有两道门：闲聊/寒暄直接拒收；重复内容跳过；工具描述明确告知"临时状态、闲聊、代码里一眼能看出的事实、敏感信息不要记"
-- 会话日志只记有价值会话：无工具调用且无有效任务的纯闲聊会话整体舍弃
+- 会话日志只记关键信息（任务 / 动作 / 结果 / tokens）：不搬工具结果预览，
+  同工具相邻调用合并计数（`read_file × 2(a.py、b.py)`），失败调用标记 ✗，
+  纯闲聊会话/轮次整体舍弃
+- 写入时机：每轮结束立即迫盘（`SessionLog.log_turn`）——强杀、断电最多丢当前轮；
+  退出时 `close()` 补结果与 tokens 行
 - 注入上限：MEMORY.md 8k、近期日志 4k 字符，超出取尾保新
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
@@ -43,24 +47,24 @@ miniagent/
   loop.py         325 行  Agent Loop、系统提示词、审批、钩子接入   ← 编排心脏
   tools.py        495 行  11 个工具 + JSON Schema
   policy.py       186 行  权限决策、路径沙箱、危险命令分级
-  context.py      192 行  token 估算、截断、压缩、协议清理
+  context.py      193 行  token 估算、截断、压缩、协议清理
   session.py      144 行  JSONL 事件日志、快照、检查点、列表/fork
   editor.py       546 行  输入框（边框、原始键事件、补全、历史、软折行）
-  cli.py          283 行  命令行与 REPL、斜杠命令分发
-  tui.py          223 行  终端输出层（banner、工具树形合并、思考、footer）
+  cli.py          293 行  命令行与 REPL、斜杠命令分发
+  tui.py          244 行  终端输出层（banner、工具树形合并、思考回看、footer）
   markdown.py     163 行  流式 Markdown 渲染
   theme.py        184 行  颜色、CJK 宽字符、折行
   highlight.py     96 行  代码块语法高亮（py/js/ts/json/bash）
   commands.py      77 行  斜杠命令表与补全
   config.py       124 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
   llm.py          167 行  OpenAI 兼容客户端（SSE / tool_calls）
-  memory.py       158 行  跨对话长期记忆（MEMORY.md + 每日日志）
+  memory.py       239 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
   hooks.py        159 行  生命周期钩子（5 事件、退出码语义、零开销）
   filecommands.py  75 行  .mini-agent/commands 文件命令加载
 ```
 
-测试：`test_core.py` 28 / `test_tui.py` 31 / `test_hooks.py` 14 / `test_phase1.py` 16 /
-`test_editor_screen.py` 5，共 94 用例。
+测试：`test_core.py` 31 / `test_tui.py` 34 / `test_hooks.py` 14 / `test_phase1.py` 16 /
+`test_editor_screen.py` 5，共 98 用例。
 
 ## 已交付（按版本）
 
@@ -75,6 +79,12 @@ miniagent/
 - 键位语义：回车发送、Ctrl/Shift+回车换行（Windows 走 `ReadConsoleInputW`
   原始键事件区分修饰键）、Tab 补全菜单、↑↓ 历史
 - 斜杠命令 11 条；配置迁移根目录 `config.json`（git 忽略），17 项配置与样例同步
+
+**v0.3.1（2026-12-11）**
+
+- 思考回看：折叠模式下缓存思考全文，`/think show` 展开
+- 会话日志每轮增量落盘，强杀不丢；去流水账（任务/动作/结果，去掉结果预览，同工具去重计数，失败标 ✗）
+- 修复压缩摘要批量调用预览错位（按 tool_call_id 配对）；测试 94 → 98
 
 **v0.3.0（2026-12-11）**
 
@@ -100,12 +110,13 @@ LSP/tree-sitter 索引、OS 级沙箱、prompt caching、辅助模型摘要、�
 
 ## 质量基线
 
-- 94 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 98 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
 - 密钥安全：`config.json` 被 `.gitignore` 排除，入库前有 `check-ignore` + `ls-files` 双验
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.2.1，tag `v0.2.1`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.2.1，tag `v0.2.1`；
+  v0.3.0/v0.3.1 已在本地 dev，待推送）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
