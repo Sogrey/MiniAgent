@@ -1,0 +1,105 @@
+# MiniAgent
+
+一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
+Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
+
+它不是产品，而是一块可以改的实验田：把模型换成任意 OpenAI 兼容端点（天翼 MaaS、
+DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成你所在领域的工具，就能验证
+「领域 Agent」的编排假设。
+
+终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（软折行、
+Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、CJK 悬挂缩进、
+代码块语法高亮、折叠式思考状态，都在 `miniagent/editor.py`、`markdown.py`、`highlight.py`、
+`theme.py` 里。
+
+## 运行
+
+需要 Python 3.10+，无需安装依赖。
+
+```bash
+git clone <repo> && cd mini-agent
+
+# 1) 配置模型（三选一）
+cp config.example.json config.json   # 然后填入 api_key（config.json 已被 git 忽略）
+export MINIAGENT_API_KEY=sk-xxx      # 或走环境变量（优先级高于文件）
+export MINIAGENT_BASE_URL=https://api.example.com/v1   # 默认 OpenAI
+export MINIAGENT_MODEL=qwen3-coder-plus
+
+# 2) 交互式
+python -m miniagent -C /path/to/repo
+
+# 配置默认在运行目录的 config.json，不在目标工作区时用 --config 指定
+python -m miniagent --config config.json -C /path/to/repo
+
+# 3) 一次性执行（适合 CI）
+python -m miniagent --config config.json -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
+
+# 4) 只读/计划模式：只看不改
+python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
+```
+
+> `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
+> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.agent/sessions/`。
+
+交互命令：输入 `/` 后按 Tab 补全，↑↓ 翻历史。
+
+```text
+/help     命令列表          /clear    清空上下文
+/compact  立即压缩          /undo     回滚最近一次文件修改
+/cost     token 用量        /todo     查看任务清单
+/config   当前配置          /model    查看或切换模型
+/plan     只读/计划模式      /auto     自动批准开关
+/think    思考链展开/折叠    /exit     退出（Ctrl-D）
+```
+
+## 已实现的机制
+
+| 机制 | 说明 |
+| --- | --- |
+| Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
+| 工具集 | read_file / write_file / edit_file / list_files / grep / run_shell / todo_write / todo_read |
+| 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
+| 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
+| 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
+| 输入框 | 带边框卡片、CJK 软折行、Tab 补全菜单、↑↓ 历史、Ctrl-J 换行、提交后冻结为用户卡片 |
+| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、折叠式思考状态 |
+| 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败都不打断进程 |
+| 提示词 | 工作方式、工具使用、输出纪律、AGENTS.md 项目约定注入 |
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+48 个用例全部离线运行（19 个内核 + 29 个界面：输入框重绘无漂移、软折行与滚动、
+模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态），不需要 API Key。非 TTY 环境（管道、CI）自动退回
+`input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
+
+## 目录
+
+```
+miniagent/
+  cli.py       命令行与 REPL
+  loop.py      Agent Loop、系统提示词、审批
+  llm.py       OpenAI 兼容客户端（SSE / tool_calls）
+  tools.py     工具实现与 JSON Schema
+  policy.py    权限与路径沙箱
+  context.py   token 估算、截断、压缩、协议清理
+  session.py   会话、事件日志、检查点
+  config.py    配置加载
+  tui.py       终端输出层（banner、工具行、思考状态、footer）
+  theme.py     颜色、宽字符宽度、折行
+  markdown.py  流式 Markdown 渲染
+  highlight.py 代码块语法高亮
+  editor.py    输入框（边框、补全菜单、历史、软折行）
+  commands.py  斜杠命令表与补全
+```
+
+## 与生产版的差距
+
+这份骨架刻意不做：多智能体编排、MCP、LSP/tree-sitter 代码索引、OS 级沙箱、
+prompt caching、辅助模型摘要、评测集。这些是第二阶段的事，取舍与优先级见根目录
+调研报告第 6、8 节。
+
+> AI生成

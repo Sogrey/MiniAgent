@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import io
+import sys
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from miniagent import commands, editor, highlight, markdown, theme
+from miniagent.tui import Console
+
+
+class HighlightTests(unittest.TestCase):
+    def test_python_keyword_string_comment(self):
+        tokens = highlight.highlight_line("def f(x):  # 注释", "python")
+        styles = {text: style for text, style in tokens}
+        self.assertEqual(styles.get("def"), theme.MAGENTA)
+        self.assertTrue(any(style == theme.GREY and "注释" in text for text, style in tokens))
+        self.assertTrue(any(style == theme.CYAN and text == "f" for text, style in tokens))
+
+    def test_keyword_inside_string_is_not_recolored(self):
+        tokens = highlight.highlight_line('msg = "def class"', "python")
+        hits = [(text, style) for text, style in tokens if "def" in text]
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0][1], theme.GREEN)
+
+    def test_unknown_language_is_plain(self):
+        self.assertEqual(highlight.highlight_line("SELECT * FROM t", "sql"), [("SELECT * FROM t", ())])
+
+    def test_json_key_and_value(self):
+        tokens = highlight.highlight_line('"model": "qwen", "n": 3', "json")
+        styles = {text: style for text, style in tokens}
+        self.assertEqual(styles.get('"model"'), theme.CYAN)
+        self.assertEqual(styles.get('"qwen"'), theme.GREEN)
+        self.assertEqual(styles.get("3"), theme.YELLOW)
+
+
+class ConsoleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        theme.configure(False)
+
+    def _render(self, verbose: bool, tty: bool = False) -> str:
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console.set_think_verbose(verbose)
+        console._tty = tty
+        with redirect_stdout(buffer):
+            console.reasoning("先看看文件")
+            console.reasoning("，再改。")
+            console.text("答案在这里。")
+            console.text_end()
+        return buffer.getvalue()
+
+    def test_reasoning_collapses_to_one_line(self):
+        out = self._render(verbose=False)
+        self.assertIn("✻ 思考", out)
+        self.assertIn("答案在这里", out)
+        self.assertNotIn("先看看文件", out)
+
+        # 思考摘要与回答正文之间必须空一行（TTY 路径）
+        lines = self._render(verbose=False, tty=True).splitlines()
+        idx = next(i for i, line in enumerate(lines) if "✻ 思考" in line)
+        self.assertEqual(lines[idx + 1], "")
+        self.assertIn("答案在这里", lines[idx + 2])
+
+    def test_verbose_reasoning_is_shown(self):
+        out = self._render(verbose=True)
+        self.assertIn("先看看文件", out)
+        self.assertIn("答案在这里", out)
+
+
+class WidthTests(unittest.TestCase):
+    def test_cjk_counts_two_columns(self):
+        self.assertEqual(theme.display_width("中文"), 4)
+        self.assertEqual(theme.display_width("ab中"), 4)
+
+    def test_wrap_keeps_within_width(self):
+        text = "这是一段没有任何空格的中文段落，用来验证按显示宽度折行不会超宽。" * 3
+        lines = theme.wrap_tokens([(text, ())], 30)
+        self.assertGreater(len(lines), 1)
+        for prefix, tokens in lines:
+            self.assertTrue(theme.display_width(prefix + theme.paint(tokens)) <= 30)
+
+    def test_wrap_uses_continuation_prefix(self):
+        lines = theme.wrap_tokens(
+            [("word " * 40, ())], 24, first_prefix="• ", next_prefix="  "
+        )
+        self.assertEqual(lines[0][0], "• ")
+        self.assertEqual(lines[1][0], "  ")
+
+    def test_punctuation_never_starts_a_line(self):
+        text = "这是一段用来验证中文折行标点的长句子，句号不应该单独跑到下一行。"
+        lines = theme.wrap_tokens([(text, ())], 20)
+        for prefix, tokens in lines:
+            body = "".join(t for t, _ in tokens)
+            self.assertFalse(body[:1] in "，。、；：！？", body)
+            self.assertTrue(theme.display_width(prefix + body) <= 20)
+
+
+class MarkdownTests(unittest.TestCase):
+    def setUp(self) -> None:
+        theme.configure(False)
+        self.lines: list[str] = []
+
+    def render(self, text: str, width: int = 50) -> list[str]:
+        renderer = markdown.MarkdownRenderer(self.lines.append, width=width)
+        renderer.feed(text)
+        renderer.flush()
+        return self.lines
+
+    def test_inline_markers_are_stripped(self):
+        out = "\n".join(self.render("这是 **重点** 和 `code` 以及 [链接](https://x.y)。"))
+        self.assertNotIn("**", out)
+        self.assertNotIn("`", out)
+        self.assertIn("重点", out)
+        self.assertIn("code", out)
+        self.assertIn("链接", out)
+
+    def test_headings_and_bullets(self):
+        out = "\n".join(self.render("## 小标题\n\n- 第一项\n- 第二项\n"))
+        self.assertNotIn("##", out)
+        self.assertIn("小标题", out)
+        self.assertIn("• 第一项", out)
+
+    def test_code_fence_preserves_body(self):
+        out = "\n".join(self.render("```python\ndef f():\n    return 1\n```\n"))
+        self.assertNotIn("```", out)
+        self.assertIn("def f():", out)
+        self.assertIn("    return 1", out)
+        self.assertIn("python", out)
+
+    def test_table_separator_is_dropped(self):
+        out = self.render("| a | b |\n|---|---|\n| 1 | 2 |\n")
+        self.assertFalse(any("---" in line for line in out))
+        self.assertTrue(any("1" in line for line in out))
+
+    def test_partial_line_waits_for_newline(self):
+        renderer = markdown.MarkdownRenderer(self.lines.append, width=50)
+        renderer.feed("**未完成")
+        self.assertEqual(self.lines, [])
+        renderer.feed("的强调**\n")
+        self.assertNotIn("**", "\n".join(self.lines))
+
+
+class CommandTests(unittest.TestCase):
+    def test_prefix_suggests_commands(self):
+        matches, start = commands.suggest("/co")
+        names = [m[0].strip() for m in matches]
+        self.assertEqual(start, 0)
+        self.assertIn("/compact", names)
+        self.assertIn("/config", names)
+        self.assertIn("/cost", names)
+
+    def test_no_suggestion_after_args(self):
+        matches, _ = commands.suggest("/model qwen")
+        self.assertEqual(matches, [])
+
+    def test_aliases_resolve(self):
+        self.assertEqual(commands.find("/quit").name, "/exit")
+        self.assertIsNone(commands.find("/nope"))
+
+
+class _RecordingCompleter(editor.Completer):
+    def complete(self, text, cursor):
+        if text.startswith("/he"):
+            return [("/help ", "显示命令列表")], 0
+        if text.startswith("/"):
+            return [("/help ", "a"), ("/clear ", "b")], 0
+        return [], cursor
+
+
+def make_state(text: str = "") -> editor._State:
+    write = lambda _: None  # noqa: E731 - 测试不关心转义序列
+    state = editor._State("你 ❯ ", "你 ❯ ", _RecordingCompleter(), [], write, 40)
+    state.buf = text
+    state.cursor = len(text)
+    return state
+
+
+class EditorTests(unittest.TestCase):
+    def test_typing_and_submit(self):
+        state = make_state()
+        for ch in "abc":
+            state.handle("text", ch)
+        self.assertEqual(state.handle("enter")[1], "abc")
+
+    def test_backspace_and_delete(self):
+        state = make_state("abc")
+        state.cursor = 2
+        state.handle("backspace")
+        self.assertEqual(state.buf, "ac")
+        state.handle("delete")
+        self.assertEqual(state.buf, "a")
+
+    def test_single_completion_replaces_prefix(self):
+        state = make_state("/he")
+        state.handle("tab")
+        self.assertEqual(state.buf, "/help ")
+
+    def test_multiple_matches_open_menu_and_enter_accepts(self):
+        state = make_state("/")
+        state.handle("tab")
+        self.assertIsNotNone(state.menu)
+        state.handle("down")
+        result = state.handle("enter")
+        self.assertIsNone(result)  # 采纳补全，不提交
+        self.assertEqual(state.buf, "/clear ")
+
+    def test_history_recall(self):
+        write = lambda _: None  # noqa: E731
+        state = editor._State("你 ❯ ", "你 ❯ ", None, ["/help", "hi"], write, 40)
+        state.handle("up")
+        self.assertEqual(state.buf, "hi")
+        state.handle("up")
+        self.assertEqual(state.buf, "/help")
+        state.handle("down")
+        self.assertEqual(state.buf, "hi")
+
+    def test_eof_on_empty_line(self):
+        state = make_state()
+        self.assertEqual(state.handle("eof")[0], "eof")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

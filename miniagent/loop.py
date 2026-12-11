@@ -1,0 +1,303 @@
+"""Agent Loop：整个系统的心脏。
+
+一次 run() 的生命周期：
+  用户输入 → [压缩检查] → 模型流式输出 → 有工具调用则执行并回灌 → 循环
+  → 模型不再调用工具 → 返回最终答复
+
+所有副作用都经过 Policy；所有消息都落到 Session；所有工具结果都做截断。
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from . import context, tools
+from .config import Config
+from .llm import LLMClient, LLMError, LLMResponse
+from .policy import Decision, Policy
+from .session import Session
+
+SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的编程智能体。
+
+# 工作方式
+- 先调查后动手：先读相关文件、搜索符号、确认现状，再修改。不要凭想象猜代码。
+- 一次只推进一个明确目标。多步骤任务的第一件事是用 todo_write 列出清单，之后每完成一步就更新。
+- 改动最小化：只改与任务相关的代码，不顺手重构、不批量格式化无关文件。
+- 能用工具验证就验证：改完运行测试 / 类型检查 / lint，并在总结里给出命令与结果。
+- 无法验证时明确写"未验证"，不要假装跑过。
+
+# 工具使用
+- 读文件用 read_file（编辑前必须先读）；不要用 shell 的 cat/type 读源码。
+- 找符号、报错、配置用 grep；看目录结构用 list_files。避免把整个仓库读进上下文。
+- 改文件用 edit_file 做精确替换；只有新建文件或整体重写才用 write_file。
+- 执行命令用 run_shell，命令要短小、可重复执行；跑测试优先只跑相关文件。
+- 工具返回 [error] 时，先读懂错误再决定下一步，不要原样重试。
+
+# 输出
+- 用中文回答；代码、路径、命令、标识符保持原文。
+- 结束时给一段简短总结：改了什么、如何验证、还剩什么没做。
+- 不要编造文件内容、命令输出或测试结果。
+
+# 环境
+- 工作区: {workspace}
+- 操作系统: {os_name}
+- 默认 shell: {shell}
+- 当前时间: {now}
+"""
+
+
+class PlainConsole:
+    def __init__(self) -> None:
+        self._open = False
+
+    def text(self, chunk: str) -> None:
+        print(chunk, end="", flush=True)
+        self._open = True
+
+    def reasoning(self, chunk: str) -> None:
+        print(chunk, end="", flush=True)
+        self._open = True
+
+    def tool_call(self, name: str, desc: str) -> None:
+        print(f"\n>> {desc}")
+
+    def tool_result(self, ok: bool, summary: str) -> None:
+        print(("   ok  " if ok else "   err ") + summary)
+
+    def info(self, text: str) -> None:
+        print(text)
+
+    def error(self, text: str) -> None:
+        print(text)
+
+    def text_end(self) -> None:
+        """一条 assistant 消息输出结束。富终端用它刷缓冲，纯文本下补一个换行。"""
+        if self._open:
+            print()
+            self._open = False
+
+
+class Approver:
+    """交互式审批。策略只负责"要不要问"，这里负责"怎么问、记不记住"。"""
+
+    def __init__(self, auto: bool = False, input_fn: Callable[[str], str] = input, console=None) -> None:
+        self.auto = auto
+        self.input_fn = input_fn
+        self.console = console or PlainConsole()
+        self.always: set[str] = set()
+
+    def ask(self, decision: Decision, tool: str, args: dict) -> bool:
+        if decision.hard_deny:
+            self.console.error(f"  拒绝: {decision.reason}")
+            return False
+        if not decision.requires_approval:
+            return True
+        if self.auto and not decision.high_risk:
+            return True
+        if tool in self.always and not decision.high_risk:
+            return True
+
+        self.console.info(f"\n需要确认: {Policy.describe(tool, args)}")
+        if decision.reason:
+            self.console.info(f"原因: {decision.reason}")
+        try:
+            answer = self.input_fn("允许执行？[y]是 / [n]否 / [a]本次会话总是允许: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return False
+        if answer in ("a", "always"):
+            self.always.add(tool)
+            return True
+        return answer in ("y", "yes", "是")
+
+
+class AgentLoop:
+    def __init__(
+        self,
+        config: Config,
+        llm: LLMClient,
+        session: Session,
+        approver: Approver,
+        console=None,
+        policy: Policy | None = None,
+    ) -> None:
+        self.config = config
+        self.llm = llm
+        self.session = session
+        self.approver = approver
+        self.console = console or PlainConsole()
+        self.policy = policy or Policy(
+            workspace=config.workspace,
+            read_only=config.read_only,
+            auto_approve=config.auto_approve,
+            allow_outside_workspace=config.allow_outside_workspace,
+            deny_globs=config.deny_globs,
+        )
+        self.session.policy = self.policy  # 供工具层复用
+        self.tool_ctx = tools.ToolContext(workspace=config.workspace, session=session, config=config)
+        self.messages: list[dict] = session.load_messages() or [
+            {"role": "system", "content": self.build_system_prompt()}
+        ]
+        self.last_repeat: tuple[str, str] | None = None
+        self.repeat_count = 0
+
+    # ---------- 提示词 ----------
+
+    def build_system_prompt(self) -> str:
+        prompt = SYSTEM_TEMPLATE.format(
+            workspace=self.config.workspace,
+            os_name=f"{platform.system()} {platform.release()}",
+            shell=self.config.effective_shell,
+            now=datetime.now().strftime("%Y-%m-%d %H:%M"),
+        )
+        for name in ("AGENTS.md", ".agent/rules.md"):
+            path = self.config.workspace / name
+            if path.is_file():
+                text = path.read_text(encoding="utf-8", errors="replace")
+                if len(text) > 12_000:
+                    text = text[:12_000] + "\n…（项目说明过长，已截断）"
+                prompt += f"\n# 项目约定（来自 {name}）\n{text}\n"
+        if self.config.read_only:
+            prompt += "\n# 当前模式\n只读 / 计划模式：禁止修改文件，只输出计划与证据。\n"
+        return prompt
+
+    # ---------- 主循环 ----------
+
+    def run(self, user_input: str) -> str:
+        self.messages.append({"role": "user", "content": user_input})
+        self.session.append({"type": "user", "content": user_input})
+
+        for turn in range(1, self.config.max_turns + 1):
+            self.session.turn += 1
+            self._maybe_compact()
+
+            try:
+                response = self._call_model()
+            except LLMError as exc:
+                self.console.error(f"\n[模型调用失败] {exc}")
+                # 回滚这一轮的用户消息，避免污染后续上下文
+                self.messages.pop()
+                return ""
+
+            assistant_msg: dict = {"role": "assistant", "content": response.content or ""}
+            if response.tool_calls:
+                assistant_msg["tool_calls"] = response.tool_calls
+            self.messages.append(assistant_msg)
+            self.session.append(
+                {
+                    "type": "assistant",
+                    "content": response.content,
+                    "reasoning": response.reasoning,
+                    "tool_calls": response.tool_calls,
+                    "usage": response.usage,
+                    "turn": turn,
+                }
+            )
+            if response.usage:
+                self.session.add_usage(response.usage)
+
+            # 一条 assistant 消息结束：让富终端把 Markdown 渲染器的半行刷出去
+            hook = getattr(self.console, "text_end", None)
+            if hook:
+                hook()
+
+            if not response.tool_calls:
+                self.session.save_messages(self.messages)
+                return response.content
+
+            for call in response.tool_calls:
+                self._handle_tool_call(call)
+            self.session.save_messages(self.messages)
+
+        self.console.info(f"\n[已达到最大轮数 {self.config.max_turns}，任务可能未完成]")
+        self.session.save_messages(self.messages)
+        return ""
+
+    def _call_model(self) -> LLMResponse:
+        stream = self.config.stream
+        if not stream:
+            return self.llm.chat(self.messages, tools.schemas())
+
+        response: LLMResponse | None = None
+        for event in self.llm.stream(self.messages, tools.schemas()):
+            kind = event["type"]
+            if kind == "text":
+                self.console.text(event["text"])
+            elif kind == "reasoning":
+                self.console.reasoning(event["text"])
+            elif kind == "done":
+                response = event["response"]
+        if response is None:
+            raise LLMError("流式响应未返回完整结果")
+        return response
+
+    # ---------- 工具 ----------
+
+    def _handle_tool_call(self, call: dict) -> None:
+        name = call.get("function", {}).get("name", "")
+        raw_args = call.get("function", {}).get("arguments") or "{}"
+        call_id = call.get("id") or f"call_{name}"
+
+        try:
+            args = json.loads(raw_args) if raw_args.strip() else {}
+            if not isinstance(args, dict):
+                raise ValueError("arguments 必须是 JSON 对象")
+        except (json.JSONDecodeError, ValueError) as exc:
+            self._push_tool_result(call_id, name, f"[error] 工具参数不是合法 JSON: {exc}")
+            return
+
+        decision = self.policy.check(name, args)
+        self.console.tool_call(name, Policy.describe(name, args))
+        if not self.approver.ask(decision, name, args):
+            self._push_tool_result(call_id, name, f"[denied] {decision.reason or '用户拒绝'}")
+            return
+
+        # 简单死循环保护：同一调用连续 3 次，提示模型换策略
+        signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        if signature == self.last_repeat:
+            self.repeat_count += 1
+        else:
+            self.last_repeat, self.repeat_count = signature, 1
+        if self.repeat_count >= 3:
+            self._push_tool_result(
+                call_id,
+                name,
+                "[error] 同样的工具调用已连续出现 3 次，结果不会变化。请换一种策略，或直接说明卡在哪里。",
+            )
+            return
+
+        result = tools.execute(self.tool_ctx, name, args)
+        content = result.content
+        if not result.ok:
+            content = content if content.startswith("[") else f"[error] {content}"
+        content = context.truncate_text(content, self.config.max_output_chars, label="工具输出")
+        self._push_tool_result(call_id, name, content)
+        preview = (content.splitlines() or [""])[0][:120]
+        if name == "run_shell":
+            # shell 结果的前两行是命令与 exit code，预览直接给真正的输出更有用
+            body = [ln for ln in content.splitlines()[2:] if ln.strip()]
+            if body:
+                preview = body[0][:120]
+        self.console.tool_result(result.ok, preview)
+        self.session.append(
+            {"type": "tool_result", "name": name, "ok": result.ok, "args": args, "preview": content[:400]}
+        )
+
+    def _push_tool_result(self, call_id: str, name: str, content: str) -> None:
+        self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
+
+    def _maybe_compact(self) -> None:
+        if not context.should_compact(self.messages, self.config.context_budget_tokens):
+            return
+        before = len(self.messages)
+        self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens)
+        if info.get("compacted"):
+            self.console.info(
+                f"\n[上下文压缩] {before} → {len(self.messages)} 条消息，"
+                f"约 {info['before_tokens']} → {info['after_tokens']} tokens"
+            )
+            self.session.append({"type": "compact", **info})
+            self.session.save_messages(self.messages)

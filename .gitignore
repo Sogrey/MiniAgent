@@ -1,0 +1,13 @@
+# 配置：真实密钥所在，绝不提交
+config.json
+
+# 会话与运行时数据
+.agent/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/

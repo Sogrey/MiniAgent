@@ -1,0 +1,480 @@
+"""工具层：Agent 与本地环境之间的唯一接口（ACI）。
+
+设计要点（与 Anthropic 的工具提示工程建议一致）：
+- 路径统一用绝对路径或相对工作区路径，避免模型在 cd 之后迷失；
+- 每个工具只做一件事，错误信息要能指导下一步动作；
+- 输出必须可截断：长文件、长日志都要有分页/上限；
+- 写操作前先做快照，保证可回滚。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+MAX_READ_LINES = 600
+MAX_LINE_CHARS = 2_000
+SKIP_DIRS = {".git", "node_modules", ".agent", "__pycache__", ".venv", "dist", "build", ".next"}
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    content: str
+    meta: dict = field(default_factory=dict)
+
+
+@dataclass
+class ToolContext:
+    workspace: Path
+    session: Any  # Session，避免循环导入
+    config: Any
+
+
+class ToolError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------
+# 文件读写
+# --------------------------------------------------------------------------
+
+
+def _numbered(text: str, start: int) -> str:
+    lines = text.splitlines()
+    width = len(str(start + len(lines)))
+    return "\n".join(f"{str(start + i).rjust(width)}| {ln[:MAX_LINE_CHARS]}" for i, ln in enumerate(lines))
+
+
+def read_file(ctx: ToolContext, path: str, start_line: int = 1, end_line: int | None = None) -> ToolResult:
+    target = ctx.session.policy.resolve(path)
+    if not target.is_file():
+        raise ToolError(f"文件不存在: {target}")
+    if target.stat().st_size > 5 * 1024 * 1024:
+        raise ToolError(f"文件过大（>{5}MB），请用 grep 定位后分段读取: {target}")
+    try:
+        raw = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ToolError(f"非 UTF-8 文本，拒绝按文本读取: {target}") from exc
+
+    all_lines = raw.splitlines()
+    total = len(all_lines)
+    start = max(1, int(start_line))
+    end = min(total, int(end_line)) if end_line else total
+    if start > total:
+        raise ToolError(f"start_line={start} 超过文件总行数 {total}")
+    if end - start + 1 > MAX_READ_LINES:
+        end = start + MAX_READ_LINES - 1
+        suffix = f"\n…（已截断到 {MAX_READ_LINES} 行，继续读取请传 start_line={end + 1}）"
+    else:
+        suffix = ""
+
+    ctx.session.mark_read(target)
+    body = _numbered("\n".join(all_lines[start - 1 : end]), start)
+    header = f"# {target}  共 {total} 行，显示 {start}-{end}"
+    return ToolResult(True, f"{header}\n{body}{suffix}", {"path": str(target), "total_lines": total})
+
+
+def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
+    target = ctx.session.policy.resolve(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    existed = target.exists()
+    if existed:
+        ctx.session.checkpoint(target)
+    target.write_text(content, encoding="utf-8", newline="\n")
+    ctx.session.mark_read(target)
+    action = "覆盖" if existed else "新建"
+    return ToolResult(
+        True,
+        f"已{action} {target}（{len(content.splitlines())} 行，{len(content)} 字符）",
+        {"path": str(target), "created": not existed},
+    )
+
+
+def edit_file(
+    ctx: ToolContext,
+    path: str,
+    old_string: str,
+    new_string: str,
+    replace_all: bool = False,
+) -> ToolResult:
+    target = ctx.session.policy.resolve(path)
+    if not target.is_file():
+        raise ToolError(f"文件不存在: {target}")
+    if not ctx.session.was_read(target):
+        raise ToolError("编辑前必须先读取该文件（read_file），以避免基于过时内容修改")
+    if old_string == new_string:
+        raise ToolError("old_string 与 new_string 相同，无需修改")
+
+    original = target.read_text(encoding="utf-8")
+    count = original.count(old_string)
+    if count == 0:
+        raise ToolError("未找到 old_string。请先 read_file 核对原文（注意缩进与换行必须完全一致）")
+    if count > 1 and not replace_all:
+        raise ToolError(
+            f"old_string 出现 {count} 次，不唯一。请提供更长的上下文片段，或设置 replace_all=true"
+        )
+
+    ctx.session.checkpoint(target)
+    updated = original.replace(old_string, new_string) if replace_all else original.replace(old_string, new_string, 1)
+    target.write_text(updated, encoding="utf-8", newline="\n")
+
+    old_lines = old_string.count("\n") + 1
+    new_lines = new_string.count("\n") + 1
+    return ToolResult(
+        True,
+        f"已修改 {target}：替换 {count if replace_all else 1} 处，行数 {old_lines} → {new_lines}",
+        {"path": str(target), "replacements": count if replace_all else 1},
+    )
+
+
+def list_files(ctx: ToolContext, pattern: str = "**/*", path: str = ".", limit: int = 200) -> ToolResult:
+    base = ctx.session.policy.resolve(path)
+    if not base.is_dir():
+        raise ToolError(f"目录不存在: {base}")
+    limit = max(1, min(int(limit), 500))
+    results: list[tuple[float, Path]] = []
+    for item in base.glob(pattern):
+        if any(part in SKIP_DIRS for part in item.parts):
+            continue
+        if item.is_file():
+            try:
+                results.append((item.stat().st_mtime, item))
+            except OSError:
+                continue
+    results.sort(key=lambda x: x[0], reverse=True)
+    shown = results[:limit]
+    lines = []
+    for _, item in shown:
+        rel = item.relative_to(ctx.workspace).as_posix() if item.is_relative_to(ctx.workspace) else item.as_posix()
+        lines.append(f"{rel}  ({item.stat().st_size} B)")
+    head = f"# 匹配 {len(results)} 个文件，显示 {len(shown)} 个（按修改时间倒序）"
+    return ToolResult(True, head + "\n" + "\n".join(lines), {"count": len(results)})
+
+
+def grep(
+    ctx: ToolContext,
+    pattern: str,
+    path: str = ".",
+    glob: str | None = None,
+    max_results: int = 80,
+) -> ToolResult:
+    base = ctx.session.policy.resolve(path)
+    max_results = max(1, min(int(max_results), 300))
+    rg = shutil.which("rg")
+    if rg:
+        cmd = [rg, "--line-number", "--no-heading", "--color", "never", "--smart-case", pattern, str(base)]
+        if glob:
+            cmd[1:1] = ["--glob", glob]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode == 2:
+            raise ToolError(f"正则无效: {(proc.stderr or '').strip()[:400]}")
+        lines = [ln for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        truncated = len(lines) > max_results
+        lines = lines[:max_results]
+        head = f"# grep {pattern!r} 命中 {len(lines)}{'+' if truncated else ''} 条"
+        return ToolResult(True, head + "\n" + "\n".join(lines), {"truncated": truncated})
+
+    # 无 ripgrep 时的降级实现
+    try:
+        rx = re.compile(pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise ToolError(f"正则无效: {exc}") from exc
+    hits: list[str] = []
+    for item in base.rglob(glob or "*"):
+        if not item.is_file() or any(part in SKIP_DIRS for part in item.parts):
+            continue
+        if item.stat().st_size > 1_000_000:
+            continue
+        try:
+            for no, line in enumerate(item.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if rx.search(line):
+                    hits.append(f"{item}:{no}:{line.strip()[:300]}")
+                    if len(hits) >= max_results:
+                        break
+        except OSError:
+            continue
+        if len(hits) >= max_results:
+            break
+    return ToolResult(True, f"# grep {pattern!r} 命中 {len(hits)} 条\n" + "\n".join(hits))
+
+
+# --------------------------------------------------------------------------
+# Shell
+# --------------------------------------------------------------------------
+
+
+def _decode(data: bytes) -> str:
+    for enc in ("utf-8", "gb18030"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", "replace")
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            capture_output=True,
+            check=False,
+        )
+    else:
+        try:
+            import signal
+
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:  # noqa: BLE001
+            proc.kill()
+
+
+def run_shell(ctx: ToolContext, command: str, timeout: int = 120) -> ToolResult:
+    timeout = max(5, min(int(timeout), 900))
+    shell = ctx.config.effective_shell
+    if shell == "powershell":
+        argv = [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + command,
+        ]
+    else:
+        argv = ["/bin/bash", "-lc", command]
+
+    env = dict(os.environ)
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+
+    started = time.time()
+    proc = subprocess.Popen(
+        argv,
+        cwd=str(ctx.workspace),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        **({"start_new_session": True} if os.name != "nt" else {"creationflags": 0x00000200}),
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        out, err = proc.communicate()
+        timed_out = True
+
+    stdout = _decode(out or b"")
+    stderr = _decode(err or b"")
+    duration = time.time() - started
+    combined = stdout
+    if stderr.strip():
+        combined += ("\n" if combined else "") + "[stderr]\n" + stderr
+    if timed_out:
+        combined += f"\n[timeout] 命令超过 {timeout}s，已终止"
+
+    if len(combined) > 30_000:
+        combined = combined[:18_000] + "\n…\n[output truncated]\n…\n" + combined[-6_000:]
+
+    return ToolResult(
+        ok=(proc.returncode == 0 and not timed_out),
+        content=f"$ {command}\nexit={proc.returncode}  {duration:.1f}s\n{combined}",
+        meta={"exit_code": proc.returncode, "duration": round(duration, 2), "timeout": timed_out},
+    )
+
+
+# --------------------------------------------------------------------------
+# 任务清单（把计划外化成文件，避免长上下文里忘记目标）
+# --------------------------------------------------------------------------
+
+
+def todo_write(ctx: ToolContext, items: list[dict]) -> ToolResult:
+    valid = {"pending", "in_progress", "completed"}
+    normalized = []
+    for item in items:
+        status = str(item.get("status", "pending"))
+        if status not in valid:
+            raise ToolError(f"非法状态 {status}，只允许 {sorted(valid)}")
+        normalized.append({"content": str(item.get("content", "")).strip(), "status": status})
+    if not normalized:
+        raise ToolError("items 不能为空")
+
+    path = ctx.session.dir / "todo.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    marks = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
+    rendered = "\n".join(f"{marks[i['status']]} {i['content']}" for i in normalized)
+    done = sum(1 for i in normalized if i["status"] == "completed")
+    return ToolResult(True, f"任务清单已更新（{done}/{len(normalized)} 完成）\n{rendered}")
+
+
+def todo_read(ctx: ToolContext) -> ToolResult:
+    path = ctx.session.dir / "todo.json"
+    if not path.is_file():
+        return ToolResult(True, "（暂无任务清单）")
+    items = json.loads(path.read_text(encoding="utf-8"))
+    marks = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
+    return ToolResult(True, "\n".join(f"{marks[i['status']]} {i['content']}" for i in items))
+
+
+# --------------------------------------------------------------------------
+# 注册表：JSON Schema 直接作为工具定义发给模型
+# --------------------------------------------------------------------------
+
+_REGISTRY: dict[str, dict] = {}
+
+
+def tool(name: str, description: str, parameters: dict) -> Callable:
+    def decorator(fn: Callable) -> Callable:
+        _REGISTRY[name] = {"name": name, "description": description, "parameters": parameters, "fn": fn}
+        return fn
+
+    return decorator
+
+
+tool(
+    "read_file",
+    "读取工作区内的文本文件，返回带行号的内容。分页读取用 start_line/end_line；"
+    "编辑文件前必须先调用本工具。不要用 shell 的 cat/type 代替。",
+    {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "文件路径，建议用相对工作区的路径，如 src/main.ts"},
+            "start_line": {"type": "integer", "description": "起始行，默认 1"},
+            "end_line": {"type": "integer", "description": "结束行（含），默认到文件末尾"},
+        },
+        "required": ["path"],
+    },
+)(read_file)
+
+tool(
+    "write_file",
+    "创建或整体覆盖一个文本文件。已有文件会被覆盖（自动做快照，可用 /undo 恢复）。"
+    "局部修改请优先用 edit_file。",
+    {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "文件路径"},
+            "content": {"type": "string", "description": "完整文件内容，不要包含行号"},
+        },
+        "required": ["path", "content"],
+    },
+)(write_file)
+
+tool(
+    "edit_file",
+    "精确字符串替换：把文件中的 old_string 替换为 new_string。"
+    "old_string 必须在文件中唯一出现（或用更长的上下文片段定位），且编辑前必须先 read_file。",
+    {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "文件路径"},
+            "old_string": {"type": "string", "description": "被替换的原文，必须与文件内容逐字符一致"},
+            "new_string": {"type": "string", "description": "替换后的内容"},
+            "replace_all": {"type": "boolean", "description": "是否替换全部匹配，默认 false"},
+        },
+        "required": ["path", "old_string", "new_string"],
+    },
+)(edit_file)
+
+tool(
+    "list_files",
+    "按 glob 模式列出文件（按修改时间倒序），用于了解目录结构。会自动跳过 .git/node_modules 等目录。",
+    {
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "glob 模式，如 **/*.ts 或 src/**/*.vue，默认 **/*"},
+            "path": {"type": "string", "description": "起始目录，默认工作区根目录"},
+            "limit": {"type": "integer", "description": "最多返回条数，默认 200"},
+        },
+        "required": [],
+    },
+)(list_files)
+
+tool(
+    "grep",
+    "在文件内容中按正则搜索（优先使用 ripgrep），返回 路径:行号:内容。用于定位符号、报错、配置。",
+    {
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "正则表达式，如 class\\s+UserService"},
+            "path": {"type": "string", "description": "搜索目录，默认工作区根目录"},
+            "glob": {"type": "string", "description": "限定文件类型，如 *.ts"},
+            "max_results": {"type": "integer", "description": "最多返回条数，默认 80"},
+        },
+        "required": ["pattern"],
+    },
+)(grep)
+
+tool(
+    "run_shell",
+    "在工作区执行一条终端命令并返回输出与退出码。适合跑测试、类型检查、lint、git 查看。"
+    "命令应短小、可重复执行；长时间服务请用短超时并后台启动。",
+    {
+        "type": "object",
+        "properties": {
+            "command": {"type": "string", "description": "要执行的命令，如 pnpm tsc --noEmit"},
+            "timeout": {"type": "integer", "description": "超时秒数，默认 120，最大 900"},
+        },
+        "required": ["command"],
+    },
+)(run_shell)
+
+tool(
+    "todo_write",
+    "创建或更新当前任务清单。多步骤任务的第一件事应该是用它列出计划，每完成一步就更新状态。",
+    {
+        "type": "object",
+        "properties": {
+            "items": {
+                "type": "array",
+                "description": "任务列表，按执行顺序",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "content": {"type": "string"},
+                        "status": {
+                            "type": "string",
+                            "enum": ["pending", "in_progress", "completed"],
+                        },
+                    },
+                    "required": ["content", "status"],
+                },
+            }
+        },
+        "required": ["items"],
+    },
+)(todo_write)
+
+tool("todo_read", "读取当前任务清单。", {"type": "object", "properties": {}, "required": []})(todo_read)
+
+
+def schemas() -> list[dict]:
+    return [
+        {"type": "function", "function": {"name": v["name"], "description": v["description"], "parameters": v["parameters"]}}
+        for v in _REGISTRY.values()
+    ]
+
+
+def execute(ctx: ToolContext, name: str, args: dict) -> ToolResult:
+    entry = _REGISTRY.get(name)
+    if not entry:
+        return ToolResult(False, f"[error] 未知工具: {name}")
+    try:
+        return entry["fn"](ctx, **args)
+    except TypeError as exc:
+        return ToolResult(False, f"[error] 参数不匹配: {exc}")
+    except ToolError as exc:
+        return ToolResult(False, f"[error] {exc}")
+    except Exception as exc:  # noqa: BLE001 - 工具层必须兜底，不能让异常打断整个循环
+        return ToolResult(False, f"[error] {type(exc).__name__}: {exc}")
+
+
+def names() -> list[str]:
+    return list(_REGISTRY)

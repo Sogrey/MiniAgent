@@ -1,0 +1,332 @@
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from miniagent import context, tools
+from miniagent.config import Config
+from miniagent.llm import LLMResponse
+from miniagent.loop import AgentLoop, Approver
+from miniagent.policy import Policy
+from miniagent.session import Session
+
+
+class SilentConsole:
+    def text(self, chunk): pass
+    def reasoning(self, chunk): pass
+    def tool_call(self, name, desc): pass
+    def tool_result(self, ok, summary): pass
+    def info(self, text): pass
+    def error(self, text): pass
+
+
+class Env:
+    def __init__(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.workspace = self.root / "ws"
+        self.workspace.mkdir()
+        self.session = Session(self.workspace, self.root / "sessions")
+        self.policy = Policy(self.workspace, auto_approve=True, deny_globs=["**/.env", "**/.ssh/**"])
+        self.session.policy = self.policy
+        self.cfg = Config(workspace=self.workspace, session_root=self.root / "sessions", auto_approve=True)
+        self.ctx = tools.ToolContext(workspace=self.workspace, session=self.session, config=self.cfg)
+
+    def close(self) -> None:
+        self.tmp.cleanup()
+
+
+class PolicyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def test_deny_secret_file(self):
+        decision = self.env.policy.check("read_file", {"path": ".env"})
+        self.assertFalse(decision.allowed)
+        self.assertTrue(decision.hard_deny)
+
+    def test_deny_outside_workspace(self):
+        decision = self.env.policy.check("read_file", {"path": "../secret.txt"})
+        self.assertFalse(decision.allowed)
+
+    def test_read_only_blocks_write(self):
+        policy = Policy(self.env.workspace, read_only=True, auto_approve=True)
+        decision = policy.check("write_file", {"path": "a.txt", "content": "x"})
+        self.assertFalse(decision.allowed)
+        self.assertTrue(decision.hard_deny)
+
+    def test_write_requires_approval_by_default(self):
+        policy = Policy(self.env.workspace)
+        decision = policy.check("write_file", {"path": "a.txt", "content": "x"})
+        self.assertTrue(decision.allowed)
+        self.assertTrue(decision.requires_approval)
+
+    def test_high_risk_shell_always_asks(self):
+        policy = Policy(self.env.workspace, auto_approve=True)
+        decision = policy.check("run_shell", {"command": "git push --force origin main"})
+        self.assertTrue(decision.allowed)
+        self.assertTrue(decision.requires_approval)
+        self.assertTrue(decision.high_risk)
+
+    def test_hard_deny_shell(self):
+        decision = self.env.policy.check("run_shell", {"command": "shutdown /s"})
+        self.assertFalse(decision.allowed)
+
+
+class ToolTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def test_write_read_edit(self):
+        result = tools.execute(self.env.ctx, "write_file", {"path": "src/a.py", "content": "x = 1\ny = 2\n"})
+        self.assertTrue(result.ok, result.content)
+
+        result = tools.execute(self.env.ctx, "read_file", {"path": "src/a.py"})
+        self.assertIn("1| x = 1", result.content)
+        self.assertTrue(self.env.session.was_read(self.env.workspace / "src/a.py"))
+
+        result = tools.execute(
+            self.env.ctx, "edit_file", {"path": "src/a.py", "old_string": "y = 2", "new_string": "y = 3"}
+        )
+        self.assertTrue(result.ok, result.content)
+        self.assertIn("y = 3", (self.env.workspace / "src/a.py").read_text(encoding="utf-8"))
+
+    def test_edit_requires_prior_read(self):
+        (self.env.workspace / "b.py").write_text("a = 1\n", encoding="utf-8")
+        result = tools.execute(
+            self.env.ctx, "edit_file", {"path": "b.py", "old_string": "a = 1", "new_string": "a = 2"}
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("必须先读取", result.content)
+
+    def test_edit_requires_unique_match(self):
+        path = self.env.workspace / "c.py"
+        path.write_text("x=1\nx=1\n", encoding="utf-8")
+        tools.execute(self.env.ctx, "read_file", {"path": "c.py"})
+        result = tools.execute(self.env.ctx, "edit_file", {"path": "c.py", "old_string": "x=1", "new_string": "x=2"})
+        self.assertFalse(result.ok)
+        self.assertIn("不唯一", result.content)
+
+    def test_grep_and_list(self):
+        (self.env.workspace / "src").mkdir()
+        (self.env.workspace / "src" / "app.ts").write_text("export const answer = 42\n", encoding="utf-8")
+        result = tools.execute(self.env.ctx, "grep", {"pattern": "answer\\s*=", "path": "."})
+        self.assertTrue(result.ok, result.content)
+        self.assertIn("app.ts", result.content)
+
+        result = tools.execute(self.env.ctx, "list_files", {"pattern": "**/*.ts"})
+        self.assertIn("app.ts", result.content)
+
+    def test_shell_echo(self):
+        result = tools.execute(self.env.ctx, "run_shell", {"command": "echo hello-miniagent"})
+        self.assertTrue(result.ok, result.content)
+        self.assertIn("hello-miniagent", result.content)
+
+    def test_todo(self):
+        result = tools.execute(
+            self.env.ctx,
+            "todo_write",
+            {"items": [{"content": "读代码", "status": "completed"}, {"content": "改代码", "status": "in_progress"}]},
+        )
+        self.assertTrue(result.ok, result.content)
+        self.assertIn("[x] 读代码", result.content)
+        self.assertTrue((self.env.session.dir / "todo.json").is_file())
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_config_at_root(self):
+        (self.ws / "config.json").write_text(
+            json.dumps({"model": "test-model", "api_key": ""}), encoding="utf-8"
+        )
+        cfg = Config.load(self.ws)
+        self.assertEqual(cfg.model, "test-model")
+
+    def test_legacy_agent_dir_fallback(self):
+        legacy = self.ws / ".agent"
+        legacy.mkdir()
+        (legacy / "config.json").write_text(
+            json.dumps({"model": "legacy-model"}), encoding="utf-8"
+        )
+        cfg = Config.load(self.ws)
+        self.assertEqual(cfg.model, "legacy-model")
+
+    def test_root_config_wins_over_legacy(self):
+        legacy = self.ws / ".agent"
+        legacy.mkdir()
+        (legacy / "config.json").write_text(
+            json.dumps({"model": "legacy"}), encoding="utf-8"
+        )
+        (self.ws / "config.json").write_text(
+            json.dumps({"model": "root"}), encoding="utf-8"
+        )
+        cfg = Config.load(self.ws)
+        self.assertEqual(cfg.model, "root")
+
+
+class ContextTests(unittest.TestCase):
+    def test_truncate_keeps_both_ends(self):
+        text = "A" * 1000 + "MIDDLE" + "B" * 1000
+        out = context.truncate_text(text, 300)
+        self.assertLess(len(out), 400)
+        self.assertIn("省略", out)
+        self.assertTrue(out.startswith("A"))
+        self.assertTrue(out.endswith("B"))
+
+    def test_compact_preserves_task_and_tail(self):
+        messages = [{"role": "system", "content": "sys"}]
+        messages.append({"role": "user", "content": "原始任务：把 auth 改成 JWT"})
+        for i in range(12):
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"id": f"c{i}", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"a.py"}'}}
+                    ],
+                }
+            )
+            messages.append({"role": "tool", "tool_call_id": f"c{i}", "content": "内容" * 400})
+        messages.append({"role": "user", "content": "最后一条：继续"})
+
+        new, info = context.compact(messages, keep_recent_tokens=200)
+        self.assertTrue(info["compacted"])
+        self.assertLess(len(new), len(messages))
+        self.assertEqual(new[0]["role"], "system")
+        self.assertEqual(new[1]["content"], "原始任务：把 auth 改成 JWT")
+        self.assertEqual(new[-1]["content"], "最后一条：继续")
+        # 不允许出现没有结果的 tool_call
+        pending = set()
+        for msg in new:
+            if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                pending = {c["id"] for c in msg["tool_calls"]}
+            elif msg.get("role") == "tool":
+                pending.discard(msg["tool_call_id"])
+        self.assertEqual(pending, set())
+
+    def test_sanitize_drops_orphan_tool_result(self):
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "u"},
+            {"role": "tool", "tool_call_id": "nope", "content": "orphan"},
+            {"role": "assistant", "content": "ok"},
+        ]
+        cleaned = context.sanitize(messages)
+        self.assertFalse(any(m.get("role") == "tool" for m in cleaned))
+
+
+class FakeLLM:
+    """按脚本产出事件，用来在无网络环境下验证整个循环。"""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.index = 0
+
+    def stream(self, messages, tools=None):
+        step = self.script[self.index]
+        self.index += 1
+        if "tool" in step:
+            name, args = step["tool"]
+            yield {
+                "type": "done",
+                "response": LLMResponse(
+                    tool_calls=[
+                        {
+                            "id": f"call_{self.index}",
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+                        }
+                    ]
+                ),
+            }
+        else:
+            yield {"type": "text", "text": step["text"]}
+            yield {"type": "done", "response": LLMResponse(content=step["text"])}
+
+    def chat(self, messages, tools=None):
+        raise NotImplementedError
+
+
+class LoopTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def test_end_to_end_loop_writes_file(self):
+        llm = FakeLLM(
+            [
+                {"tool": ("write_file", {"path": "hello.txt", "content": "hi"})},
+                {"text": "已创建 hello.txt，内容为 hi。"},
+            ]
+        )
+        loop = AgentLoop(
+            self.env.cfg,
+            llm,
+            self.env.session,
+            Approver(auto=True, console=SilentConsole()),
+            SilentConsole(),
+        )
+        answer = loop.run("创建 hello.txt，内容写 hi")
+
+        self.assertIn("已创建", answer)
+        self.assertEqual((self.env.workspace / "hello.txt").read_text(encoding="utf-8"), "hi")
+        roles = [m["role"] for m in loop.messages]
+        self.assertEqual(roles[:5], ["system", "user", "assistant", "tool", "assistant"])
+        self.assertTrue(self.env.session.transcript.is_file())
+        self.assertTrue(self.env.session.messages_file.is_file())
+
+    def test_denied_tool_returns_message_not_crash(self):
+        llm = FakeLLM(
+            [
+                {"tool": ("read_file", {"path": ".env"})},
+                {"text": "无法读取该文件。"},
+            ]
+        )
+        loop = AgentLoop(
+            self.env.cfg,
+            llm,
+            self.env.session,
+            Approver(auto=True, console=SilentConsole()),
+            SilentConsole(),
+        )
+        answer = loop.run("读一下 .env")
+        self.assertIn("无法读取", answer)
+        tool_msg = [m for m in loop.messages if m.get("role") == "tool"][0]
+        self.assertIn("[denied]", tool_msg["content"])
+
+    def test_undo_restores_previous_content(self):
+        path = self.env.workspace / "x.txt"
+        path.write_text("old", encoding="utf-8")
+        self.env.session.checkpoint(path)
+        path.write_text("new", encoding="utf-8")
+        message = self.env.session.undo_last()
+        self.assertIn("已恢复", message)
+        self.assertEqual(path.read_text(encoding="utf-8"), "old")
+
+    def test_resume_messages(self):
+        self.env.session.save_messages([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}])
+        again = Session(self.env.workspace, self.env.session.root, self.env.session.id)
+        self.assertEqual(again.load_messages()[-1]["content"], "u")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

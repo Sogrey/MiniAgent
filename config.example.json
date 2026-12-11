@@ -1,0 +1,11 @@
+{
+  "base_url": "https://api-maas.teleai.com.cn/v1",
+  "model": "xing4.1-preview",
+  "api_key": "",
+  "max_turns": 40,
+  "temperature": 0.1,
+  "auto_approve": false,
+  "read_only": false,
+  "context_budget_tokens": 96000,
+  "keep_recent_tokens": 24000
+}
