@@ -252,9 +252,6 @@ def main(argv: list[str] | None = None) -> int:
 
         if command.name == "/think":
             arg = rest.strip().lower()
-            if arg == "show":
-                console.show_last_reasoning()
-                return True
             if arg in ("on", "1", "true"):
                 console.set_think_verbose(True)
             elif arg in ("off", "0", "false"):
@@ -262,8 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 console.set_think_verbose(not console.think_verbose)
             console.info(
-                "思考链：" + ("完整显示（灰色）" if console.think_verbose else "折叠（只显示耗时与字数）")
-                + theme.sgr(theme.GREY, "；/think show 展开最近一次思考")
+                "思考链：" + ("直接显示（浅灰，默认）" if console.think_verbose else "静默（只收摘要行）")
             )
             return True
 

@@ -70,30 +70,45 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("先看看文件", out)
         self.assertIn("答案在这里", out)
 
-    def test_last_reasoning_cached_and_shown(self):
-        """折叠模式下思考正文被缓存，/think show 可事后展开。"""
-        console = Console(color=False, footer=False)
-        with redirect_stdout(io.StringIO()):
-            console.reasoning("第一段思考：先看文件。")
-            console.text_end()
-            console.reasoning("第二段思考：改完要跑测试。")
-            console.text_end()
-        self.assertIn("改完要跑测试", console.last_reasoning)
-        self.assertNotIn("先看文件", console.last_reasoning)  # 新一段覆盖旧的
-
+    def test_reasoning_shown_by_default(self):
+        """默认构造：思考正文浅灰直接显示，收尾带摘要行。"""
         buffer = io.StringIO()
+        console = Console(color=False, footer=False)  # 不 set，默认就直显
+        self.assertTrue(console.think_verbose)
         with redirect_stdout(buffer):
-            console.show_last_reasoning()
+            console.reasoning("先检查一下文件内容。")
+            console.text("答案。")
+            console.text_end()
         out = buffer.getvalue()
-        self.assertIn("⌘ 最近一次思考", out)
-        self.assertIn("第二段思考：改完要跑测试", out)
+        self.assertIn("先检查一下文件内容", out)
+        self.assertIn("✻ 思考", out)   # 收尾摘要行
+        self.assertIn("答案。", out)
 
-    def test_show_last_reasoning_empty(self):
-        console = Console(color=False, footer=False)
+    def test_silent_mode_hides_reasoning_body(self):
+        """/think off 静默：只有摘要行，没有正文。"""
         buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console.set_think_verbose(False)
         with redirect_stdout(buffer):
-            console.show_last_reasoning()
-        self.assertIn("还没有思考记录", buffer.getvalue())
+            console.reasoning("这段思考不应出现")
+            console.text("答案。")
+            console.text_end()
+        out = buffer.getvalue()
+        self.assertNotIn("这段思考不应出现", out)
+        self.assertIn("✻ 思考", out)
+        self.assertIn("答案。", out)
+
+    def test_long_reasoning_truncated_with_hint(self):
+        """超长思考截断提示，避免刷屏。"""
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        with redirect_stdout(buffer):
+            console.reasoning("字" * 2_500)
+            console.text_end()
+        out = buffer.getvalue()
+        self.assertIn("思考过长，后续省略", out)
+        self.assertIn("✻ 思考", out)
+        self.assertIn("2500 字", out)  # 摘要行记原始长度
 
     def _run_tools(self, events) -> str:
         """events: [(call_name, desc), (result_ok, summary), ...] 流式回放。

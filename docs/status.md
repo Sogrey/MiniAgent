@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
 > 基准版本：**v0.3.1**（2026-12-11）
-> 代码规模：实现 3,721 行 + 测试 ~1,400 行，零第三方依赖，98 个离线用例全绿
+> 代码规模：实现 3,694 行 + 测试 ~1,500 行，零第三方依赖，100 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)。
 
@@ -50,8 +50,8 @@ miniagent/
   context.py      193 行  token 估算、截断、压缩、协议清理
   session.py      144 行  JSONL 事件日志、快照、检查点、列表/fork
   editor.py       546 行  输入框（边框、原始键事件、补全、历史、软折行）
-  cli.py          293 行  命令行与 REPL、斜杠命令分发
-  tui.py          244 行  终端输出层（banner、工具树形合并、思考回看、footer）
+  cli.py          289 行  命令行与 REPL、斜杠命令分发
+  tui.py          221 行  终端输出层（banner、工具树形合并、思考直显、footer）
   markdown.py     163 行  流式 Markdown 渲染
   theme.py        184 行  颜色、CJK 宽字符、折行
   highlight.py     96 行  代码块语法高亮（py/js/ts/json/bash）
@@ -82,9 +82,10 @@ miniagent/
 
 **v0.3.1（2026-12-11）**
 
-- 思考回看：折叠模式下缓存思考全文，`/think show` 展开
+- 思考链直显：推理正文浅灰流式直接显示（默认），结束收摘要行；/think off 静默
 - 会话日志每轮增量落盘，强杀不丢；去流水账（任务/动作/结果，去掉结果预览，同工具去重计数，失败标 ✗）
-- 修复压缩摘要批量调用预览错位（按 tool_call_id 配对）；测试 94 → 98
+- 修复压缩摘要批量调用预览错位（按 tool_call_id 配对）；修复 REPL 启动语法错误
+  与管道下输出滞留（统一 flush）；测试 94 → 100
 
 **v0.3.0（2026-12-11）**
 
@@ -110,7 +111,7 @@ LSP/tree-sitter 索引、OS 级沙箱、prompt caching、辅助模型摘要、�
 
 ## 质量基线
 
-- 98 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 100 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
 - 密钥安全：`config.json` 被 `.gitignore` 排除，入库前有 `check-ignore` + `ls-files` 双验

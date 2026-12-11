@@ -24,6 +24,7 @@ TOOL_LABELS = {
 }
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+THINK_SHOW_LIMIT = 2_000  # 思考正文直显上限（字符），超出部分省略并提示
 
 
 class Console:
@@ -37,10 +38,8 @@ class Console:
         self._reason_cut = False
         self._reason_start = 0.0
         self._spin = 0
-        self._think_verbose = False
+        self._think_verbose = True  # 默认：思考正文浅灰直接显示；/think off 静默
         self._last_kind = ""
-        # 最近一次思考全文缓存（折叠模式下也能事后展开看）
-        self._think_text = ""
         # 连续同工具调用折叠缓冲：[(name, desc, ok, summary), ...]
         self._pending: list[tuple[str, str, bool, str]] = []
         self._pending_kind = ""  # 缓冲里的工具名（空 = 无缓冲）
@@ -57,45 +56,28 @@ class Console:
     def _close_reasoning(self) -> None:
         if not self._reasoning:
             return
-        self._flush_pending()  # 思考在工具之后：先打缓冲的工具树，再打思考摘要
-        if self._think_verbose:
-            print()
-            self._reasoning = False
-            return
+        self._flush_pending()  # 思考在工具之后：先打缓冲的工具树，再收思考
         elapsed = time.time() - self._reason_start
         line = f"  ✻ 思考 {elapsed:.1f}s · {self._reason_len} 字"
-        if self._reason_len >= 40:
-            line += " · /think show 展开"
-        if self._tty:
-            # 结束后空一行，思考摘要与回答正文不贴在一起
+        if self._think_verbose:
+            # 直接显示模式：正文已流式写过，收尾打摘要行，与回答正文空一行隔开
+            print()
+            print(theme.sgr(theme.GREY, line), flush=True)
+        elif self._tty:
+            # 静默模式（TTY）：用 \r 覆盖 spinner，摘要行后空一行
             sys.stdout.write("\r\x1b[K" + theme.sgr(theme.GREY, line) + "\n\n")
+            sys.stdout.flush()
         else:
             print(theme.sgr(theme.GREY, line), flush=True)
-        sys.stdout.flush()
         self._reasoning = False
 
     def set_think_verbose(self, value: bool) -> None:
-        """True = 完整展开思考链（灰色），False = 只显示耗时与字数。"""
+        """True = 思考正文浅灰直接显示（默认），False = 静默，只收摘要行。"""
         self._think_verbose = bool(value)
 
     @property
     def think_verbose(self) -> bool:
         return self._think_verbose
-
-    @property
-    def last_reasoning(self) -> str:
-        """最近一次思考的全文（至多 8k 字），没有则为空。"""
-        return self._think_text.strip()
-
-    def show_last_reasoning(self) -> None:
-        """展开最近一次思考（/think show 调用）。"""
-        text = self.last_reasoning
-        if not text:
-            print(theme.sgr(theme.GREY, "（本会话还没有思考记录）"), flush=True)
-            return
-        print(theme.sgr(theme.BOLD, f"⌘ 最近一次思考 · {len(text)} 字"), flush=True)
-        for line in text.splitlines():
-            print(theme.sgr(theme.GREY, "  │ " + line) if line.strip() else "", flush=True)
 
     # ---------- loop 调用的接口 ----------
 
@@ -108,38 +90,31 @@ class Console:
         self._md.feed(chunk)
 
     def reasoning(self, chunk: str) -> None:
-        # 缓存最近一次思考全文（供 /think show 回看），新一段思考从零开始攒
-        if not self._reasoning:
-            self._think_text = ""
-        self._think_text = (self._think_text + chunk)[-8_000:]
-        if self._think_verbose:
-            if not self._reasoning:
-                print()
-                sys.stdout.write(theme.sgr(theme.GREY, "  ⋯ "))
-                self._reasoning = True
-                self._reason_len = 0
-                self._reason_cut = False
-            if self._reason_cut:
-                return
-            room = 900 - self._reason_len
-            if len(chunk) > room:
-                chunk = chunk[:room]
-                self._reason_cut = True
-            self._reason_len += len(chunk)
-            sys.stdout.write(theme.sgr(theme.GREY, chunk.replace("\n", "\n    ")))
-            sys.stdout.flush()
-            if self._reason_cut:
-                sys.stdout.write(theme.sgr(theme.GREY, "\n  ⋯ 推理过长，后续已折叠"))
-            sys.stdout.flush()
-            return
-
-        # 折叠模式：一行状态，用 \r 原地刷新，不占用正文空间
         if not self._reasoning:
             self._reasoning = True
-            self._reason_start = time.time()
             self._reason_len = 0
+            self._reason_cut = False
             self._spin = 0
+            self._reason_start = time.time()
         self._reason_len += len(chunk)
+        if self._think_verbose:
+            # 直接显示：思考正文浅灰流式打出，引导符 “  ⋯ ” 开头，续行缩进
+            if not self._reason_cut:
+                if self._reason_len == len(chunk):  # 第一段：空行起一段，打引导符
+                    print()
+                    sys.stdout.write(theme.sgr(theme.GREY, "  ⋯ "))
+                shown_total = self._reason_len
+                over = shown_total - THINK_SHOW_LIMIT
+                shown = chunk[: len(chunk) - over] if over > 0 else chunk
+                if len(shown) < len(chunk):
+                    self._reason_cut = True
+                sys.stdout.write(theme.sgr(theme.GREY, shown.replace("\n", "\n    ")))
+                if self._reason_cut:
+                    sys.stdout.write(theme.sgr(theme.GREY, "\n  ⋯ …思考过长，后续省略"))
+                sys.stdout.flush()
+            return
+
+        # 静默模式：spinner 一行原地刷新，不占正文空间
         if not self._tty:
             return
         elapsed = time.time() - self._reason_start
