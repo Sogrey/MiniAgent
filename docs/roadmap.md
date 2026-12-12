@@ -176,46 +176,32 @@ Plugins
 
 ---
 
-## 四期：v0.6.0 —— 验证回路补完（已拍板设计，待实施）
+## 四期：v0.6.0 —— 验证回路补完 ✅ 已交付（2026-12-12）
 
-把雷达验证回路 8.5 的两个失分项（无类型检查、无自动派审查）补齐。哲学不变：
-零配置时按特征自动启用，配置/装了工具就接入；探测不到零开销。
+与规划一致交付，追加一处实现期修正：mypy 诊断走 stdout 而钩子回灌只取
+stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教训的输出流版：
+机制正确 ≠ 管道正确。
 
-### 1. 类型检查钩子（~40 行 + 测试）
+### 1. 类型检查钩子 ✅
 
-- **特征探测注入**（沿 ruff 先例）：mypy.ini / pyproject `[tool.mypy]` / setup.cfg 段
-  存在且 mypy 可用 → 注入 mypy 型；否则 pyrightconfig.json + pyright 命令可用 →
-  注入 pyright 型；都没有零开销
-- **双挂载点**（已拍板）：
-  - PostToolUse（edit/write .py）：`mypy --follow-imports=silent --no-error-summary
-    {path}`，exit 1 回灌提示级——与 ruff 同待遇，模型自查自纠
-  - Stop：`mypy . || exit 2` 全量门禁——类型错误必须修才能停；大项目可能撞
-    30s 钩子超时，超时按提示放行不误拦（钩子崩溃/超时绝不断主循环的既有语义）
-- 用户配置任何钩子时默认不注入（auto 档；on/off 已有）
-- 风险与对策：与测试门禁叠加会让停止更严——渐进标注项目可 default_hooks=off
+- detect_type_check_hooks 特征探测：mypy（mypy.ini / pyproject [tool.mypy] /
+  setup.cfg [mypy] + 可用）优先，pyright（pyrightconfig.json + 命令）次选，
+  都无零开销；用户配置钩子时 auto 档不注入
+- 双挂载：PostToolUse 即时单文件（exit 1 提示，ruff 同待遇）+ Stop 全量
+  门禁（|| exit 2）；30s 超时按提示放行不误拦
 
-### 2. 高风险改动自动派审查（~60 行 + 测试）
+### 2. 高风险改动自动派审查 ✅
 
-- **loop 内置门禁**（非 shell 钩子——"派子代理"是循环内部动作）：Stop 时若
-  本会话改动 ≥3 文件（config `auto_review_files` 可调）且未派过 task(review)，
-  拦截一次并回灌"改动涉及 N 文件，交差前先用 task(agent_type=review) 复核"；
-  拦一次后放行（防死循环，与 Stop 钩子同语义：模型执意不审也能停）
-- **默认 auto 启用**（已拍板，与默认钩子同一零配置哲学）；config
-  `auto_review = auto / on / off`（on = 无论如何都拦一次；auto = 特征命中才拦）
-- 依赖既有件：改动清单取 session 检查点去重（_changes_digest 同源）；派过
-  review 的统计在 spawn_subagent 调用处记 agent_type
+- loop 内置 Stop 门禁：改动 >= auto_review_files（默认 3，可配）且未派过
+  task(review) → 拦一次回灌提醒，拦后放行防死循环；on 档阈值视为 1；
+  默认 auto；派过 review 即免检（t032 轨迹实证：拦截→真派 review（APPROVE）
+  →转述）
 
-### 3. 配套交付
+### 3. 配套交付 ✅
 
-- 评测 2 题：t031 类型检查专项（fixture 带类型标注 + 类型 bug，mypy 红修后绿）；
-  t032 自动审查专项（多文件改动、门禁拦截链 e2e）
-- 单测：探测注入矩阵（mypy/pyright/都没有 × 有无配置）、退出码语义、
-  门禁触发/不触发/off/拦一次放行、与 Stop 测试钩子叠加
-- 实测：真实 API 冒烟 + 全量 32 题回归 + t018 成本对比（门禁会使其多一次
-  review 派工）
-- 雷达验证回路 8.5 → 9.0（两项失分清零，仅剩"高风险自动审查"条目随之升级为已实现）
-
-**预估**：约 100 行实现 + 60 行测试 + 2 题评测，一个晚上的量。
+- 评测 32 题：t031 类型检查专项 + t032 自动审查专项，全量 32/32；
+  t027 复测 8→10 轮（门禁预期影响非回归）
+- 单测 193 → 205；雷达验证回路 8.5 → 9.0（两项失分清零）
 
 ---
 
@@ -256,3 +242,4 @@ Plugins
 | v0.5.3 | 2026-12-12 | Plugins（manifest + 五积木，--plugin 可重复）；三期收官——生态接入 2.0 → 7.5 |
 | v0.5.4 | 2026-12-12 | 质量基建一期：轨迹归档与回放（evals/traces + evals.replay）；评测扩容 21→23 题（t022 验证回路门禁专项、t023 子代理派工专项），全量 23/23 |
 | v0.5.5 | 2026-12-12 | 质量基建二期收官：30 题达成（记忆/技能/MCP/权限/审查子代理七题首携生态面 fixture），全量 30/30；修复项目 deny 墙 P0（t029 发现）与 runner MCP 子进程清理（t028 发现） |
+| v0.6.0 | 2026-12-12 | 四期验证回路补完：类型检查钩子（mypy/pyright 双挂载）+ auto-review 门禁（默认 auto，拦一次防死循环）；评测 32 题全量 32/32；雷达验证回路 8.5 → 9.0 |

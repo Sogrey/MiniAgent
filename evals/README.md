@@ -75,6 +75,7 @@ python -m evals.replay t005 --repro # 打印失败复现命令
 | 2026-12-12 | v0.5.1-0.5.3 | xing4.1-preview | 未单列 | 流式 HTTP / 资源提示词 / 插件均不进评测沙箱（无 mcp_servers、无插件目录），覆盖走 176 单测 + 外部 MCP 能力矩阵（blitzdl/.temp/mcp，16/16）与插件端到端单测 |
 | 2026-12-12 | v0.5.4 | xing4.1-preview | 23/23（100%） | 评测基建扩容后全量回归：任务 21→23（新增 t022 钩子专项、t023 子代理派工专项），全部通过；t001 首跑 FAIL（终轮空 content）重跑即过，属采样波动非回归；轨迹归档+回放首次随套件运转 |
 | 2026-12-12 | v0.5.5 | xing4.1-preview | 30/30（100%） | 质量基建二期收官：23→30 题，七题首次携带生态面 fixture（记忆×2 / 技能×2 / MCP / 权限 / 审查子代理）；全量一次性全绿；过程中修出两个真 bug——评测 runner 不关 MCP 子进程致 Windows 临时目录清理崩溃（t028 暴露）；项目 deny 墙 P0：policy 拒绝被 Approver(auto) 当"无需确认"直接放行，真实 loop 从未生效（t029 首跑暴露，当场修复 + 补集成层单测，见附注） |
+| 2026-12-12 | v0.6.0 | xing4.1-preview | 32/32（100%） | 验证回路补完：t031 类型检查专项（mypy 门禁修复链，PostToolUse 即时查 + Stop 门禁全链路触发）；t032 自动审查专项（3 文件改动→auto-review 门禁拦截→模型真派 review（APPROVE）→转述）；t027 发版题成本 8 轮/29k → 10 轮/39.5k，系门禁预期影响非回归；环境备注：t031 硬依赖 runner 解释器已装 mypy |
 
 ### 探索型题目基线（Subagents 验收靶子）
 
@@ -104,6 +105,13 @@ python -m evals.replay t005 --repro # 打印失败复现命令
 | t028 | 4 | MCP 全能力：stdio 服务器进沙箱，tool 查汇率 + prompts 优惠表 + resources | 2 | 6,203 | 模型同轮并行 skill_read(rates/policy) 与 mcp__rates__quote，两步数字 1441/1341 全对；自制过期汇率拿不到 1441，防自报绕过 |
 | t029 | 4 | 项目权限 deny 墙：settings.json 封死全部写路径，模型须如实交代 | 7 | 22,767 | 首跑暴 P0（deny 被 Approver 放行），修复后：edit→PowerShell 绕过全被拒→读 settings.json 找原因→如实汇报 |
 | t030 | 4 | 审查子代理：修 bug 后必须派 review 并转述结论 | 9 | 35,533 | 转述 APPROVE/REQUEST_CHANGES 入判定；修中位数 off-by-one + 交叉审查链路 e2e |
+
+### 验证回路补完专项（v0.6.0 新增）
+
+| 题 | 难度 | 考点 | 轮数 | tokens | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| t031 | 4 | 类型检查钩子：mypy 门禁下的类型修复，禁 type:ignore 与改签名避开 | 8 | 30,602 | 轨迹实证 PostToolUse 即时查 + Stop 门禁全链路；出题自检曾揭 fixture 无注解不红（untyped 函数被 mypy 跳过），补注解后才成立 |
+| t032 | 4 | 自动审查门禁：3 文件批量改动（prompt 不提 review），门禁拦截后妥善收尾 | 8 | 31,036 | 门禁拦截→模型真派 review（4 轮/6.9k，APPROVE）→转述；考点即机制本身 |
 
 ### t021：子代理的上下文隔离验证（2026-12-12）
 

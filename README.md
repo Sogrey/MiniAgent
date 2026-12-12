@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.5.5-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-193%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -209,7 +209,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-193 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与
+205 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子/自动审查门禁/子代理与审查者隔离/Skills 与
 /skill/MCP 全能力/Plugins 五积木，评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
@@ -242,6 +242,20 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.0（2026-12-12）
+
+- 类型检查钩子（验证回路补完项一）：零配置特征探测注入——mypy 优先
+  （mypy.ini / pyproject [tool.mypy] / setup.cfg [mypy] + 可用），pyright 次选
+  （pyrightconfig.json + 命令），都无零开销；双挂载：PostToolUse 改 .py 后
+  即时查被改文件（exit 1 提示回灌，与 ruff 同待遇）+ Stop 全量门禁
+  （类型错误必须修才能停）；命令 1>&2 重定向——mypy 诊断走 stdout 而
+  回灌只取 stderr，不重定向拦而不报
+- 自动审查门禁（验证回路补完项二）：loop 内置 Stop 门禁——本会话改动
+  文件数 >= auto_review_files（默认 3）且未派过 task(review) 时拦一次提醒
+  复核，拦后放行防死循环；auto/on/off 三档默认 auto；派过 review 即免检
+- 评测 32 题：t031 类型检查专项（mypy 门禁修复链全链路触发）、t032 自动
+  审查专项（门禁拦截→真派 review→转述），全量 32/32；测试 193 → 205
 
 ### 0.5.5（2026-12-12）
 
