@@ -929,23 +929,39 @@ class SkillsTests(unittest.TestCase):
         fm += f"description: {description}\n---\n\n"
         (d / "SKILL.md").write_text(fm + body, encoding="utf-8")
 
-    def test_no_dir_returns_empty(self):
-        self.assertEqual(self.sk.load_skills(self.env.workspace), [])
+    def test_no_dir_returns_builtin_only(self):
+        """v0.6.1 起空工作区也返回内置技能（随包分发的方法论兑底库）。"""
+        skills = self.sk.load_skills(self.env.workspace)
+        names = [s.name for s in skills]
+        self.assertIn("skill-creator", names)
+        self.assertIn("mcp-setup", names)
+        self.assertTrue(all(s.body for s in skills))  # 内置正文可读非空
+
+    def test_builtin_overridden_by_workspace(self):
+        """工作区同名技能胜过内置（内置是兑底不是枷锁）。"""
+        self._put_skill("demo", "mcp-setup", "我覆盖内置", "自定义正文")
+        skills = self.sk.load_skills(self.env.workspace)
+        hit = next(s for s in skills if s.name == "mcp-setup")
+        self.assertEqual(hit.description, "我覆盖内置")
+        self.assertIn("自定义正文", hit.body)
+
+    def test_builtin_bad_dir_skipped(self):
+        """内置目录损坏（无 SKILL.md）不崩，退化为空。"""
+        with unittest.mock.patch.object(self.sk, "BUILTIN_SKILLS_DIR", self.env.workspace / "nowhere"):
+            self.assertEqual(self.sk.load_skills(self.env.workspace), [])
 
     def test_load_and_defaults(self):
         self._put_skill("deploy", None, "部署到天翼 MaaS", "步骤一：…\n步骤二：…")
-        skills = self.sk.load_skills(self.env.workspace)
-        self.assertEqual(len(skills), 1)
-        self.assertEqual(skills[0].name, "deploy")  # 缺省用目录名
-        self.assertEqual(skills[0].description, "部署到天翼 MaaS")
-        self.assertIn("步骤一", skills[0].body)
+        by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+        self.assertIn("deploy", by_name)  # 内置之外新增工作区技能
+        self.assertEqual(by_name["deploy"].description, "部署到天翼 MaaS")
+        self.assertIn("步骤一", by_name["deploy"].body)
 
     def test_dedup_by_name_sorted(self):
         self._put_skill("b-dir", "alpha", "后扫到的胜", "x")
         self._put_skill("a-dir", "alpha", "先扫到的弃", "y")
-        skills = self.sk.load_skills(self.env.workspace)
-        self.assertEqual(len(skills), 1)
-        self.assertEqual(skills[0].body, "x")  # 目录名排序后 b-dir 后处理，同名覆盖
+        by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+        self.assertEqual(by_name["alpha"].body, "x")  # 目录名排序后 b-dir 后处理，同名覆盖
 
     def test_prompt_index_and_truncation(self):
         self._put_skill("deploy", "deploy", "部署流程", "正文内容")
@@ -957,9 +973,9 @@ class SkillsTests(unittest.TestCase):
 
     def test_body_truncated_at_limit(self):
         self._put_skill("big", "big", "描述", "x" * (self.sk.MAX_SKILL_CHARS + 100))
-        skill = self.sk.load_skills(self.env.workspace)[0]
-        self.assertLess(len(skill.body), self.sk.MAX_SKILL_CHARS + 100)
-        self.assertIn("已截断", skill.body)
+        by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+        self.assertLess(len(by_name["big"].body), self.sk.MAX_SKILL_CHARS + 100)
+        self.assertIn("已截断", by_name["big"].body)
 
 
 class SkillReadToolTests(unittest.TestCase):
@@ -1160,7 +1176,9 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertTrue(matches[0][0].endswith("deploy "))
         # 无前缀：列全部技能
         matches_all, _ = completer.complete("/skill ", 7)
-        self.assertEqual(len(matches_all), 1)
+        all_names = {m[0].strip().split(" ")[-1] + " " for m in matches_all}
+        # v0.6.1：内置技能（skill-creator / mcp-setup）也进补全清单
+        self.assertTrue({"deploy ", "skill-creator ", "mcp-setup "} <= all_names)
         # 其他命令不受影响
         matches_cmd, _ = completer.complete("/ski", 4)
         self.assertTrue(any(m[0].startswith("/skills ") or m[0].startswith("/skill ") for m in matches_cmd))
@@ -1212,6 +1230,30 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(mcp_mod.load_mcp_config(self.env.workspace), {})
         self._settings(raw='{"mcp_servers": {"x": {"args": [1]}}}')
         self.assertEqual(mcp_mod.load_mcp_config(self.env.workspace), {})  # 无 command
+
+    def test_camelcase_mcpServers_compatible(self):
+        """v0.6.1：用户从 Claude Code 等工具贴整段配置（mcpServers 驼峰 + sse type）。"""
+        from miniagent import mcp as mcp_mod
+
+        self._settings(raw=json.dumps({
+            "mcpServers": {
+                "remote": {"type": "sse", "url": "https://example.com/mcp",
+                           "headers": {"Authorization": "Bearer sk-x"}},
+                "local": {"command": self.python, "args": ["-y", "some-server"]},
+            }
+        }, ensure_ascii=False))
+        cfg = mcp_mod.load_mcp_config(self.env.workspace)
+        self.assertEqual(cfg["remote"]["transport"], "http")  # sse 归流式 http
+        self.assertEqual(cfg["remote"]["url"], "https://example.com/mcp")
+        self.assertEqual(cfg["remote"]["headers"]["Authorization"], "Bearer sk-x")
+        self.assertEqual(cfg["local"]["transport"], "stdio")
+        # 两种键并存只认本项目的下划线写法
+        self._settings(raw=json.dumps({
+            "mcp_servers": {"mine": {"command": self.python, "args": []}},
+            "mcpServers": {"theirs": {"command": self.python, "args": []}},
+        }, ensure_ascii=False))
+        cfg = mcp_mod.load_mcp_config(self.env.workspace)
+        self.assertEqual(list(cfg), ["mine"])
 
     def test_handshake_and_dynamic_schemas(self):
         self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
@@ -1585,8 +1627,9 @@ class PluginTests(unittest.TestCase):
                            command_md="---\ndescription: 新命令\n---\n新命令 {env}")
         plugins = pm.load_all(self.env.workspace)
         skills = pm.merged_skills(self.env.workspace, plugins)
-        self.assertEqual(len(skills), 1)
-        self.assertIn("团队版本", skills[0].body)
+        by_name = {s.name: s for s in skills}
+        self.assertIn("团队版本", by_name["deploy"].body)  # 插件胜工作区
+        self.assertIn("skill-creator", by_name)  # v0.6.1：内置技能始终在场（兑底）
         fcs = pm.merged_file_commands(self.env.workspace, plugins)
         self.assertEqual(len(fcs), 1)
         self.assertEqual(fcs[0].description, "新命令")
