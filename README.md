@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.5.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.5.2-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-164%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-168%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -138,6 +138,8 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 
 两种传输同一套格式：有 `command` 就是 stdio；有 `url`（或 `type: "http"`）就是
 StreamableHTTP——响应 JSON/SSE 双格式解析，鉴权头透传、Mcp-Session-Id 会话自动回带。
+服务器还可以提供**提示词**（与本地技能同一张索引、同一个 skill_read 拉取，名字为
+`<服务器>/<提示词>`）与**资源**（每个资源一个零参只读工具 `mcp__<服务器>__res_<名>`）。
 连接后工具以 `mcp__filesystem__read_text_file` 这样的限定名注册；调用走与内置工具
 相同的审批（默认逐次确认，可用项目权限规则 `mcp__filesystem__*` 整组放行）与输出截断
 管线。服务器崩溃/超时不打断主循环；子代理会话不接入外部服务器。
@@ -192,7 +194,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-164 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP stdio+HTTP 真实子进程与端口，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+168 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP stdio+HTTP+资源/提示词真实子进程与端口，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -223,6 +225,16 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.5.2（2026-12-12）
+
+- MCP 提示词并入技能体系：服务器 prompts 与本地 SKILL.md 同一张索引、同一个
+  skill_read 入口（名字 `<服务器>/<提示词>`）；提示词拉取走 prompts/get
+- MCP 资源：每个资源注入零参只读工具 `mcp__<服务器>__res_<名>`，走 MCP 权限面；
+  系统提示列资源索引；不在清单的 uri 报 [error]
+- 能力按服务器 capabilities 探测（声明了才拉，单一能力失败不影响工具）；
+  两个 fixture 补 prompts/resources；测试 164 → 168；真实 API 冒烟：模型一次选对
+  skill_read 拉服务器提示词 + res 工具读 README
 
 ### 0.5.1（2026-12-12）
 

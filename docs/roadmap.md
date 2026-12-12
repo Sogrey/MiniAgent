@@ -195,3 +195,4 @@ Plugins
 | v0.4.5 | 2026-12-12 | /skill 命令（用户指定技能执行）+ 技能名 Tab 补全 |
 | v0.5.0 | 2026-12-12 | MCP stdio 客户端（握手/tools/list 动态注册/tools/call；真实社区 server 验证兼容） |
 | v0.5.1 | 2026-12-12 | MCP StreamableHTTP（SSE 解析、会话回带、鉴权头透传）；传输层抽象重构 |
+| v0.5.2 | 2026-12-12 | MCP 资源与提示词（服务器 prompts 并入 skill_read 统一入口，resources 变零参只读工具） |
