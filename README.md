@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.5.4-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.5.5-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-192%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-193%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -209,7 +209,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-192 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与
+193 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与
 /skill/MCP 全能力/Plugins 五积木，评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
@@ -242,6 +242,22 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.5.5（2026-12-12）
+
+- 评测扩容 23 → 30 题（质量基建二期收官，30 题目标达成）：七道新题首次携带
+  生态面 fixture——t024/025 长期记忆（写入落盘、记忆纠正误导文档）、t026/027 技能
+  （自主调用不可猜映射表、发版检查单强约束）、t028 MCP 全能力（stdio 服务器 +
+  prompts + resources 进沙箱）、t029 项目权限 deny 墙、t030 审查子代理。
+  fixture 可携带 .mini-agent/ 目录，与真实项目同路径同格式
+- **修复 P0：项目 deny 墙在真实 loop 从未生效**（t029 首跑暴露）：policy.check
+  命中项目 deny 的 Decision 未设 hard_deny / requires_approval，被 Approver
+  （auto/--yes）当"无需确认"直接放行；v0.4.4 单测只测了 policy 层所以全绿。
+  修复后项目 deny 为终局拒绝（升 hard_deny），并补 loop 集成层单测钉住
+- 修复评测 runner：MCP 评测题结束不关 server 子进程，Windows 下临时沙箱清理
+  被 Popen 仍持有的 cwd 句柄卡死直接崩；finally loop.close() +
+  ignore_cleanup_errors 双保险（t028 暴露）
+- 全量回归 30/30（100%）；测试 192 → 193
 
 ### 0.5.4（2026-12-12）
 
