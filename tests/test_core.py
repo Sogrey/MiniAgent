@@ -850,7 +850,7 @@ class SubagentTests(unittest.TestCase):
     def test_schemas_filter(self):
         schemas = tools.schemas({"read_file", "grep"})
         self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
-        self.assertEqual(len(tools.schemas()), 12)  # 11 老工具 + task
+        self.assertEqual(len(tools.schemas()), 13)  # 11 老工具 + task + skill_read
 
     def test_unknown_agent_type_rejected(self):
         from miniagent import subagent as sa
@@ -907,6 +907,119 @@ class SubagentTests(unittest.TestCase):
         )
         loop.run("审查测试")
         self.assertFalse((self.env.workspace / "hacked2.txt").exists())
+
+
+class SkillsTests(unittest.TestCase):
+    """Skills 渐进披露：索引注入、按需拉取、缺省名与冲突。"""
+
+    def setUp(self) -> None:
+        self.env = Env()
+        from miniagent import skills as sk
+        self.sk = sk
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _put_skill(self, dirname: str, name: str | None, description: str, body: str) -> None:
+        d = self.env.workspace / ".mini-agent" / "skills" / dirname
+        d.mkdir(parents=True, exist_ok=True)
+        fm = "---\n"
+        if name:
+            fm += f"name: {name}\n"
+        fm += f"description: {description}\n---\n\n"
+        (d / "SKILL.md").write_text(fm + body, encoding="utf-8")
+
+    def test_no_dir_returns_empty(self):
+        self.assertEqual(self.sk.load_skills(self.env.workspace), [])
+
+    def test_load_and_defaults(self):
+        self._put_skill("deploy", None, "部署到天翼 MaaS", "步骤一：…\n步骤二：…")
+        skills = self.sk.load_skills(self.env.workspace)
+        self.assertEqual(len(skills), 1)
+        self.assertEqual(skills[0].name, "deploy")  # 缺省用目录名
+        self.assertEqual(skills[0].description, "部署到天翼 MaaS")
+        self.assertIn("步骤一", skills[0].body)
+
+    def test_dedup_by_name_sorted(self):
+        self._put_skill("b-dir", "alpha", "后扫到的胜", "x")
+        self._put_skill("a-dir", "alpha", "先扫到的弃", "y")
+        skills = self.sk.load_skills(self.env.workspace)
+        self.assertEqual(len(skills), 1)
+        self.assertEqual(skills[0].body, "x")  # 目录名排序后 b-dir 后处理，同名覆盖
+
+    def test_prompt_index_and_truncation(self):
+        self._put_skill("deploy", "deploy", "部署流程", "正文内容")
+        index = self.sk.prompt_index(self.sk.load_skills(self.env.workspace))
+        self.assertIn("skill_read", index)
+        self.assertIn("deploy", index)
+        self.assertIn("部署流程", index)
+        self.assertNotIn("正文内容", index)  # 渐进披露：正文不进系统提示
+
+    def test_body_truncated_at_limit(self):
+        self._put_skill("big", "big", "描述", "x" * (self.sk.MAX_SKILL_CHARS + 100))
+        skill = self.sk.load_skills(self.env.workspace)[0]
+        self.assertLess(len(skill.body), self.sk.MAX_SKILL_CHARS + 100)
+        self.assertIn("已截断", skill.body)
+
+
+class SkillReadToolTests(unittest.TestCase):
+    """skill_read 工具：注册、读类权限、端到端拉取、未知名提示。"""
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _load_loop(self, script):
+        llm = FakeLLM(script)
+        return AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+
+    def test_tool_registered_in_schemas(self):
+        names = [s["function"]["name"] for s in tools.schemas()]
+        self.assertIn("skill_read", names)
+        self.assertEqual(len(tools.schemas()), 13)  # 12 + skill_read
+
+    def test_read_class_no_approval(self):
+        decision = self.env.policy.check("skill_read", {"name": "deploy"})
+        self.assertTrue(decision.allowed)
+        self.assertFalse(decision.requires_approval)
+
+    def test_end_to_end_progressive_disclosure(self):
+        d = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(
+            "---\nname: deploy\ndescription: 部署到天翼 MaaS\n---\n\n步骤一：先跑构建\n步骤二：再推镜像",
+            encoding="utf-8",
+        )
+        loop = self._load_loop([
+            {"tool": ("skill_read", {"name": "deploy"})},
+            {"text": "已按部署技能流程执行完毕。"},
+        ])
+        answer = loop.run("部署一下")
+        self.assertIn("执行完毕", answer)
+        tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("步骤一" in t and "# 技能 deploy" in t for t in tool_msgs), tool_msgs)
+        # 系统提示里有索引但无正文
+        sys_prompt = loop.messages[0]["content"]
+        self.assertIn("skill_read", sys_prompt)
+        self.assertIn("天翼 MaaS", sys_prompt)
+        self.assertNotIn("步骤一", sys_prompt)
+
+    def test_unknown_skill_lists_available(self):
+        d = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text("---\nname: deploy\ndescription: x\n---\n\n内容", encoding="utf-8")
+        loop = self._load_loop([
+            {"tool": ("skill_read", {"name": "nope"})},
+            {"text": "没有这个技能。"},
+        ])
+        loop.run("测试")
+        tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("技能不存在" in t and "deploy" in t for t in tool_msgs), tool_msgs)
 
 
 if __name__ == "__main__":

@@ -163,6 +163,11 @@ class AgentLoop:
         elif self.hooks.enabled:
             self._fire_hooks("SessionStart")
         self.tool_ctx = tools.ToolContext(workspace=config.workspace, session=session, config=config)
+        # 技能渐进披露：主循环注入技能表（skill_read 用）；子代理同样能读主技能表
+        from . import skills as skills_mod
+
+        self.skills: list = skills_mod.load_skills(config.workspace)
+        self.tool_ctx.skills = self.skills
         # 子代理派工：主循环注入，子代理会话不注入（不能再套娃）
         if config.subagent_enabled and tool_filter is None:
             self.tool_ctx.spawn_subagent = self._spawn_subagent
@@ -221,6 +226,12 @@ class AgentLoop:
         memory_section = memory.load_prompt_section(self.config.workspace)
         if memory_section:
             prompt += "\n\n" + memory_section
+        # 技能渐进披露：索引一行一个（名字 + 一句话描述），正文等 skill_read 来拉
+        from . import skills as skills_mod
+
+        skills_section = skills_mod.prompt_index(self.skills)
+        if skills_section:
+            prompt += "\n\n" + skills_section
         for name in ("AGENTS.md", ".agent/rules.md"):
             path = self.config.workspace / name
             if path.is_file():
