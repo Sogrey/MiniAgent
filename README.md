@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.5.3-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.5.4-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-176%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-192%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -209,7 +209,8 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-176 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP 全能力/Plugins 五积木，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+192 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与
+/skill/MCP 全能力/Plugins 五积木，评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -241,6 +242,21 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.5.4（2026-12-12）
+
+- 轨迹归档与回放（质量基建一期）：评测失败任务自动归档到 `evals/traces/<id>/`
+  （task.json + verdict.json + sandbox 终态 + transcript.jsonl + checkpoints.jsonl，
+  排除 .mini-agent 会话杂物；`--keep-traces` 强制全部，同 id 只留最新）；
+  `python -m evals.replay` 渲染人类可读时间线（用户/模型/调用/钩子/检查点/压缩按时间戳合并），
+  `--tools` 扫工具序列、`--repro` 出失败复现命令
+- 评测扩容 21 → 23 题：t022 验证回路门禁专项（8 用例钉住表面修复，测试即需求，
+  测试函数名钉死防偷改）；t023 子代理派工专项（三目录分区探索 + 汇总，危险配置语义判定，
+  首批 task 传参错误被工具报错回灌后模型自纠）
+- 全量回归 23/23（100%）：t022 两轮 9 轮实测均为“首修不全→自跑测试打脸→补修→复验绿→
+  Stop 门禁放行”——主回路是模型自验证，Stop 六底未被迫出手（拦截链机制由
+  v0.4.1 单测与 v0.5.3 插件 e2e 覆盖）；t023 主上下文仅 14-23k tokens（对照 t020 直读压力题）
+- MCP clientInfo.version 补同步（0.5.1 → 0.5.4）；测试 176 → 192
 
 ### 0.5.3（2026-12-12）
 

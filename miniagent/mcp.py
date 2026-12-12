@@ -56,7 +56,7 @@ MCP_PREFIX = "mcp__"
 HANDSHAKE_TIMEOUT = 15.0
 CALL_TIMEOUT = 60.0
 PROTOCOL_VERSION = "2024-11-05"
-CLIENT_INFO = {"name": "MiniAgent", "version": "0.5.1"}
+CLIENT_INFO = {"name": "MiniAgent", "version": "0.5.4"}
 
 
 @dataclass

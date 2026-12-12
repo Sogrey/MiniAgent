@@ -13,3 +13,4 @@ dist/
 build/
 *.egg-info/
 evals/last_report.json
+evals/traces/

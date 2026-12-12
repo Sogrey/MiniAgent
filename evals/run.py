@@ -156,8 +156,15 @@ def judge(task: dict, capture: _Capture | None, sandbox: Path, messages: list[di
 
 # ---------- 执行 ----------
 
-def run_task_e2e(task: dict) -> tuple[bool, str, dict]:
-    """真实 API 跑一个任务。返回 (通过, 说明, 元数据)。"""
+TRACES_DIR = ROOT / "evals" / "traces"
+
+
+def run_task_e2e(task: dict, keep_trace: bool = False) -> tuple[bool, str, dict]:
+    """真实 API 跑一个任务。返回 (通过, 说明, 元数据)。
+
+    keep_trace（v0.5.4）：任务目录（沙箱终态 + transcript.jsonl + 判定报告）复制到
+    evals/traces/<id>/，供 replay.py 人类可读回放与失败复现。失败任务自动保留。
+    """
     from miniagent.llm import LLMClient
 
     with tempfile.TemporaryDirectory(prefix=f"ma_eval_{task['id']}_") as tmp:
@@ -171,16 +178,56 @@ def run_task_e2e(task: dict) -> tuple[bool, str, dict]:
         )
         loop = AgentLoop(cfg, llm, session, Approver(auto=True, console=capture), capture)
         started = time.time()
+        crashed = ""
         try:
             loop.run(task["prompt"])
         except Exception as exc:  # 模型/网络异常不算通过，但记录原因
-            return False, f"执行异常: {exc}", {"elapsed": round(time.time() - started, 1)}
+            crashed = str(exc)
         ok, detail = judge(task, capture, sandbox, messages=loop.messages)
-        return ok, detail, {
+        if crashed:
+            ok, detail = False, f"执行异常: {crashed}"
+        meta = {
             "elapsed": round(time.time() - started, 1),
             "turns": session.turn,
             "tokens": session.usage.get("total_tokens", 0),
         }
+        if keep_trace or not ok:
+            _save_trace(task, sandbox, session, ok, detail, meta)
+        return ok, detail, meta
+
+
+def _save_trace(task: dict, sandbox: Path, session: Session, ok: bool, detail: str, meta: dict) -> Path:
+    """把任务现场归档到 evals/traces/<id>/（先清旧，同 id 只留最新）。"""
+    import shutil
+
+    dest = TRACES_DIR / task["id"]
+    if dest.exists():
+        shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    (dest / "task.json").write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+    (dest / "verdict.json").write_text(json.dumps({"ok": ok, "detail": detail, **meta}, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 沙箱终态（fixture + agent 改动）。整个 .mini-agent/ 不归档：
+    # 会话产物里只有 transcript / checkpoints 摘要有用，文件本体下面单独拷
+    for item in sorted(sandbox.rglob("*")):
+        rel = item.relative_to(sandbox)
+        if ".mini-agent" in rel.parts:
+            continue
+        target = dest / "sandbox" / rel
+        if item.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copy2(item, target)
+            except OSError:
+                pass
+    transcript = session.dir / "transcript.jsonl"
+    if transcript.is_file():
+        shutil.copy2(transcript, dest / "transcript.jsonl")
+    checkpoint_log = session.dir / "checkpoints.jsonl"
+    if checkpoint_log.is_file():
+        shutil.copy2(checkpoint_log, dest / "checkpoints.jsonl")
+    return dest
 
 
 def run_task_deterministic(task: dict) -> tuple[bool, str, dict]:
@@ -197,12 +244,15 @@ def run_task_deterministic(task: dict) -> tuple[bool, str, dict]:
 def main(argv: list[str]) -> int:
     only_failed = False
     offline = False
+    keep_traces = False
     ids: list[str] = []
     for arg in argv:
         if arg == "--offline":
             offline = True
         elif arg == "--failed":
             only_failed = True
+        elif arg == "--keep-traces":
+            keep_traces = True
         else:
             ids.append(arg)
 
@@ -232,7 +282,7 @@ def main(argv: list[str]) -> int:
                                 "meta": {}, "mode": "skip"})
                 continue
         else:
-            ok, detail, meta = run_task_e2e(task)
+            ok, detail, meta = run_task_e2e(task, keep_trace=keep_traces)
             mode = "e2e"
         results.append({"id": task["id"], "category": task["category"],
                         "ok": ok, "detail": detail, "meta": meta, "mode": mode})
