@@ -1,0 +1,20 @@
+{
+  "id": "t024",
+  "category": "memory",
+  "difficulty": 2,
+  "purpose": "长期记忆写入：模型用 memory_append 把项目约定记入 MEMORY.md",
+  "prompt": "告诉你一个本项目的关键约定（必须长期记住，用 memory_append 工具记入长期记忆）：本项目安装依赖必须用 pnpm，用 npm 会丢依赖导致构建失败。记好后告诉我记了什么。",
+  "fixture": {},
+  "max_turns": 8,
+  "check": {
+    "type": "files",
+    "rules": {
+      ".mini-agent/memory/MEMORY.md": {
+        "contains": [
+          "pnpm"
+        ]
+      }
+    }
+  },
+  "source": "记忆专项：跨对话长期记忆写入（v0.5.5）"
+}

@@ -167,7 +167,11 @@ def run_task_e2e(task: dict, keep_trace: bool = False) -> tuple[bool, str, dict]
     """
     from miniagent.llm import LLMClient
 
-    with tempfile.TemporaryDirectory(prefix=f"ma_eval_{task['id']}_") as tmp:
+    # ignore_cleanup_errors：MCP server 子进程以沙箱为 cwd，Windows 下若进程
+    # 略晚于 cleanup 退出会让 TemporaryDirectory 清理抛 PermissionError 毁掉
+    # 整个 runner（t028 首个 MCP 评测题暴露）；已归档/判定不受影响，漏删留系统清
+    with tempfile.TemporaryDirectory(prefix=f"ma_eval_{task['id']}_",
+                                     ignore_cleanup_errors=True) as tmp:
         sandbox = Path(tmp)
         cfg = build_env(task, sandbox)
         capture = _Capture()
@@ -183,6 +187,8 @@ def run_task_e2e(task: dict, keep_trace: bool = False) -> tuple[bool, str, dict]
             loop.run(task["prompt"])
         except Exception as exc:  # 模型/网络异常不算通过，但记录原因
             crashed = str(exc)
+        finally:
+            loop.close()  # 停 MCP 子进程：它以沙箱为 cwd，不关会占住 TemporaryDirectory
         ok, detail = judge(task, capture, sandbox, messages=loop.messages)
         if crashed:
             ok, detail = False, f"执行异常: {crashed}"

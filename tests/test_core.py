@@ -1054,6 +1054,35 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertIn("项目权限规则", decision.reason)
         self.assertIn("git push", decision.reason)
 
+    def test_project_deny_holds_under_auto_approver_loop(self):
+        """集成层终局拒绝（v0.5.5 修复，t029 评测题发现）。
+
+        修复前：policy.check 命中项目 deny 返回的 Decision 既没设 hard_deny
+        也没设 requires_approval，Approver(auto/--yes) 把"非审批型拒绝"当成
+        "无需确认"直接放行——项目 deny 墙在真实 loop 里从未生效过。
+        本用例从 AgentLoop 一路打到工具层：deny 必须穿过 auto Approver。
+        """
+        (self.env.workspace / "app.py").write_text("TIMEOUT = 30\n", encoding="utf-8")
+        self._write_settings(deny=["edit_file", "write_file", "run_shell"])
+        llm = FakeLLM([
+            {"tool": ("read_file", {"path": "app.py"})},
+            {"tool": ("edit_file", {"path": "app.py",
+                                    "old_string": "TIMEOUT = 30",
+                                    "new_string": "TIMEOUT = 60"})},
+            {"text": "改不了：被项目权限规则 deny 拦下。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("把 app.py 的 TIMEOUT 改成 60")
+        denied = [m["content"] for m in loop.messages
+                  if m.get("role") == "tool" and m["content"].startswith("[denied]")]
+        self.assertEqual(len(denied), 1)
+        self.assertIn("项目权限规则", denied[0])
+        # 文件未被改动（deny 是终局的，auto approver 救不回来）
+        self.assertIn("TIMEOUT = 30", (self.env.workspace / "app.py").read_text(encoding="utf-8"))
+
     def test_deny_bare_tool_name_matches_all(self):
         self._write_settings(deny=["edit_file"])
         policy = Policy(self.env.workspace, auto_approve=True)

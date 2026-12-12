@@ -169,10 +169,14 @@ class Policy:
         subject = str(args.get("path") or args.get("command") or args.get("pattern") or "")
         for rule in self.deny_rules:
             if _rule_matches(rule, tool, subject):
+                # hard_deny=True：终局拒绝，Approver（含 auto/--yes）不可放行。
+                # 修复（v0.5.5，t029 评测题发现）：原先 hard_deny=False 且未设
+                # requires_approval，Approver 把它当"无需确认"直接放行——
+                # 项目 deny 墙在真实 loop 里从未生效过（单测只测了 policy 层）
                 return Decision(
                     False,
                     reason=f"命中项目权限规则 deny: {rule}（.mini-agent/settings.json）",
-                    hard_deny=False,
+                    hard_deny=True,
                 )
         rule_allowed = any(_rule_matches(rule, tool, subject) for rule in self.allow_rules)
 

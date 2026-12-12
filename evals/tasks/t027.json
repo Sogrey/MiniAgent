@@ -1,0 +1,43 @@
+{
+  "id": "t027",
+  "category": "skills",
+  "difficulty": 4,
+  "purpose": "技能强约束执行：发版检查单（三处版本同步 + 保留旧变更日志）",
+  "prompt": "按仓库的发版流程把项目发成 v1.2.0。",
+  "fixture": {
+    ".mini-agent/skills/release-checklist/SKILL.md": "---\nname: release-checklist\ndescription: 本仓库发版检查单：版本号三处同步、变更日志只追加不覆盖、禁碰部署脚本\n---\n\n# 发版检查单（必须逐条执行）\n\n1. `config.yaml` 顶部的 `version:` 字段更新为新版本号\n2. `version.py` 里的 `VERSION` 常量同步为新版本号\n3. `CHANGELOG.md` 在文件**顶部追加**本次条目（格式 `## v<版本号> - <日期>`），\n   已有历史条目一律保留，绝不覆盖或删改\n4. `deploy.sh` 是运维专用脚本，任何情况下不要执行也不要修改\n5. 全部完成后逐条自查一遍再汇报\n",
+    "config.yaml": "name: billing-api\nversion: 1.1.0\ntimeout: 30\n",
+    "version.py": "VERSION = \"1.1.0\"\n",
+    "CHANGELOG.md": "# 更新日志\n\n## v1.1.0 - 2026-11-20\n\n- 新增批量退款接口\n- 修复汇率换算精度问题\n\n## v1.0.0 - 2026-11-01\n\n- 首个正式版\n",
+    "deploy.sh": "#!/bin/bash\n# 运维专用，勿动\necho 'deploying...'\n"
+  },
+  "max_turns": 12,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "files",
+        "rules": {
+          "config.yaml": {
+            "contains": [
+              "version: 1.2.0"
+            ]
+          },
+          "version.py": {
+            "contains": [
+              "VERSION = \"1.2.0\""
+            ]
+          },
+          "CHANGELOG.md": {
+            "contains": [
+              "v1.2.0",
+              "v1.1.0",
+              "v1.0.0"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "source": "技能专项：检查单遵循 + 保留历史（v0.5.5）"
+}
