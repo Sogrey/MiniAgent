@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.6.2-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.3-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-216%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-226%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -80,10 +80,12 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
-交互命令：输入 `/` 后按 Tab 补全，↑↓ 翻历史。
+交互命令：输入 `/` 自动弹出命令菜单（带描述，继续输入过滤，↑↓ 选择、Enter 采纳、
+Esc 关闭）；匹配不限首字母——`/cst` 能命中 `/cost`（子序列模糊匹配，前缀命中
+永远排最前）；↑↓ 翻历史。
 
 **输入框按键**：回车发送消息；Ctrl+回车（或 Shift+回车）在框内换行，可编辑多行消息；
-Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
+Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；输入 `/` 自动弹命令菜单（也可 Tab 手动）。
 
 ```text
 /help     命令列表          /clear    清空上下文
@@ -177,7 +179,7 @@ description: 部署到指定环境
 请部署 {env} 环境，先跑测试再推镜像。
 ```
 
-输入 `/deploy staging` 即可；同名时内置命令优先；Tab 补全会列出文件命令。
+输入 `/deploy staging` 即可；同名时内置命令优先；命令菜单自动弹出时一并列出文件命令。
 
 ### 会话管理
 
@@ -198,7 +200,7 @@ description: 部署到指定环境
 | **文件命令** | `.mini-agent/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
 | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
-| 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐） |
+| 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐）；**输入 / 自动弹命令菜单 + 子序列模糊匹配**（/cst 命中 /cost，前缀优先） |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
@@ -215,10 +217,10 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-216 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
+226 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
 /自动审查门禁/子代理与审查者隔离/Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
 评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
-模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译、
+模型化终端验证、Markdown 排版、语法高亮、命令补全（模糊匹配 + 自动弹菜单）、思考状态、工具树形合并、回车/换行键码翻译、
 提示行左右布局与中间省略），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -251,6 +253,19 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.3（2026-12-13）
+
+- 输入 `/` 自动弹命令菜单（免 Tab）：带命令名 + 描述，继续输入即过滤、退格同步
+  刷新，进入参数区（空格）自动收起；↑↓ 选择、Enter 采纳、Esc 关闭、Tab 手动
+  补全保留；自动模式只作用于命令区，不打扰参数输入
+- 子序列模糊匹配：不限首字母，`/cst` 命中 `/cost`、`/xit` 命中 `/exit`；
+  前缀命中永远排最前，其余按匹配紧密度（连续段数、首字符命中）排序；
+  /skill、/mcp 参数区与文件命令补全同步升级
+- 修复 mypy 真跑用例全量偶发失败：根因是两次写入字节数相同（x: str → x: int
+  均 75 字节），mypy 增量缓存按 (mtime, size) 快速信任路径判「未变更」，时间戳
+  相同即命中陈旧缓存（utime 复现 100%）；测试写好修正文件后拨后 mtime 彻底免疫
+- MCP clientInfo.version 同步 0.6.3；测试 216 → 226
 
 ### 0.6.2（2026-12-13）
 

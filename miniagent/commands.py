@@ -49,19 +49,55 @@ def find(name: str) -> Command | None:
     return None
 
 
+def fuzzy_rank(name: str, query: str) -> int | None:
+    """子序列匹配打分：query 的每个字符按序出现在 name 里则命中。
+
+    返回分数越小越优：0 = 前缀命中；子序列给基础分 2，再加
+    首字符未命中（+1）与碎片度（连续段越少越好，每多一段 +1）。
+    不命中返回 None。大小写不敏感。
+    """
+    if not query:
+        return 0
+    name_l, query_l = name.lower(), query.lower()
+    if name_l.startswith(query_l):
+        return 0
+    pos, runs = -1, 0
+    contiguous = False
+    for ch in query_l:
+        found = name_l.find(ch, pos + 1)
+        if found < 0:
+            return None
+        if not contiguous or found != pos + 1:
+            runs += 1
+            contiguous = found == pos + 1
+        pos = found
+    score = 2 + (0 if name_l[0] == query_l[0] else 1) + runs
+    return score
+
+
 def suggest(text: str, cursor: int | None = None, limit: int = 12) -> tuple[list[tuple[str, str]], int]:
-    """补全候选。只在"刚敲出 /xxx"阶段给命令名，进入参数区就不猜了。"""
+    """补全候选（前缀优先 + 子序列模糊匹配）。
+
+    只在"刚敲出 /xxx"阶段给命令名，进入参数区就不猜了；
+    空 / 列全部。/cst 能命中 /cost（c-s-t 按序出现），前缀命中永远排最前。
+    """
     cursor = len(text) if cursor is None else cursor
     head = text[:cursor]
     if not head.startswith("/") or " " in head:
         return [], cursor
+    query = head[1:]  # 去掉 /，按名字模糊查
 
-    matches: list[tuple[str, str]] = []
-    for command in COMMANDS:
+    scored: list[tuple[int, int, tuple[str, str]]] = []
+    for order, command in enumerate(COMMANDS):
         names = (command.name,) + command.aliases
-        if any(n.startswith(head) for n in names):
-            matches.append((command.name + " ", command.desc))
-    return matches[:limit], 0
+        best = min(
+            (s for s in (fuzzy_rank(n[1:], query) for n in names) if s is not None),
+            default=None,
+        )
+        if best is not None:
+            scored.append((best, order, (command.name + " ", command.desc)))
+    scored.sort(key=lambda item: (item[0], item[1]))
+    return [m for _, _, m in scored][:limit], 0
 
 
 def help_text(width: int = 100) -> str:
@@ -90,35 +126,40 @@ class SlashCompleter(Completer):
         cursor = len(text) if cursor is None else cursor
         head = text[:cursor]
         matches, start = suggest(text, cursor)
-        # /skill 专用补全：敲了 "/skill deploy<Tab>" → 补全技能名
+        # /skill 专用补全：敲了 "/skill deploy<Tab>" → 补全技能名（模糊同款）
         if head.startswith("/skill ") and self.workspace is not None:
             from .skills import load_skills
 
             arg = head[len("/skill "):]
-            skill_matches = [
-                (head[: len(head) - len(arg)] + s.name + " ", s.description or s.name)
-                for s in load_skills(self.workspace)
-                if s.name.lower().startswith(arg.lower())
-            ]
-            return skill_matches[:16], len(head) - len(arg)
-        # /mcp 专用补全：敲了 "/mcp fs<Tab>" → 补全服务器名（settings.json 层，
+            scored = []
+            for order, s in enumerate(load_skills(self.workspace)):
+                rank = fuzzy_rank(s.name, arg) if arg else 0
+                if rank is not None:
+                    scored.append((rank, order, (s.name + " ", s.description or s.name)))
+            scored.sort(key=lambda item: (item[0], item[1]))
+            return [m for _, _, m in scored][:16], len(head) - len(arg)
+        # /mcp 专用补全：敲了 "/mcp fs<Tab>" → 补全服务器名（模糊同款；settings.json 层，
         # 插件注入的服务器不在补全里，属可接受的展示缺口）
         if head.startswith("/mcp ") and self.workspace is not None:
             from .mcp import load_mcp_config
 
             arg = head[len("/mcp "):]
-            mcp_matches = []
-            for name, spec in load_mcp_config(self.workspace).items():
-                if not name.lower().startswith(arg.lower()):
+            scored = []
+            for order, (name, spec) in enumerate(load_mcp_config(self.workspace).items()):
+                rank = fuzzy_rank(name, arg) if arg else 0
+                if rank is None:
                     continue
                 detail = spec.get("url") if spec.get("transport") == "http" else spec.get("command", "")
-                mcp_matches.append((head[: len(head) - len(arg)] + name + " ", detail))
-            return mcp_matches[:16], len(head) - len(arg)
+                scored.append((rank, order, (name + " ", detail)))
+            scored.sort(key=lambda item: (item[0], item[1]))
+            return [m for _, _, m in scored][:16], len(head) - len(arg)
         if self.workspace is not None and matches is not None:
-            # 文件命令只在还没命中内置时才追加，内置优先
-            for fc in _file_commands(self.workspace):
-                if fc.name.startswith(head) and not any(m[0].strip() == fc.name for m in matches):
-                    matches.append((fc.name + " ", fc.description))
+            # 文件命令只在还没命中内置时才追加（内置优先），同样模糊匹配
+            for order, fc in enumerate(_file_commands(self.workspace)):
+                rank = fuzzy_rank(fc.name[1:], head[1:]) if head[1:] else 0
+                if rank is None or any(m[0].strip() == fc.name for m in matches):
+                    continue
+                matches.append((fc.name + " ", fc.description))
         return matches[:16], start
 
 

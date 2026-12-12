@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -482,10 +483,17 @@ class TypeCheckHooksTests(unittest.TestCase):
         self.assertEqual(outcome.exit_code, 1)
         self.assertFalse(outcome.block)
         self.assertIn("app.py", outcome.feedback)  # feedback 取 stderr，必须含诊断
-        # 修好后放行
+        # 修好后放行。根因备注（全量跑偶发 exit != 0 的定位）：两次内容字节数
+        # 完全相同（x: str → x: int），mypy 增量缓存按 (mtime, size) 走「未变更」
+        # 快速信任路径——两次写入时间戳一旦相同就命中陈旧缓存返回旧 exit 1
+        # （可用 os.utime 设回旧 mtime 100% 复现）。显式拨后 mtime 保证缓存必然
+        # 失效，排除这一整类扈动。
         (self.ws / "app.py").write_text(
             "def add(a: int, b: int) -> int:\n    return a + b\n\n\nx: int = add(1, 2)\n",
             encoding="utf-8")
+        fixed_stat = os.stat(self.ws / "app.py")
+        os.utime(self.ws / "app.py", ns=(fixed_stat.st_atime_ns + 1_000_000_000,
+                                         fixed_stat.st_mtime_ns + 1_000_000_000))
         outcome2 = hk.run_hook(post, self.ws, tool="edit_file", args={"path": "app.py"})
         self.assertEqual(outcome2.exit_code, 0)
 
