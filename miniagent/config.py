@@ -55,6 +55,8 @@ class Config:
     # MCP（外部工具服务器，settings.json 的 mcp_servers 配置）
     mcp_enabled: bool = True
     mcp_call_timeout: int = 60
+    # 插件（--plugin 可重复传入；仓库内 .mini-agent/plugins 始终扫描）
+    plugin_paths: list[Path] = field(default_factory=list)
 
     # 权限
     auto_approve: bool = False
@@ -136,6 +138,9 @@ class Config:
         cfg.subagent_max_tokens_chars = int(cfg.subagent_max_tokens_chars)
         cfg.subagent_enabled = bool(cfg.subagent_enabled)
         cfg.mcp_enabled = bool(cfg.mcp_enabled)
+        if not isinstance(cfg.plugin_paths, list):
+            cfg.plugin_paths = [cfg.plugin_paths]
+        cfg.plugin_paths = [Path(str(p)).expanduser() for p in cfg.plugin_paths]
         cfg.default_hooks = str(cfg.default_hooks or "auto").lower()
         if cfg.default_hooks not in ("auto", "on", "off"):
             raise SystemExit(f"default_hooks 取值只能是 auto/on/off，当前: {cfg.default_hooks}")

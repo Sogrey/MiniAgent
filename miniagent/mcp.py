@@ -496,15 +496,19 @@ class MCPServerHTTP(MCPServerBase):
 
 
 class MCPManager:
-    """全部配置的 MCP 服务器：启动、聚合 schema、按限定名分发、统一关闭。"""
+    """全部配置的 MCP 服务器：启动、聚合 schema、按限定名分发、统一关闭。
 
-    def __init__(self, workspace: Path) -> None:
+    config（v0.5.3 插件合并后的配置）不为 None 时优先使用；否则读 settings.json。
+    """
+
+    def __init__(self, workspace: Path, config: dict[str, dict] | None = None) -> None:
         self.workspace = workspace
         self.clients: dict[str, MCPServerBase] = {}
+        self._config_override = config
 
     def start_all(self, workspace: Path | None = None) -> list[str]:
         """按配置连接全部服务器（stdio=spawn，http=握手），返回启动失败列表。"""
-        config = load_mcp_config(workspace or self.workspace)
+        config = self._config_override if self._config_override is not None else load_mcp_config(workspace or self.workspace)
         failures: list[str] = []
         for name, spec in config.items():
             if spec["transport"] == "http":

@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--outside", action="store_true", help="允许访问工作区外路径（每次仍需确认）")
     p.add_argument("--no-stream", action="store_true", help="关闭流式输出")
     p.add_argument("--no-color", action="store_true", help="关闭终端颜色")
+    p.add_argument("--plugin", action="append", default=[], metavar="PATH", help="加载插件目录（可重复）；仓库内 .mini-agent/plugins 也始终扫描")
     p.add_argument("--version", action="version", version=f"MiniAgent {VERSION}")
     return p
 
@@ -82,9 +83,15 @@ def main(argv: list[str] | None = None) -> int:
             "read_only": True if args.plan else None,
             "allow_outside_workspace": True if args.outside else None,
             "stream": False if args.no_stream else None,
+            "plugin_paths": list(args.plugin) or None,
         },
         config_path=args.config,
     )
+
+    # --plugin 指定的目录先验存在性：让用户立刻看到拼错的路径
+    for path in cfg.plugin_paths:
+        if not path.is_dir():
+            raise SystemExit(f"插件目录不存在: {path}")
 
     # 会话运行器 + 重启循环：/fork go 可在同一进程内切入分叉会话，配置/状态不丢
     resume = args.resume
@@ -147,8 +154,10 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         head, _, rest = line.partition(" ")
         command = commands.find(head)
         if command is None:
-            # 内置命令没有 → 查文件命令（.mini-agent/commands/*.md）
-            for file_command in filecommands.load_file_commands(cfg.workspace):
+            # 内置命令没有 → 查文件命令（工作区 + 插件）
+            from . import plugins as plugins_mod
+
+            for file_command in plugins_mod.merged_file_commands(cfg.workspace, loop.plugins):
                 if head == file_command.name:
                     run_turn(filecommands.expand_template(file_command, rest.strip()))
                     return True
@@ -208,9 +217,11 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
 
         if command.name == "/help":
             base = commands.help_text(console.width)
-            extra = filecommands.load_file_commands(cfg.workspace)
+            from . import plugins as plugins_mod
+
+            extra = plugins_mod.merged_file_commands(cfg.workspace, loop.plugins)
             if extra:
-                lines = [base, "", theme.sgr(theme.BOLD, "文件命令（.mini-agent/commands/）"), ""]
+                lines = [base, "", theme.sgr(theme.BOLD, "文件命令（.mini-agent/commands/ 与插件）"), ""]
                 for fc in extra:
                     lines.append("  " + theme.sgr(theme.CYAN, fc.name) + "  " + theme.sgr(theme.GREY, fc.description))
                 console.info("\n".join(lines))
