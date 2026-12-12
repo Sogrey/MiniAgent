@@ -1,6 +1,6 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.4.3-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.4.4-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
@@ -141,7 +141,7 @@ description: 部署到指定环境
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task**（共 12 个） |
-| 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
+| 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
 | **Hooks** | 5 个生命周期钩子：PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart；退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环；无配置零开销 |
@@ -194,6 +194,15 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.4.4（2026-12-12）
+
+- 项目级权限规则（二期收官项）：`.mini-agent/settings.json` 新增 `permissions.allow / deny`，
+  条目格式 `"工具名 附加样式"`，如 `"run_shell *git push*"`（团队禁推）、`"edit_file src/**"`
+  （src 下免询问）；附加样式 fnmatch 匹配路径/命令原文，只写工具名匹配全部调用。
+  deny 优先于 allow；allow 只跳过逐次询问，不能越过内置硬拒绝（rm -rf）与只读模式；
+  解析失败静默为空。零配置行为不变，老项目无感升级
+- 测试 144 → 151 个（含 roadmap 验收原题：deny git push 即拒）
 
 ### 0.4.3（2026-12-12）
 

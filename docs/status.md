@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.4.3**（2026-12-12，Skills 渐进披露；前序 v0.4.0 Subagents / v0.4.1 默认钩子 / v0.4.2 verifier）
-> 代码规模：实现 ~4,490 行 + 测试 ~1,950 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，144 个离线用例全绿
+> 基准版本：**v0.4.4**（2026-12-12，项目级权限规则，二期收官；前序 v0.4.0 子代理 / v0.4.1 默认钩子 / v0.4.2 verifier / v0.4.3 Skills）
+> 代码规模：实现 ~4,560 行 + 测试 ~2,040 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，151 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -16,13 +16,14 @@
 > 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。作为后续优化的基准参考：
 > 每个大版本（0.x.0）发布后复评一次，雷达图更新在 `evals/README.md` 基线表配套记录。
 > v0.4.0 +上下文路由 0.5/+工具暴露 0.5/+状态隔离 1.5（子代理）；v0.4.1 +验证回路 1.0
-> （默认钩子）；v0.4.2 +验证回路 0.5（verifier）；v0.4.3 +生态接入 1.0（Skills 落地）。
+> （默认钩子）；v0.4.2 +验证回路 0.5（verifier）；v0.4.3 +生态接入 1.0（Skills）；v0.4.4 为权限面
+> 补上项目级规则（工具暴露已 9.0 不再加分）。
 
 ```
 维度          得分   对标   已达标                              失分点
 ─────────────────────────────────────────────────────────────────────────────
 上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
-工具暴露       9.0    9.5   13 工具/三层权限/只读并行/熔断/子代理派发  无 MCP 外部工具
+工具暴露       9.0    9.5   13 工具/三层权限+项目级规则/只读并行/熔断  无 MCP 外部工具
 验证回路       8.5    9.0   5 钩子/默认测试钩子/verifier 交叉审查   无 mypy/pyright、无自动派审查
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
@@ -54,7 +55,7 @@
 | 层级 | 强度 | 现状 |
 | --- | --- | --- |
 | 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入、**跨对话记忆注入（MEMORY.md + 近 2 天会话日志）** |
-| 工具暴露 | **强** | 12 工具 + JSON Schema（记忆 memory_append/memory_read + **web_fetch** + **task 派工**）；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
+| 工具暴露 | **强** | 13 工具 + JSON Schema（memory×2 / web_fetch / task / skill_read）；三层权限 deny > ask > allow + **项目级规则**（settings.json permissions，"工具名 样式"，deny 优先、allow 不越硬拒绝与只读），硬拒绝（rm -rf / 密钥文件）、高风险逐次确认、会话级"总是允许"、deny_globs、路径沙箱、重复调用熔断 |
 | 验证回路 | **强** | **Hooks**：5 生命周期钩子（PreToolUse 2 拦截 / PostToolUse 1 回灌 / Stop 2 拦截停止）；**写后快检**（py/json/toml）；**默认钩子**（tests/ 存在时注入 Stop 全量测试拦截、ruff 配置时即时 lint）；**verifier 子代理**（review：对立立场交叉审查，自动附改动清单，APPROVE/REQUEST_CHANGES + P0-P2） |
 | 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底、**只读子代理（独立 messages/独立 Session/白名单工具/禁套娃）**；无 worktree 并行、无中断续跑 |
 
@@ -126,6 +127,14 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.4.4（2026-12-12）**
+
+- 项目级权限规则（团队约定 clone 即生效）：`.mini-agent/settings.json` 的
+  `permissions.allow / deny`，条目 `"工具名 附加样式"`（附加样式 fnmatch 匹配路径/命令，
+  只写工具名匹配全部调用）；deny 优先于 allow；allow 可跳过逐次询问但不越过内置
+  硬拒绝与只读模式；解析失败静默为空不拖垮启动。roadmap 验收原题
+  （deny: run_shell *git push* 即拒）入了单测。测试 144 → 151。二期（编排能力）四项收官
 
 **v0.4.3（2026-12-12）**
 
@@ -202,7 +211,7 @@ miniagent/
 
 ## 质量基线
 
-- 144 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 151 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记

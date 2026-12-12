@@ -106,11 +106,14 @@ Plugins
 - **落地实测**：放 "发版检查单" 技能，泛化任务措辞下模型自动 skill_read 恰好 1 次、
   按检查单逐条执行（双版本号同步 + 合规 commit message），正文不占系统提示
 
-### 3. 项目级权限规则（约 100 行）
+### 3. 项目级权限规则（约 100 行）✅ v0.4.4
 
 - `.mini-agent/settings.json` 的 `permissions.allow / deny` 清单，团队共享
-- 合并顺序：内置 < 用户级 `~/.mini-agent/` < 项目 `.mini-agent/`（右者优先）
-- **验收**：项目里放 `deny: run_shell *git push*`，clone 即生效，无需改配置
+- 条目格式 `"工具名 附加样式"`（如 `"run_shell *git push*"`、`"edit_file src/**"`），
+  附加样式 fnmatch 匹配路径/命令；只写工具名匹配全部调用；deny 优先于 allow
+- 安全边界：allow 可跳过逐次询问但不能越过内置硬拒绝与只读模式；加载失败静默为空
+- **验收原文**：项目里放 `deny: run_shell *git push*`，clone 即生效，无需改配置
+  ✅ 已过（roadmap 验收原题就是单测用例 test_roadmap_acceptance_deny_git_push）
 
 ### 4. 质量基建（与上并行，持续）
 
@@ -177,4 +180,5 @@ Plugins
 | v0.4.1 | 2026-12-12 | 默认钩子零配置验证回路（Stop 测试拦截 + ruff 即时 lint，auto/on/off） |
 | v0.4.2 | 2026-12-12 | verifier 子代理交叉审查（task agent_type=review，改动清单自动注入，APPROVE/REQUEST_CHANGES） |
 | v0.4.3 | 2026-12-12 | Skills 渐进披露（skills.py + skill_read 工具 + /skills 命令） |
+| v0.4.4 | 2026-12-12 | 项目级权限规则（settings.json permissions.allow/deny）；二期收官——编排能力四项全部落地 |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
