@@ -433,6 +433,55 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             console.info("\n".join(lines))
             return True
 
+        if command.name == "/mcp":
+            from . import mcp as mcp_mod
+
+            parts = rest.strip().split(None, 1)
+            if not parts:
+                # 列表：连接上的带能力计数，没连上的带失败原因
+                if loop.mcp is None:
+                    if not getattr(cfg, "mcp_enabled", True):
+                        console.info(theme.sgr(theme.YELLOW, "MCP 已在配置中禁用（mcp_enabled=false）"))
+                    else:
+                        console.info("（未配置 MCP 服务器：在 .mini-agent/settings.json 写 mcp_servers，或 /skill mcp-setup 引导接入）")
+                    return True
+                rows = loop.mcp.status()
+                if not rows:
+                    console.info("（未配置 MCP 服务器：在 .mini-agent/settings.json 写 mcp_servers，或 /skill mcp-setup 引导接入）")
+                    return True
+                lines = [theme.sgr(theme.BOLD, f"MCP 服务器（{len(rows)}）"), ""]
+                for row in rows:
+                    if row["connected"]:
+                        parts_detail = []
+                        if row["tools"]:
+                            parts_detail.append(f"{row['tools']} 工具")
+                        if row["prompts"]:
+                            parts_detail.append(f"{row['prompts']} 提示词")
+                        if row["resources"]:
+                            parts_detail.append(f"{row['resources']} 资源")
+                        detail = "，".join(parts_detail) or "无工具"
+                        mark = theme.sgr(theme.GREEN, "●")
+                        lines.append(f"  {mark} {theme.sgr(theme.CYAN, row['name'])}（{row['transport']}）{theme.sgr(theme.GREY, detail)}")
+                    else:
+                        reason = theme.sgr(theme.GREY, f"：{row['reason']}") if row["reason"] else ""
+                        lines.append(f"  {theme.sgr(theme.RED, '○')} {theme.sgr(theme.CYAN, row['name'])}（{row['transport']}，启动失败）{reason}")
+                lines.append("")
+                lines.append(theme.sgr(theme.GREY, "  指定使用：/mcp <服务器> [任务]；配置在 .mini-agent/settings.json，/skill mcp-setup 可引导接入。"))
+                console.info("\n".join(lines))
+                return True
+            name, task = parts[0], (parts[1] if len(parts) > 1 else "")
+            if loop.mcp is None:
+                console.info(theme.sgr(theme.YELLOW, "本会话未接入 MCP（未配置服务器或已禁用），用 /mcp 查看详情"))
+                return True
+            client = loop.mcp.clients.get(name)
+            if client is None:
+                reason = next((f[f.index(":") + 2:] for f in loop.mcp.start_failures if f.startswith(name + ":")), "")
+                console.info(theme.sgr(theme.YELLOW, f"没有连接上的 MCP 服务器「{name}」{('：' + reason) if reason else ''}，用 /mcp 查看全部"))
+                return True
+            qualified = [t.qualified for t in client.tools] + [r.qualified for r in client.resources]
+            run_turn(mcp_mod.build_mcp_prompt(name, qualified, task))
+            return True
+
         console.info(theme.sgr(theme.YELLOW, f"{head} 未实现"))
         return True
 

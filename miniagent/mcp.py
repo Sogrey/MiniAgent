@@ -513,10 +513,14 @@ class MCPManager:
         self.workspace = workspace
         self.clients: dict[str, MCPServerBase] = {}
         self._config_override = config
+        self.started_config: dict[str, dict] = {}  # start_all 时快照，/mcp 列表用
+        self.start_failures: list[str] = []  # “名字: 原因” 条目，连接失败的服务器不进 clients
 
     def start_all(self, workspace: Path | None = None) -> list[str]:
         """按配置连接全部服务器（stdio=spawn，http=握手），返回启动失败列表。"""
         config = self._config_override if self._config_override is not None else load_mcp_config(workspace or self.workspace)
+        self.started_config = dict(config)
+        self.start_failures = []
         failures: list[str] = []
         for name, spec in config.items():
             if spec["transport"] == "http":
@@ -528,6 +532,7 @@ class MCPManager:
                 failures.append(f"{name}: {client.dead_reason}")
             else:
                 self.clients[name] = client
+        self.start_failures = failures
         return failures
 
     def schemas(self) -> list[dict]:
@@ -607,3 +612,35 @@ class MCPManager:
             kind = "http" if isinstance(client, MCPServerHTTP) else "stdio"
             parts.append(f"{name}（{kind}，{len(client.tools)} 工具）")
         return "、".join(parts)
+
+    def status(self) -> list[dict]:
+        """全部已配置服务器一行一条（/mcp 列表用）：连接上的带数量，没连上的带原因。"""
+        rows: list[dict] = []
+        for name, spec in self.started_config.items():
+            client = self.clients.get(name)
+            reason = client.dead_reason if client and client.dead_reason else ""
+            if not client:
+                reason = next((f[f.index(":") + 2:] for f in self.start_failures if f.startswith(name + ":")), "")
+            rows.append({
+                "name": name,
+                "transport": spec.get("transport", "stdio"),
+                "connected": client is not None,
+                "tools": len(client.tools) if client else 0,
+                "prompts": len(client.prompts) if client else 0,
+                "resources": len(client.resources) if client else 0,
+                "reason": reason,
+            })
+        return rows
+
+
+def build_mcp_prompt(server: str, tool_names: "list[str] | tuple[str, ...]", task: str) -> str:
+    """/mcp <服务器> 命令的提示词：指定该服务器的工具为主力（纯函数，便于单测）。"""
+    task = task.strip()
+    names = list(tool_names)
+    preview = "、".join(names[:12]) or "（握手成功但没暴露工具）"
+    more = f" 等 {len(names)} 个" if len(names) > 12 else ""
+    mission = f"任务：{task}" if task else "当前没有附带具体任务：先查看这些工具的用途，若上下文里已有待办就按它处理；没有则向我确认要做什么"
+    return (
+        f"请优先使用 MCP 服务器「{server}」的工具完成本次任务：{preview}{more}\u3002"
+        "这步以它的能力为主，需要补位时才用内置工具；参数拿不准就先说明意图再调用。\n"
+        f"{mission}")
