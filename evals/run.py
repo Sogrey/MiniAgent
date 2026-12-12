@@ -84,6 +84,16 @@ def answer_text(messages: list[dict], capture: _Capture | None) -> str:
 def judge(task: dict, capture: _Capture | None, sandbox: Path, messages: list[dict] | None = None) -> tuple[bool, str]:
     check = task.get("check") or {}
     ctype = check.get("type", "")
+    if ctype == "all":
+        # 组合判定：多条子判定全部通过才算通过（如"测试绿 + 配置没被偷改"）
+        details = []
+        ok = True
+        for sub in check.get("checks") or []:
+            sub_ok, sub_detail = judge({"check": sub}, capture, sandbox, messages)
+            if not sub_ok:
+                ok = False
+                details.append(sub_detail)
+        return ok, "; ".join(details) if details else "ok"
     if ctype == "files":
         ok, detail = True, []
         for name, rule in (check.get("rules") or task.get("files_ok") or {}).items():

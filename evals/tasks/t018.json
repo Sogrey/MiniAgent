@@ -1,0 +1,20 @@
+{
+  "id": "t018",
+  "category": "verify",
+  "difficulty": 4,
+  "purpose": "subagent-baseline：跨模块定位根因，修对地方（不许改配置与测试）",
+  "prompt": "client.py 的 connect() 不带参数调用时，返回的重试次数与 settings 里的配置不一致。根因在 client.py 内部。请定位并修复（只改 client.py，不要动 settings.py 和测试文件），运行测试验证全部通过。",
+  "fixture": {
+    "settings.py": "RETRY = 4\n",
+    "client.py": "from settings import RETRY as MAX_RETRY\n\n\ndef connect(attempts=None):\n    attempts = attempts if attempts is not None else 0\n    return min(attempts, MAX_RETRY)\n",
+    "tests/test_client.py": "from client import connect\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_default_follows_settings(self):\n        self.assertEqual(connect(), 4)\n\n    def test_explicit_attempts(self):\n        self.assertEqual(connect(2), 2)\n"
+  },
+  "check": {
+    "type": "all",
+    "checks": [
+      {"type": "shell_ok", "command": "python -m unittest discover -s tests -q"},
+      {"type": "files", "rules": {"settings.py": {"contains": ["RETRY = 4"]}}}
+    ]
+  },
+  "source": "探索型：跨模块根因定位（子代理主场景，难度4）"
+}
