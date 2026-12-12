@@ -621,7 +621,7 @@ tool(
 
 
 def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> ToolResult:
-    """派只读子代理探索，只把摘要带回主上下文。由 AgentLoop 注入 spawn_subagent。"""
+    """派只读子代理（探索或审查），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。"""
     if ctx.spawn_subagent is None:
         return ToolResult(False, "[error] 子代理不可用（未启用或当前为子代理会话）")
     return ctx.spawn_subagent(description=description, agent_type=agent_type)
@@ -629,21 +629,23 @@ def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> Too
 
 tool(
     "task",
-    "派一个只读子代理去探索，主上下文只收它返回的摘要（不改文件、不跑命令）。"
-    "当结论需要逐个读超过 6 个文件的内容时（全目录归类、按特征筛查、跨文件定位原因、大范围排查）优先用它；"
-    "只读 1-2 个文件、或只需 grep 关键词定位时自己做。"
-    "子代理看不到你的对话历史，description 要自包含：查哪个目录、按什么标准判断、输出什么格式。",
+    "派一个只读子代理，主上下文只收它的结论（不改文件、不跑命令）。两种类型："
+    "explore（探索归纳：结论需逐个读超过 6 个文件时用，如全目录归类、按特征筛查、跨文件定位）；"
+    "review（交叉审查：复核你刚完成的改动，会自动附上本会话改动文件清单，"
+    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表;重要改动提交前用）。"
+    "只读 1-2 个文件、或只需 grep 定位时自己做。"
+    "子代理看不到你的对话历史，description 要自包含：查哪个目录/审什么要求、按什么标准判断、输出什么格式。",
     {
         "type": "object",
         "properties": {
             "description": {
                 "type": "string",
-                "description": "自包含的任务描述：要查什么、要回答什么格式，越具体越好",
+                "description": "自包含的任务描述：要查什么/审什么要求、要回答什么格式，越具体越好",
             },
             "agent_type": {
                 "type": "string",
-                "enum": ["explore"],
-                "description": "子代理类型，目前只有 explore（只读探索）",
+                "enum": ["explore", "review"],
+                "description": "explore = 只读探索；review = 审查我本会话刚改的文件",
             },
         },
         "required": ["description"],
