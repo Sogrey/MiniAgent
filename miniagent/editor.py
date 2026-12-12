@@ -254,25 +254,40 @@ class _State:
 
     # ---------- 补全 ----------
 
-    def _complete(self) -> None:
+    def _complete(self, auto: bool = False) -> None:
+        """补全。auto=True 来自输入 / 后的自动触发：只弹菜单不打字。
+
+        自动模式只看命令区（光标在首个空格前的 / 前缀里），避免打到参数区
+        时菜单闪跳；与 Tab 手动补全同一菜单，↑↓ 选择、Enter 采纳、Esc 关闭、
+        继续输入即过滤。
+        """
         if not self.completer:
             return
         matches, start = self.completer.complete(self.buf, self.cursor)
         if not matches:
             self._close_menu()
             return
-        if len(matches) == 1:
+        if len(matches) == 1 and not auto:
             self.menu_start = start
             self._replace(start, matches[0][0])
             self._close_menu()
             return
 
-        common = os.path.commonprefix([m[0] for m in matches])
-        if len(common) > self.cursor - start:
-            self._replace(start, common)
+        if not auto:
+            common = os.path.commonprefix([m[0] for m in matches])
+            if len(common) > self.cursor - start:
+                self._replace(start, common)
         self.menu = matches
         self.menu_start = start
         self.menu_idx = 0
+
+    def _auto_menu(self) -> None:
+        """输入命令区时自动弹命令菜单（免 Tab）。不在命令区或不想弹就关闭。"""
+        head = self.buf[: self.cursor]
+        if head.startswith("/") and " " not in head and self.cursor == len(self.buf):
+            self._complete(auto=True)
+        else:
+            self._close_menu()
 
     # ---------- 按键 ----------
 
@@ -281,6 +296,8 @@ class _State:
         if kind == "text":
             self._close_menu()
             self.insert(data)
+            if data.strip() and data[:1] not in ("\n", "\t"):
+                self._auto_menu()  # 输入命令区时自动弹菜单（免 Tab）
             return None
 
         if kind == "enter":
@@ -329,6 +346,7 @@ class _State:
             if self.cursor:
                 self.buf = self.buf[: self.cursor - 1] + self.buf[self.cursor :]
                 self.cursor -= 1
+            self._auto_menu()  # 删字符同样更新过滤（含删到只剩 / 重新列全部）
             return None
 
         if kind == "delete":
