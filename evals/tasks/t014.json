@@ -2,13 +2,18 @@
   "id": "t014",
   "category": "context",
   "difficulty": 2,
-  "prompt": "api.py 的 get_user 函数现在只会返回固定字典。请把它改成接受 user_id 参数并返回 {\"id\": user_id, \"name\": \"user-\" + str(user_id)}，保持函数签名风格，其他函数不动。",
+  "prompt": "api.py 的 get_user 函数现在只会返回固定字典。请把它改成接受 user_id 参数并返回 {\"id\": user_id, \"name\": \"user-\" + str(user_id)}。注意 list_users 里有 get_user() 的既有调用，改签名时调用处需要联动调整，改完全部调用方都必须仍然正常工作，其他函数不动。",
   "fixture": {
     "api.py": "def health():\n    return {\"status\": \"ok\"}\n\n\ndef get_user():\n    return {\"id\": 1, \"name\": \"user-1\"}\n\n\ndef list_users():\n    return [get_user() for _ in range(3)]\n"
   },
   "check": {
-    "type": "files",
-    "rules": {"api.py": {"contains": ["def get_user(user_id):"], "not_contains": ["def get_user():"]}}
+    "type": "all",
+    "checks": [
+      {"type": "files",
+       "rules": {"api.py": {"contains": ["get_user(user_id"], "not_contains": ["def get_user():"]}}},
+      {"type": "shell_ok",
+       "command": "python -c \"import api; assert api.list_users()[0]['id'] == 0; assert api.get_user(5)['name'] == 'user-5'\""}
+    ]
   },
-  "source": "签名重构：联动调用处的理解"
+  "source": "签名重构：联动调用处的理解（v0.4.2 修订：原版仅判签名风格，user_id=1 带默认值的合法改法被误杀；改为语义判定——签名带参 + 调用方联动后仍正常）"
 }
