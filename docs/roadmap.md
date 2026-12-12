@@ -98,11 +98,13 @@ Plugins
   另一发现：模型默认会先用 grep 收窄再直读（总成本更低），子代理定位为长会话的上下文保护阀，
   需要隔离时显式要求即可。
 
-### 2. Skills（约 250 行）
+### 2. Skills（约 250 行）✅ v0.4.3
 
-- `.mini-agent/skills/<name>/SKILL.md` 发现；frontmatter（name + description）
+- `.mini-agent/skills/<name>/SKILL.md` 发现；frontmatter（name + description，缺省用目录名）
 - 渐进披露：只把"名字 + 描述"注入上下文，模型用 `skill_read` 工具按需拉正文
-- **验收**：放一个"天翼 MaaS 部署"技能，agent 在相关任务中自动加载并按步骤执行
+- `/skills` 斜杠命令；与文件命令分工：commands = 用户触发的模板，skills = 模型描述驱动的方法论
+- **落地实测**：放 "发版检查单" 技能，泛化任务措辞下模型自动 skill_read 恰好 1 次、
+  按检查单逐条执行（双版本号同步 + 合规 commit message），正文不占系统提示
 
 ### 3. 项目级权限规则（约 100 行）
 
@@ -174,4 +176,5 @@ Plugins
 | v0.4.0 | 2026-12-12 | 二期首项：Subagents（只读子代理 + task 工具 + 上下文隔离实测）；评测集 21 题（t021） |
 | v0.4.1 | 2026-12-12 | 默认钩子零配置验证回路（Stop 测试拦截 + ruff 即时 lint，auto/on/off） |
 | v0.4.2 | 2026-12-12 | verifier 子代理交叉审查（task agent_type=review，改动清单自动注入，APPROVE/REQUEST_CHANGES） |
+| v0.4.3 | 2026-12-12 | Skills 渐进披露（skills.py + skill_read 工具 + /skills 命令） |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |

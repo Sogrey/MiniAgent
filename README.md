@@ -1,6 +1,6 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.4.2-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.4.3-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
@@ -156,6 +156,7 @@ description: 部署到指定环境
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
 | **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
+| **Skills** | `.mini-agent/skills/<名字>/SKILL.md` 注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看 |
 
 ## 测试
 
@@ -163,7 +164,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-135 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+144 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -182,6 +183,7 @@ miniagent/
   config.py    配置加载
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
+  skills.py    技能渐进披露（索引注入 + skill_read 按需拉取）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
@@ -192,6 +194,16 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.4.3（2026-12-12）
+
+- Skills 渐进披露（团队/领域知识不用改代码）：`.mini-agent/skills/<名字>/SKILL.md`，
+  frontmatter 写 name + description 即注册一个技能。系统提示只注入一行索引（名字+一句话描述），
+  新工具 `skill_read` 按需拉正文（超大截断），不用不占一个 token；属读类无审批；`/skills` 查看。
+  与文件命令分工：commands = 用户触发的模板命令（/deploy填参），skills = 模型描述驱动的方法论
+- 真实 API 验收：放 "发版检查单" 技能 + 泛化任务措辞，模型自动 skill_read 恰好 1 次并
+  按检查单逐条执行（双版本号同步 + 合规 commit message + 逐条汇报）
+- 测试 135 → 144 个
 
 ### 0.4.2（2026-12-12）
 
