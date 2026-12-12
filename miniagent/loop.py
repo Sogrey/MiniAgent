@@ -154,7 +154,7 @@ class AgentLoop:
             deny_globs=config.deny_globs,
         )
         self.session.policy = self.policy  # 供工具层复用
-        self.hooks = HookRunner(config.workspace)
+        self.hooks = HookRunner(config.workspace, default_hooks=getattr(config, "default_hooks", "auto"))
         if not hooks_enabled:
             self.hooks.hooks = []  # 子代理不触发用户钩子（无配置零开销语义同样成立）
         elif self.hooks.enabled:
