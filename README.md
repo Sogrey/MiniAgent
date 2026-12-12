@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.6.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-208%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -209,7 +209,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-205 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子/自动审查门禁/子代理与审查者隔离/Skills 与
+208 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子/自动审查门禁/子代理与审查者隔离/Skills 与
 /skill/MCP 全能力/Plugins 五积木，评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
@@ -229,8 +229,9 @@ miniagent/
   config.py    配置加载
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
-  skills.py    技能渐进披露（索引注入 + skill_read 按需拉取）
+  skills.py    技能渐进披露（内置兑底库 + 工作区索引 + skill_read 按需拉取）
   plugins.py   插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
+  builtin_skills/ 内置技能（skill-creator / mcp-setup，随包分发，同名可覆盖）
   mcp.py       MCP 客户端（stdio + StreamableHTTP 双传输、动态注册、生命周期）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
@@ -242,6 +243,21 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.1（2026-12-12）
+
+- 内置技能（收官巩固）：随包分发的 `miniagent/builtin_skills/` 兑底方法库，
+  合并顺序 内置 < 工作区 < 插件（同名可覆盖）；首批两个引导技能——
+  **skill-creator**（用户想把流程/规范沉淀成技能时，模型按方法论引导：
+  信息收集 → frontmatter 规范（description 写"何时用"）→ 正文骨架 →
+  自检与生效告知）；**mcp-setup**（用户要接入 MCP 时，模型归一自然语言
+  （url/协议/key）或用户贴的 JSON（含 Claude Code 的 mcpServers 驼峰
+  格式），保留现场写入 settings.json 并告知验证与重启）
+- MCP 配置兼容：`mcpServers`（驼峰）键可读（与下划线并存以下划线优先）；
+  条目 `type: "sse" / "streamable-http"` 归流式 http（原先会被静默丢弃）
+- 真实 API 冒烟两场景全绿：模型自主 skill_read 对应技能并按步骤产出
+  正确配置/技能文件（url/Bearer/hooks 保留、frontmatter 合规）
+- 测试 205 → 208
 
 ### 0.6.0（2026-12-12）
 

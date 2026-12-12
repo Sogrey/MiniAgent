@@ -1,8 +1,8 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.0**（2026-12-12，验证回路补完：类型检查钩子 + 自动审查门禁；
-> 前序 v0.5.5 质量基建 30 题 + P0 权限修复，v0.5.0-03 MCP 全能力与 Plugins）
-> 代码规模：实现 ~5,660 行 + 测试 ~3,100 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，205 个离线用例全绿
+> 基准版本：**v0.6.1**（2026-12-12，收官巩固：内置技能引导库 skill-creator / mcp-setup
+> + MCP 配置驼峰兼容；前序 v0.6.0 验证回路补完）
+> 代码规模：实现 ~5,800 行 + 测试 ~3,200 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，208 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -131,7 +131,9 @@ miniagent/
   llm.py          167 行  OpenAI 兼容客户端（SSE / tool_calls）
   memory.py       239 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
   hooks.py        159 行  生命周期钩子（5 事件、退出码语义、零开销）
-  filecommands.py  75 行  .mini-agent/commands 文件命令加载```
+  filecommands.py  75 行  .mini-agent/commands 文件命令加载
+  builtin_skills/  随包内置技能（skill-creator / mcp-setup，工作区/插件同名可覆盖）
+```
 
 测试：`test_core.py` 36 / `test_tui.py` 34 / `test_hooks.py` 14 / `test_phase1.py` 16 /
 `test_editor_screen.py` 5，共 121 用例。
@@ -158,6 +160,24 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.6.1（2026-12-12）**
+
+- 内置技能（收官巩固项）：随包分发的 `miniagent/builtin_skills/` 方法论兑底库，
+  合并顺序 内置 < 工作区 < 插件（同名可覆盖——内置是兑底不是枷锁）；
+  所有技能入口（loop 系统提示 / /skills / /skill / 补全）单点接入（load_skills）。
+  首批两个：**skill-creator**（用户要沉淀流程时引导创建技能：信息收集 →
+  frontmatter 规范（description 写"何时用"而非"是什么"）→ 正文骨架 →
+  自检与生效告知）；**mcp-setup**（用户要接 MCP 时引导配置：自然语言
+  （url/协议/key）或贴 JSON（含 Claude Code 的 mcpServers 驼峰）→
+  归一为 mcp_servers 条目 → 保留现场写入 settings.json → 验证与重启告知）
+- MCP 配置兼容：load_mcp_config 兼容 `mcpServers`（驼峰）键（两者并存
+  只认下划线写法）；条目 `type: "sse" / "streamable-http"`（Claude Code
+  系写法）归流式 http——修复原先静默丢弃的兼容缺口
+- 真实 API 冒烟两场景：自然语言接 MCP（模型 skill_read mcp-setup →
+  读现场 → 精确插入 → 复查；url/Bearer/hooks 保留全对）；流程沉淀成
+  技能（skill_read skill-creator → SKILL.md frontmatter 与流程内容合规）
+- 测试 205 → 208（内置加载/同名覆盖/坏内置不崩/驼峰与 sse 归一/补全清单）
 
 **v0.6.0（2026-12-12）**
 
@@ -353,7 +373,7 @@ miniagent/
 
 ## 质量基线
 
-- 205 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
+- 208 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
 - 评测集 32 题（`python -m evals.run`，真实 API；探索型 5 + 专项 11，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
