@@ -3,6 +3,7 @@
 > 基准：v0.2.0（2026-12-11）。对标 Claude Code Agent SDK 能力清单（官方文档，一手信源），
 > 分三期补齐；每期给出目标、任务、验收标准与预估工作量。
 > 工作量按"1 人，业余时间开发"折算，中置信度。
+> 三期收官后追加质量基建（v0.5.4/05，30 题达成）与验证回路补完（v0.6.0）。
 
 ## 排期总览
 
@@ -21,6 +22,12 @@ Subagents
 MCP stdio
 MCP HTTP
 Plugins
+## 质量基建 v0.5.4-05
+轨迹归档与回放
+评测集 30 题
+## 验证回路补完 v0.6.0
+类型检查钩子
+自动派审查
 ```
 
 | 期 | 版本 | 主题 | 核心交付 | 预估 |
@@ -157,7 +164,7 @@ Plugins
 - fixture：stdlib http.server 起本地 SSE 服务器（含通知噪声与 session 过期路径）；
   能力矩阵脚本扩 HTTP 列：11 协议 + 5 HTTP = 16/16；测试 160 → 164
 
-### 3. Plugins（约 300 行）✅ v0.5.3
+### 4. Plugins（约 300 行）✅ v0.5.3
 
 - 打包格式：skills + commands 目录 + hooks + MCP server + permissions 内嵌 manifest 清单
 - 仓库内 `.mini-agent/plugins/<名>/` 始终扫描；`--plugin <路径>`（可重复）挂任意目录，
@@ -166,6 +173,49 @@ Plugins
   （deny 全生效，policy 层语义不变）；坏插件跳过不拖垮启动
 - **验收达成**：自包含插件目录（技能 + MCP 服务器）拷进工作区即整体生效——
   真实 API 冒烟模型一次选对 skill_read 与插件 MCP 工具；测试 168 → 175
+
+---
+
+## 四期：v0.6.0 —— 验证回路补完（已拍板设计，待实施）
+
+把雷达验证回路 8.5 的两个失分项（无类型检查、无自动派审查）补齐。哲学不变：
+零配置时按特征自动启用，配置/装了工具就接入；探测不到零开销。
+
+### 1. 类型检查钩子（~40 行 + 测试）
+
+- **特征探测注入**（沿 ruff 先例）：mypy.ini / pyproject `[tool.mypy]` / setup.cfg 段
+  存在且 mypy 可用 → 注入 mypy 型；否则 pyrightconfig.json + pyright 命令可用 →
+  注入 pyright 型；都没有零开销
+- **双挂载点**（已拍板）：
+  - PostToolUse（edit/write .py）：`mypy --follow-imports=silent --no-error-summary
+    {path}`，exit 1 回灌提示级——与 ruff 同待遇，模型自查自纠
+  - Stop：`mypy . || exit 2` 全量门禁——类型错误必须修才能停；大项目可能撞
+    30s 钩子超时，超时按提示放行不误拦（钩子崩溃/超时绝不断主循环的既有语义）
+- 用户配置任何钩子时默认不注入（auto 档；on/off 已有）
+- 风险与对策：与测试门禁叠加会让停止更严——渐进标注项目可 default_hooks=off
+
+### 2. 高风险改动自动派审查（~60 行 + 测试）
+
+- **loop 内置门禁**（非 shell 钩子——"派子代理"是循环内部动作）：Stop 时若
+  本会话改动 ≥3 文件（config `auto_review_files` 可调）且未派过 task(review)，
+  拦截一次并回灌"改动涉及 N 文件，交差前先用 task(agent_type=review) 复核"；
+  拦一次后放行（防死循环，与 Stop 钩子同语义：模型执意不审也能停）
+- **默认 auto 启用**（已拍板，与默认钩子同一零配置哲学）；config
+  `auto_review = auto / on / off`（on = 无论如何都拦一次；auto = 特征命中才拦）
+- 依赖既有件：改动清单取 session 检查点去重（_changes_digest 同源）；派过
+  review 的统计在 spawn_subagent 调用处记 agent_type
+
+### 3. 配套交付
+
+- 评测 2 题：t031 类型检查专项（fixture 带类型标注 + 类型 bug，mypy 红修后绿）；
+  t032 自动审查专项（多文件改动、门禁拦截链 e2e）
+- 单测：探测注入矩阵（mypy/pyright/都没有 × 有无配置）、退出码语义、
+  门禁触发/不触发/off/拦一次放行、与 Stop 测试钩子叠加
+- 实测：真实 API 冒烟 + 全量 32 题回归 + t018 成本对比（门禁会使其多一次
+  review 派工）
+- 雷达验证回路 8.5 → 9.0（两项失分清零，仅剩"高风险自动审查"条目随之升级为已实现）
+
+**预估**：约 100 行实现 + 60 行测试 + 2 题评测，一个晚上的量。
 
 ---
 
