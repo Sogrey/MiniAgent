@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.3**（2026-12-13，终端可用性二期：命令菜单自动弹出 + 模糊匹配；mypy 偶发定位）
-> 代码规模：实现 ~5,950 行 + 测试 ~3,400 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，226 个离线用例全绿
+> 基准版本：**v0.6.4**（2026-12-13，实测反馈修复：聊天框 --resume 拦截 + 二次确认）
+> 代码规模：实现 ~6,000 行 + 测试 ~3,450 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，227 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -159,6 +159,21 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.6.4（2026-12-13）**
+
+- 修复实测 Bug（用户反馈）：启动提示「可用 --resume <id> 继续」被照原样
+  敲进聊天框后消息发给模型，模型去找会话文件、连环申请 shell 权限空转
+  ——不该让模型干本地活。修复：parse_cli_style_input 识别 --resume
+  四形态（裸 / 带 ID / 带「继续」尾巴 / =形态），主循环就地消化为会话
+  切换（同 /switch 同进程机制），不发给模型
+- 切换前二次确认：聊天框输入属「猜测意图」（误触手滑风险），展示目标
+  会话摘要与代价后 y/n 确认，取消留在当前会话；CLI 启动参数
+  miniagent --resume <id> 为用户显式传参，直接恢复不问；启动提示与
+  /sessions 尾注、README 同步说明两种入口差异
+- MCP clientInfo.version 补同步（0.6.3 → 0.6.4）；测试 226 → 227
+  （--resume 输入拦截七形态用例；y/n 确认链路为交互 input，与 /rewind
+  同为真机路径）
 
 **v0.6.3（2026-12-13）**
 
@@ -405,7 +420,7 @@ miniagent/
 
 ## 质量基线
 
-- 226 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
+- 227 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
 - 评测集 32 题（`python -m evals.run`，真实 API；探索型 5 + 专项 11，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘

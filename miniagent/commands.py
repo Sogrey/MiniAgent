@@ -100,6 +100,27 @@ def suggest(text: str, cursor: int | None = None, limit: int = 12) -> tuple[list
     return [m for _, _, m in scored][:limit], 0
 
 
+def parse_cli_style_input(text: str) -> tuple[str, str] | None:
+    """把误敲进聊天框的启动参数翻译成本地动作，返回 (动作, 参数) 或 None。
+
+    场景：启动提示说「可用 --resume <id> 继续」，用户照着敲进了输入框——
+    不拦截就会发给模型，模型去找会话文件、连环申请 shell 权限瞎忙。
+    目前识别 --resume（裸 / 带 ID / 带「继续」类尾巴都收）；ID 缺省 latest。
+    """
+    parts = text.split()
+    if not parts:
+        return None
+    first = parts[0]
+    if first == "--resume":
+        ref = ""
+        if len(parts) > 1 and not parts[1].startswith("--"):
+            ref = parts[1]  # 尾巴上的「继续」「go」等自然语言词自动忽略
+        return ("resume", ref or "latest")
+    if first.startswith("--resume="):
+        return ("resume", first.split("=", 1)[1] or "latest")
+    return None
+
+
 def help_text(width: int = 100) -> str:
     """帮助表：按显示宽度对齐，CJK 不会把列挤歪。"""
     name_w = max(theme.display_width(c.usage) for c in COMMANDS) + 2

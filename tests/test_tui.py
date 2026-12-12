@@ -296,6 +296,19 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(commands.find("/quit").name, "/exit")
         self.assertIsNone(commands.find("/nope"))
 
+    def test_parse_cli_style_input_resume(self):
+        """误敲进聊天框的 --resume 就地消化：带 ID、带中文尾巴、裸、= 形态都识别。"""
+        # 用户照启动提示敲的原文（含「继续」尾巴）
+        self.assertEqual(commands.parse_cli_style_input("--resume 20261213-0150-59bc 继续"),
+                         ("resume", "20261213-0150-59bc"))
+        self.assertEqual(commands.parse_cli_style_input("--resume 3"), ("resume", "3"))
+        self.assertEqual(commands.parse_cli_style_input("--resume"), ("resume", "latest"))
+        self.assertEqual(commands.parse_cli_style_input("--resume=abc123"), ("resume", "abc123"))
+        # 普通消息与其他参数不放行给拦截器
+        self.assertIsNone(commands.parse_cli_style_input("帮我修个 bug"))
+        self.assertIsNone(commands.parse_cli_style_input("--yes 直接干"))
+        self.assertIsNone(commands.parse_cli_style_input(""))
+
 
 class _RecordingCompleter(editor.Completer):
     def complete(self, text, cursor):
