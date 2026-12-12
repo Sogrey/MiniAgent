@@ -168,9 +168,39 @@ class AgentLoop:
 
         self.skills: list = skills_mod.load_skills(config.workspace)
         self.tool_ctx.skills = self.skills
+        # MCP：仅主循环接入（子代理不接外部服务器，隔离边界一致）
+        self.mcp = None
+        if tool_filter is None and getattr(config, "mcp_enabled", True):
+            from . import mcp as mcp_mod
+
+            self.mcp = mcp_mod.MCPManager(config.workspace)
+            failures = self.mcp.start_all()
+            if self.mcp.clients:
+                self._console_hint(
+                    f"MCP 已连接：{self.mcp.summary()}"
+                    + (f"；连接失败 {failures}" if failures else "")
+                )
+            elif failures:
+                self._console_hint(f"MCP 服务器启动失败：{failures}")
+        # MCP：仅主循环接入（子代理不接外部服务器，隔离边界一致）
+        self.mcp = None
+        if tool_filter is None and getattr(config, "mcp_enabled", True):
+            from . import mcp as mcp_mod
+
+            self.mcp = mcp_mod.MCPManager(config.workspace)
+            failures = self.mcp.start_all()
+            if self.mcp.clients:
+                self._console_hint(
+                    f"MCP 已连接：{self.mcp.summary()}"
+                    + (f"；连接失败 {failures}" if failures else "")
+                )
+            elif failures:
+                self._console_hint(f"MCP 服务器启动失败：{failures}")
         # 子代理派工：主循环注入，子代理会话不注入（不能再套娃）
         if config.subagent_enabled and tool_filter is None:
             self.tool_ctx.spawn_subagent = self._spawn_subagent
+        self.tool_ctx.mcp = self.mcp
+        self.tool_ctx.mcp = self.mcp
         self.messages: list[dict] = session.load_messages() or [
             {"role": "system", "content": self.build_system_prompt()}
         ]
@@ -232,6 +262,15 @@ class AgentLoop:
         skills_section = skills_mod.prompt_index(self.skills)
         if skills_section:
             prompt += "\n\n" + skills_section
+        # MCP 外部工具：连上才告知（动态注册的 mcp__<server>__<tool>）
+        if self.mcp is not None and self.mcp.clients:
+            lines = ["# 可用的 MCP 外部工具"]
+            for client in sorted(self.mcp.clients.values(), key=lambda c: c.name):
+                for tool in client.tools:
+                    desc = f"：{tool.description[:120]}" if tool.description else ""
+                    lines.append(f"- {tool.qualified}{desc}")
+            lines.append("这些是外部服务器提供的工具，按其 schema 传参使用；调用前会请求用户确认。")
+            prompt += "\n\n" + "\n".join(lines)
         for name in ("AGENTS.md", ".agent/rules.md"):
             path = self.config.workspace / name
             if path.is_file():
@@ -320,6 +359,8 @@ class AgentLoop:
     def _call_model(self) -> LLMResponse:
         stream = self.config.stream
         schemas = tools.schemas(self.tool_filter)
+        if self.mcp is not None and self.tool_filter is None:
+            schemas = schemas + self.mcp.schemas()  # MCP 动态工具只在主循环出现
         if not stream:
             return self.llm.chat(self.messages, schemas)
 
@@ -463,6 +504,18 @@ class AgentLoop:
             return
         ok, content = self._execute_raw(prepared["name"], prepared["args"])
         self._finish_tool_call(prepared, ok, content)
+
+    def close(self) -> None:
+        """会话收尾：关掉 MCP 子进程。"""
+        if self.mcp is not None:
+            self.mcp.close()
+            self.mcp = None
+
+    def close(self) -> None:
+        """会话收尾：关掉 MCP 子进程。"""
+        if self.mcp is not None:
+            self.mcp.close()
+            self.mcp = None
 
     def _spawn_subagent(self, description: str, agent_type: str = "explore") -> tools.ToolResult:
         """派只读子代理，仅把摘要带回主上下文（实现见 subagent.py）。"""

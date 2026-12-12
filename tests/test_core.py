@@ -1137,5 +1137,149 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertTrue(any(m[0].startswith("/skills ") or m[0].startswith("/skill ") for m in matches_cmd))
 
 
+class MCPTests(unittest.TestCase):
+    """MCP stdio：握手、schema 动态注册、调用分发、审批、崩溃容错。
+
+    服务器是 tests/fixtures/mcp_echo_server.py——真实子进程，同样零依赖。
+    """
+
+    SERVER = Path(__file__).resolve().parent / "fixtures" / "mcp_echo_server.py"
+
+    def setUp(self) -> None:
+        self.env = Env()
+        import sys as _sys
+
+        self.python = _sys.executable
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _settings(self, servers: dict | None = None, raw: str | None = None):
+        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if raw is not None:
+            path.write_text(raw, encoding="utf-8")
+            return
+        import json as _json
+
+        path.write_text(_json.dumps({"mcp_servers": servers}, ensure_ascii=False), encoding="utf-8")
+
+    def _manager(self):
+        from miniagent import mcp as mcp_mod
+
+        manager = mcp_mod.MCPManager(self.env.workspace)
+        manager.start_all()
+        return manager
+
+    def test_load_config_shapes(self):
+        from miniagent import mcp as mcp_mod
+
+        self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
+        cfg = mcp_mod.load_mcp_config(self.env.workspace)
+        self.assertEqual(list(cfg), ["demo"])
+        self.assertEqual(cfg["demo"]["command"], self.python)
+        # 坏 JSON / 非法形状静默为空
+        self._settings(raw="{oops")
+        self.assertEqual(mcp_mod.load_mcp_config(self.env.workspace), {})
+        self._settings(raw='{"mcp_servers": {"x": {"args": [1]}}}')
+        self.assertEqual(mcp_mod.load_mcp_config(self.env.workspace), {})  # 无 command
+
+    def test_handshake_and_dynamic_schemas(self):
+        self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
+        manager = self._manager()
+        try:
+            self.assertIn("demo", manager.clients)
+            schemas = manager.schemas()
+            names = [s["function"]["name"] for s in schemas]
+            self.assertIn("mcp__demo__echo", names)
+            self.assertIn("mcp__demo__calc", names)
+            echo = next(s for s in schemas if s["function"]["name"] == "mcp__demo__echo")
+            self.assertIn("text", echo["function"]["parameters"]["properties"])
+        finally:
+            manager.close()
+
+    def test_call_dispatch_and_errors(self):
+        self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
+        manager = self._manager()
+        try:
+            ok, text = manager.call("mcp__demo__echo", {"text": "你好"})
+            self.assertTrue(ok)
+            self.assertEqual(text, "echo: 你好")
+            ok, text = manager.call("mcp__demo__calc", {"a": 2, "b": 3})
+            self.assertTrue(ok)
+            self.assertEqual(text, "5")
+            # 未知名（服务器侧 isError）
+            ok, text = manager.call("mcp__demo__nope", {})
+            self.assertFalse(ok)
+            self.assertIn("未知工具", text)
+            # 未连接的服务器
+            ok, text = manager.call("mcp__ghost__echo", {"text": "x"})
+            self.assertFalse(ok)
+            self.assertIn("未连接", text)
+        finally:
+            manager.close()
+
+    def test_dead_server_tolerated(self):
+        # 命令不存在：启动失败不抛异常，工具组整体下线
+        self._settings({"bad": {"command": "definitely-not-a-command-xyz"}})
+        manager = self._manager()
+        try:
+            self.assertEqual(manager.clients, {})
+            ok, text = manager.call("mcp__bad__echo", {})
+            self.assertFalse(ok)
+        finally:
+            manager.close()
+
+    def test_policy_mcp_default_ask(self):
+        self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
+        policy = Policy(self.env.workspace, auto_approve=False)
+        decision = policy.check("mcp__demo__echo", {"text": "x"})
+        self.assertTrue(decision.allowed)
+        self.assertTrue(decision.requires_approval)
+        # auto_approve 放行
+        policy_yes = Policy(self.env.workspace, auto_approve=True)
+        self.assertTrue(policy_yes.check("mcp__demo__echo", {"text": "x"}).allowed)
+        # read_only 拒绝
+        policy_ro = Policy(self.env.workspace, auto_approve=True, read_only=True)
+        self.assertFalse(policy_ro.check("mcp__demo__echo", {"text": "x"}).allowed)
+        # 项目权限 allow 放行 / deny 禁掉某个工具（deny 优先）
+        path = self.env.workspace / ".mini-agent" / "settings.json"
+        import json as _json
+
+        data = _json.loads(path.read_text(encoding="utf-8"))
+        data["permissions"] = {"allow": ["mcp__demo__*"], "deny": ["mcp__demo__calc"]}
+        path.write_text(_json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        policy_rules = Policy(self.env.workspace, auto_approve=False)
+        self.assertFalse(policy_rules.check("mcp__demo__calc", {"a": 1, "b": 2}).allowed)
+        d = policy_rules.check("mcp__demo__echo", {"text": "x"})
+        self.assertTrue(d.allowed)
+        self.assertFalse(d.requires_approval)
+
+    def test_end_to_end_through_loop(self):
+        """主循环端到端：模型（脚本化）调 MCP 工具，真实子进程回灌结果。"""
+        self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
+        cfg = Config(workspace=self.env.workspace, session_root=self.env.root / "sessions",
+                     auto_approve=True, stream=True)  # test_core 的 FakeLLM 只实现 stream
+        self.env.cfg = cfg
+        llm = FakeLLM([
+            {"tool": ("mcp__demo__calc", {"a": 40, "b": 2})},
+            {"text": "计算结果已拿到。"},
+        ])
+        loop = AgentLoop(
+            cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        try:
+            answer = loop.run("算一下")
+            self.assertIn("计算结果", answer)
+            tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+            self.assertTrue(any("42" in t for t in tool_msgs), tool_msgs)
+            # 系统提示含 MCP 工具清单
+            sys_prompt = loop.messages[0]["content"]
+            self.assertIn("mcp__demo__echo", sys_prompt)
+        finally:
+            loop.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

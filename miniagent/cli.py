@@ -426,7 +426,11 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         return True
 
     def log_session_end() -> None:
-        """会话退出收尾：给增量日志补结果与用量（日志块在每轮已落盘）。"""
+        """会话退出收尾：给增量日志补结果与用量（日志块在每轮已落盘）+ 关 MCP。"""
+        try:
+            loop.close()  # MCP 子进程随会话终止
+        except Exception:  # noqa: BLE001 - 收尾失败不挡退出
+            pass
         if len([m for m in loop.messages if m.get("role") == "user"]) == 0:
             return  # 本会话没真正聊过，不写日志占文件
         try:
