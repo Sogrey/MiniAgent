@@ -1301,6 +1301,72 @@ class MCPTests(unittest.TestCase):
         finally:
             manager.close()
 
+    def test_mcp_command_registered(self):
+        """v0.6.2：/mcp 进命令表（列表 + 指定服务器执行一体）。"""
+        from miniagent import commands as cmd_mod
+
+        command = cmd_mod.find("/mcp")
+        self.assertIsNotNone(command)
+        matches, _ = cmd_mod.suggest("/mc", 3)
+        self.assertTrue(any(m[0].startswith("/mcp ") for m in matches))
+
+    def test_build_mcp_prompt(self):
+        from miniagent import mcp as mcp_mod
+
+        tools = ["mcp__demo__echo", "mcp__demo__calc"]
+        with_task = mcp_mod.build_mcp_prompt("demo", tools, "列出文件")
+        self.assertIn("demo", with_task)
+        self.assertIn("mcp__demo__echo", with_task)
+        self.assertIn("任务：列出文件", with_task)
+        without_task = mcp_mod.build_mcp_prompt("demo", tools, "")
+        self.assertIn("确认要做什么", without_task)
+        # 工具多于 12 个：只预览前 12 个 + 总数，不把提示词撑爆
+        many = mcp_mod.build_mcp_prompt("demo", [f"mcp__demo__t{i}" for i in range(20)], "x")
+        self.assertIn("等 20 个", many)
+        self.assertNotIn("mcp__demo__t19", many)
+        # 空工具表：提示词仍然成立（握手成功但无工具）
+        self.assertIn("没暴露工具", mcp_mod.build_mcp_prompt("demo", [], ""))
+
+    def test_manager_status_rows(self):
+        """start_all 后可查全部已配置服务器：连接上的带计数，失败的带原因。"""
+        self._settings({
+            "demo": {"command": self.python, "args": [str(self.SERVER)]},
+            "bad": {"command": "definitely-not-a-command-xyz"},
+        })
+        manager = self._manager()
+        try:
+            rows = {row["name"]: row for row in manager.status()}
+            self.assertIn("demo", rows)
+            self.assertIn("bad", rows)
+            self.assertTrue(rows["demo"]["connected"])
+            self.assertEqual(rows["demo"]["transport"], "stdio")
+            self.assertEqual(rows["demo"]["tools"], 2)
+            self.assertFalse(rows["bad"]["connected"])
+            self.assertTrue(rows["bad"]["reason"])
+        finally:
+            manager.close()
+
+    def test_mcp_name_completion(self):
+        from miniagent import commands as cmd_mod
+
+        self._settings({
+            "demo": {"command": self.python, "args": [str(self.SERVER)]},
+            "fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]},
+        })
+        completer = cmd_mod.SlashCompleter(self.env.workspace)
+        matches, start = completer.complete("/mcp de", 7)
+        self.assertEqual(start, 5)  # 替换起点在参数区
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(matches[0][0].endswith("demo "))
+        # 无前缀：列全部服务器；description 展示 command / url
+        matches_all, _ = completer.complete("/mcp ", 5)
+        all_names = {m[0].strip().split(" ")[-1] + " " for m in matches_all}
+        self.assertEqual(all_names, {"demo ", "fs "})
+        # 其他命令前缀不受影响（/m 是 /mcp，/mo 不会误补）
+        matches_cmd, _ = completer.complete("/m", 2)
+        self.assertTrue(any(m[0].startswith("/mcp ") for m in matches_cmd))
+
+
     def test_policy_mcp_default_ask(self):
         self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
         policy = Policy(self.env.workspace, auto_approve=False)
