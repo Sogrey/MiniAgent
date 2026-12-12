@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "miniagent"
-version = "0.6.0"
+version = "0.6.1"
 description = "一个零依赖的命令行编程智能体骨架，用于理解 Agent Loop / 工具 / 上下文 / 权限"
 requires-python = ">=3.10"
 dependencies = []
@@ -14,6 +14,9 @@ miniagent = "miniagent.cli:entrypoint"
 
 [tool.setuptools.packages.find]
 include = ["miniagent*"]
+
+[tool.setuptools.package-data]
+miniagent = ["builtin_skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

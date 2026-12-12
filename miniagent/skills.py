@@ -1,7 +1,11 @@
-"""Skills：.mini-agent/skills/<name>/SKILL.md 渐进披露。
+"""Skills：内置技能 + 工作区 .mini-agent/skills/<name>/SKILL.md 渐进披露。
 
 团队/领域知识（部署手册、发布检查单、代码规范）放成目录就是一个技能：
 frontmatter 只有 name + description两个字，正文是方法论文档。
+
+内置技能（v0.6.1）：随包分发的方法论兑底库（miniagent/builtin_skills/），
+如 skill-creator（教模型创建技能）、mcp-setup（教模型引导接入 MCP）；
+用户/插件同名技能覆盖内置——内置只是兑底，不是枷锁。
 
 渐进披露（progressive disclosure）——上下文只花索引的钱：
 - 系统提示只注入一行索引（名字 + 一句描述），模型知道"有哪些技能"
@@ -20,6 +24,7 @@ from pathlib import Path
 SKILLS_DIR = ".mini-agent/skills"
 SKILL_FILE = "SKILL.md"
 MAX_SKILL_CHARS = 12_000
+BUILTIN_SKILLS_DIR = Path(__file__).parent / "builtin_skills"
 
 _FM = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
@@ -62,22 +67,38 @@ def _parse_frontmatter(text: str) -> tuple[str, str, int]:
     return name, description, offset
 
 
-def load_skills(workspace: Path) -> list[Skill]:
-    """扫描 .mini-agent/skills/*/SKILL.md。目录不存在返回空列表。
-
-    同名冲突（两个目录报同一个 name）时后扫到者胜并提示不了谁——
-    按目录名排序保证结果确定。
-    """
-    directory = workspace / SKILLS_DIR
+def _scan_skills_dir(directory: Path) -> dict[str, Skill]:
+    """扫一个技能目录：{名字: Skill}。坏文件跳过，同名后扫到者胜。"""
+    found: dict[str, Skill] = {}
     if not directory.is_dir():
-        return []
-    skills: dict[str, Skill] = {}
+        return found
     for path in sorted(directory.glob(f"*/{SKILL_FILE}")):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
         name, description, _ = _parse_frontmatter(text)
         skill_name = name or path.parent.name  # 缺省用目录名
-        skills[skill_name] = Skill(name=skill_name, description=description, path=path)
-    return [skills[key] for key in sorted(skills)]
+        found[skill_name] = Skill(name=skill_name, description=description, path=path)
+    return found
+
+
+def load_builtin_skills() -> list[Skill]:
+    """随包分发的内置技能（v0.6.1）。目录缺失/为空返回空（零开销）。"""
+    found = _scan_skills_dir(BUILTIN_SKILLS_DIR)
+    return [found[name] for name in sorted(found)]
+
+
+def load_skills(workspace: Path) -> list[Skill]:
+    """内置技能 + 扫描 .mini-agent/skills/*/SKILL.md（同名：工作区胜过内置）。
+
+    所有技能入口（loop 系统提示、/skills、/skill、补全）都经由此函数，
+    单点保证内置技能可见；插件经 merged_skills 再叠一层（插件胜工作区，
+    合成顺序：内置 < 工作区 < 插件）。
+    """
+    by_name = _scan_skills_dir(BUILTIN_SKILLS_DIR)  # "builtin" 变量重名避免
+    by_name.update(_scan_skills_dir(workspace / SKILLS_DIR))
+    return [by_name[key] for key in sorted(by_name)]
 
 
 def prompt_index(skills: list[Skill]) -> str:
