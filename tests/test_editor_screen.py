@@ -126,6 +126,22 @@ class EditorScreenTests(unittest.TestCase):
         self.assertEqual(screen.box_tops(), [3])
         self.assertEqual(screen.row, 4)  # 光标停在输入框内第一行
 
+    def test_slash_typing_auto_shows_menu_on_screen(self):
+        """真机路径：敲 / 自动弹菜单，继续敲字过滤，都在屏幕上真实渲染。"""
+        screen = Screen(cols=60, rows=24)
+        state = editor._State(
+            "",
+            "",
+            _FakeCompleter(),
+            [],
+            lambda chunk: screen.feed(chunk),
+            screen.cols,
+        )
+        state.handle("text", "/")
+        state.redraw()
+        self.assertIn("/help", "".join(screen.text()))
+        self.assertIn("显示命令列表", "".join(screen.text()))  # 描述也在菜单行
+
     def test_long_input_wraps_inside_box(self):
         screen = Screen(cols=60, rows=24, start_row=1)
         state = make_state(screen, "")

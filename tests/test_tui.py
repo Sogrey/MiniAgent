@@ -267,6 +267,31 @@ class CommandTests(unittest.TestCase):
         matches, _ = commands.suggest("/model qwen")
         self.assertEqual(matches, [])
 
+    def test_fuzzy_subsequence_match(self):
+        """子序列模糊匹配：/cst 命中 /cost（c-s-t 按序出现），不限于首字母。"""
+        matches, _ = commands.suggest("/cst")
+        self.assertEqual([m[0].strip() for m in matches], ["/cost"])
+        # /xit 也命中 /exit 的尾巴
+        matches, _ = commands.suggest("/xit")
+        self.assertEqual([m[0].strip() for m in matches], ["/exit"])
+
+    def test_prefix_beats_subsequence(self):
+        """前缀命中永远排在模糊命中前面。"""
+        matches, _ = commands.suggest("/he")
+        self.assertEqual(matches[0][0].strip(), "/help")  # 前缀
+        # /changes 也含 h-e 子序列，但排后面
+        self.assertIn("/changes", [m[0].strip() for m in matches])
+
+    def test_no_match_returns_empty(self):
+        self.assertEqual(commands.suggest("/zzz")[0], [])
+
+    def test_fuzzy_rank_scoring(self):
+        self.assertEqual(commands.fuzzy_rank("help", "he"), 0)  # 前缀
+        self.assertIsNone(commands.fuzzy_rank("cost", "zzz"))  # 不命中
+        rank = commands.fuzzy_rank("compact", "cpt")
+        self.assertIsInstance(rank, int)
+        self.assertGreaterEqual(rank, 2)  # 模糊命中基础分
+
     def test_aliases_resolve(self):
         self.assertEqual(commands.find("/quit").name, "/exit")
         self.assertIsNone(commands.find("/nope"))
@@ -420,6 +445,58 @@ class EditorTests(unittest.TestCase):
         result = state.handle("enter")
         self.assertIsNone(result)  # 采纳补全，不提交
         self.assertEqual(state.buf, "/clear ")
+
+    def test_slash_auto_opens_menu_without_tab(self):
+        """输入 / 即自动弹命令菜单（免 Tab）；继续输入即过滤。"""
+        state = make_state()
+        state.handle("text", "/")
+        self.assertIsNotNone(state.menu)  # 自动弹出
+        self.assertGreater(len(state.menu), 1)
+        # 继续输入过滤：/he 后只剩 /help（_RecordingCompleter 规则）
+        state.handle("text", "h")
+        state.handle("text", "e")
+        self.assertEqual([m[0] for m in state.menu], ["/help "])
+        # 菜单打开时 Enter 是采纳，不是提交
+        result = state.handle("enter")
+        self.assertIsNone(result)
+        self.assertEqual(state.buf, "/help ")
+
+    def test_plain_text_does_not_open_menu(self):
+        """普通文字输入不弹菜单。"""
+        state = make_state()
+        state.handle("text", "h")
+        state.handle("text", "i")
+        self.assertIsNone(state.menu)
+
+    def test_backspace_refilters_auto_menu(self):
+        """退格同样过滤：/he 退回 /h、退回 / 全量。"""
+        state = make_state()
+        state.handle("text", "/")
+        state.handle("text", "h")
+        state.handle("text", "e")
+        self.assertEqual(len(state.menu), 1)
+        state.handle("backspace")
+        self.assertGreater(len(state.menu), 1)
+        state.handle("backspace")
+        self.assertGreater(len(state.menu), 1)  # 只剩 /，全量列表
+
+    def test_typing_space_closes_auto_menu(self):
+        """进入参数区（空格）自动关菜单，不再闪跳。"""
+        state = make_state()
+        state.handle("text", "/")
+        self.assertIsNotNone(state.menu)
+        state.handle("text", " ")
+        self.assertIsNone(state.menu)
+
+    def test_esc_closes_menu_and_enter_submits(self):
+        """Esc 关菜单后回车是提交而不是采纳。"""
+        state = make_state("/")
+        state.handle("tab")
+        self.assertIsNotNone(state.menu)
+        state.handle("esc")
+        self.assertIsNone(state.menu)
+        result = state.handle("enter")
+        self.assertEqual(result, ("submit", "/"))
 
     def test_history_recall(self):
         write = lambda _: None  # noqa: E731
