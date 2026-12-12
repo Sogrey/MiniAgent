@@ -224,6 +224,46 @@ class AgentLoop:
         ]
         self.last_repeat: tuple[str, str] | None = None
         self.repeat_count = 0
+        # 自动审查门禁（v0.6.0）：本会话是否已派过 review；门禁是否已拦过一次（拦后不复拦，防死循环）
+        self.reviewed_this_session = False
+        self._review_gate_fired = False
+
+    def _review_gate(self) -> str:
+        """自动审查门禁（v0.6.0，loop 内置非 shell 钩子）：返回拦截提示或空。
+
+        命中条件（auto 档）：主循环（非子代理）+ 本会话改动文件数达到阈值 +
+        尚未派过 task(review) + 门禁未拦过（拦一次防死循环，模型执意不审也能停）。
+        on 档阈值视为 1（改过任何文件就要求审查）；off 恒放行。
+        """
+        mode = getattr(self.config, "auto_review", "auto")
+        if mode == "off":
+            return ""
+        if getattr(self.config, "read_only", False) or self.tool_filter is not None:
+            return ""  # 子代理 / 只读会话不适用
+        if self.reviewed_this_session or self._review_gate_fired:
+            return ""
+        changed = []
+        seen = set()
+        for rec in self.session.list_checkpoints():
+            path = rec["path"]
+            if path not in seen:
+                seen.add(path)
+                changed.append(path)
+        threshold = int(getattr(self.config, "auto_review_files", 3))
+        if mode == "on":
+            threshold = 1  # on 档：改过任何文件就要求审查（0 文件拦一次无意义）
+        if len(changed) < threshold:
+            return ""
+        files = "\n".join(f"- {p}" for p in changed[:8])
+        suffix = f"等 {len(changed)} 个文件" if len(changed) > 8 else f"共 {len(changed)} 个文件"
+        hint = (
+            f"本次会话已改动 {len(changed)} 个文件（{suffix}）：\n{files}\n\n"
+            "改动面较大，停止前请先用 task(agent_type=\"review\") 派审查子代理"
+            "交叉复核上述改动（它会自动拿到改动清单，独立检查逻辑/边界/回归）；"
+            "若确实无需审查，请直接说明理由后再结束。"
+        )
+        self._review_gate_fired = True
+        return f"[auto-review] {hint}"
 
     # ---------- Hooks ----------
 
@@ -364,13 +404,17 @@ class AgentLoop:
 
             if not response.tool_calls:
                 blocked, hint = self._fire_hooks("Stop")
-                if blocked:
-                    # Stop 钩子拦截：把原因回灌，追加一轮让模型继续修
+                gate_hint = ""
+                if not blocked:
+                    gate_hint = self._review_gate()
+                if blocked or gate_hint:
+                    # Stop 钩子/审查门禁拦截：把原因回灌，追加一轮让模型继续处理
+                    reason = hint if blocked else gate_hint
                     self.messages.append({
                         "role": "user",
-                        "content": f"[hook] Stop 钩子要求继续处理：\n{hint}",
+                        "content": f"[hook] Stop 钩子要求继续处理：\n{reason}",
                     })
-                    self.session.append({"type": "hook_stop_continue", "hint": hint[:400]})
+                    self.session.append({"type": "hook_stop_continue", "hint": reason[:400]})
                     self.session.save_messages(self.messages)
                     continue
                 if hint:
@@ -555,6 +599,8 @@ class AgentLoop:
         result = subagent.run_subagent(self, description, agent_type)
         meta = result.meta or {}
         if result.ok:
+            if agent_type == "review":
+                self.reviewed_this_session = True  # 门禁放行依据：本会话已交叉审查过
             self._console_hint(
                 f"↳ 子代理 {meta.get('subagent', 'explore')} · {meta.get('turns', '?')} 轮 · "
                 f"{meta.get('tokens', 0) / 1000:.1f}k tokens（主上下文只收摘要）"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "miniagent"
-version = "0.5.5"
+version = "0.6.0"
 description = "一个零依赖的命令行编程智能体骨架，用于理解 Agent Loop / 工具 / 上下文 / 权限"
 requires-python = ">=3.10"
 dependencies = []
