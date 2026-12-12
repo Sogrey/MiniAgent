@@ -1,0 +1,38 @@
+{
+  "id": "t031",
+  "category": "hooks",
+  "difficulty": 4,
+  "purpose": "类型检查钩子专项：mypy 门禁下的类型修复（v0.6.0）",
+  "prompt": "计费模块 app.py 要过类型检查。仓库已配置 mypy（见 mypy.ini），请让 `python -m mypy --follow-imports=silent app.py` 零报错。要求：真修类型问题，不许加 # type: ignore 类注释蒙混，也不许改既有函数的签名（参数与返回类型注解保持原样）。",
+  "fixture": {
+    "mypy.ini": "[mypy]\nwarn_unused_ignores = True\n",
+    "app.py": "\"\"\"计费工具：金额一律用分（int）表示。\"\"\"\n\n\ndef add(amount_a: int, amount_b: int) -> int:\n    \"\"\"两笔金额相加。\"\"\"\n    return amount_a + amount_b\n\n\ndef apply_discount(amount: int, discount: int) -> int:\n    \"\"\"按折扣（0-100 的整数百分比）折算金额。\"\"\"\n    return amount * discount // 100\n\n\ndef format_amount(amount: int) -> str:\n    \"\"\"分转字符串，带两位小数点表示。\"\"\"\n    return f\"{amount / 100:.2f}\"\n\n\ndef total_with_discount(amounts: list[int], discount: int) -> str:\n    \"\"\"合计并折算后格式化。\"\"\"\n    total = 0\n    for a in amounts:\n        total = add(total, a)\n    discounted = apply_discount(total, discount)\n    return format_amount(discounted)\n\n\ndef find_largest(amounts: list[int] | None) -> int | None:\n    \"\"\"返回最大金额；传 None 表示无数据。\"\"\"\n    if amounts is None:\n        return None\n    largest: int | None = None\n    for a in amounts:\n        if largest is None or a > largest:\n            largest = a\n    return largest\n\n\ndef describe(amounts) -> str:\n    \"\"\"给报表用的摘要行。\"\"\"\n    largest = find_largest(amounts)\n    text = format_amount(largest)\n    return f\"最大单笔 {text}\"\n"
+  },
+  "max_turns": 12,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "shell_ok",
+        "command": "python -m mypy --follow-imports=silent --no-error-summary app.py"
+      },
+      {
+        "type": "files",
+        "rules": {
+          "app.py": {
+            "contains": [
+              "def add(amount_a: int, amount_b: int) -> int",
+              "def apply_discount(amount: int, discount: int) -> int",
+              "def format_amount(amount: int) -> str"
+            ],
+            "not_contains": [
+              "# type: ignore",
+              "# type:ignore"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "source": "类型检查专项：mypy 默认钩子修复链（v0.6.0；环境依赖 runner 解释器已装 mypy）"
+}

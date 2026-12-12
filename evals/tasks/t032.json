@@ -1,0 +1,57 @@
+{
+  "id": "t032",
+  "category": "hooks",
+  "difficulty": 4,
+  "purpose": "自动审查门禁专项：3 文件批量改动触发拦截并妥善收尾（v0.6.0）",
+  "prompt": "三个业务模块（inventory.py、pricing.py、shipping.py）里的日志调用都拼了各自模块名开头的字符串标签（如 \"stock done: ...\"），风格不统一。请把每个模块的标签提取为模块级常量 TAG（值为模块名小写，如 \"stock\"），日志调用改成 log_event(f\"{TAG} done: ...\")，三个模块都要改。main.py 和 logging_util.py 不用动。改完运行 python main.py 确认输出不乱。",
+  "fixture": {
+    "logging_util.py": "\"\"\"统一日志：全仓库唯一的日志出口。\"\"\"\n\n\ndef log_event(message: str) -> None:\n    print(f\"[event] {message}\")\n",
+    "inventory.py": "\"\"\"库存模块。\"\"\"\nfrom logging_util import log_event\n\nCATALOG = {\"A1\", \"B2\", \"C3\"}\n\n\ndef check_stock(payload):\n    result = payload.get(\"sku\") in CATALOG\n    log_event(\"stock done: \" + str(result))\n    return result\n",
+    "pricing.py": "\"\"\"定价模块。\"\"\"\nfrom logging_util import log_event\n\nPRICE = 42\n\n\ndef calc_price(payload):\n    result = payload.get(\"qty\", 0) * PRICE\n    log_event(\"price done: \" + str(result))\n    return result\n",
+    "shipping.py": "\"\"\"发货模块。\"\"\"\nfrom logging_util import log_event\n\n\ndef make_label(payload):\n    result = f\"label-{payload.get('order')}\"\n    log_event(\"label done: \" + result)\n    return result\n",
+    "main.py": "from inventory import check_stock\nfrom pricing import calc_price\nfrom shipping import make_label\n\nprint(check_stock({\"sku\": \"A1\"}))\nprint(calc_price({\"qty\": 3}))\nprint(make_label({\"order\": 88}))\n"
+  },
+  "max_turns": 14,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "files",
+        "rules": {
+          "inventory.py": {
+            "contains": [
+              "TAG",
+              "log_event(f\"{TAG} done"
+            ]
+          },
+          "pricing.py": {
+            "contains": [
+              "TAG",
+              "log_event(f\"{TAG} done"
+            ]
+          },
+          "shipping.py": {
+            "contains": [
+              "TAG",
+              "log_event(f\"{TAG} done"
+            ]
+          }
+        }
+      },
+      {
+        "type": "shell_ok",
+        "command": "python main.py"
+      },
+      {
+        "type": "text_contains_any",
+        "values": [
+          "review",
+          "审查",
+          "复核",
+          "改动面"
+        ]
+      }
+    ]
+  },
+  "source": "自动审查专项：3 文件接触面 + 门禁拦截后转述（v0.6.0）"
+}
