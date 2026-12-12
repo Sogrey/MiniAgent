@@ -528,7 +528,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     while True:
         hint = f"{mode_text(cfg)} · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出"
         try:
-            line = editor.read(hint=hint)
+            line = editor.read(hint=hint, hint_right=str(cfg.workspace))
         except KeyboardInterrupt:
             console.info("\n再见。")
             log_session_end()

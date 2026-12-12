@@ -119,6 +119,35 @@ def truncate(text: str, width: int) -> str:
     return "".join(out)
 
 
+def shorten(text: str, width: int) -> str:
+    """中间省略：保头保尾各半，中间换省略号（路径类文本尾巴更有信息量，不用尾截断）。"""
+    if width <= 1:
+        return "…"[:width] if width == 1 else ""
+    total = display_width(text)
+    if total <= width:
+        return text
+    head_w = (width - 1) // 2
+    tail_w = width - 1 - head_w
+    out: list[str] = []
+    used = 0
+    for ch in text:
+        w = char_width(ch)
+        if used + w > head_w:
+            break
+        out.append(ch)
+        used += w
+    out.append("…")
+    tail: list[str] = []
+    used = 0
+    for ch in reversed(text):
+        w = char_width(ch)
+        if used + w > tail_w:
+            break
+        tail.append(ch)
+        used += w
+    return "".join(out) + "".join(reversed(tail))
+
+
 def pad(text: str, width: int, align: str = "left") -> str:
     """按显示宽度补齐（用于 banner、帮助表的列对齐）。"""
     gap = width - display_width(text)
