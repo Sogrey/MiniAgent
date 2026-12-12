@@ -1101,5 +1101,41 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertTrue(_rule_matches("", "run_shell", "ls") is False)
 
 
+    def test_skill_command_registered(self):
+        from miniagent import commands as cmd_mod
+
+        command = cmd_mod.find("/skill")
+        self.assertIsNotNone(command)
+        self.assertEqual(cmd_mod.find("/skills").name, "/skills")  # 两个命令共存不冲突
+
+    def test_build_skill_prompt(self):
+        from miniagent import skills as sk
+
+        with_task = sk.build_skill_prompt("deploy", "发布到测试环境")
+        self.assertIn('skill_read', with_task)
+        self.assertIn("deploy", with_task)
+        self.assertIn("发布到测试环境", with_task)
+        without_task = sk.build_skill_prompt("deploy", "")
+        self.assertIn("确认要做什么", without_task)
+
+    def test_skill_name_completion(self):
+        from miniagent import commands as cmd_mod
+
+        d = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "SKILL.md").write_text("---\nname: deploy\ndescription: 部署流程\n---\n\nx", encoding="utf-8")
+        completer = cmd_mod.SlashCompleter(self.env.workspace)
+        matches, start = completer.complete("/skill dep", 10)
+        self.assertEqual(start, 7)  # 替换起点在参数区
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(matches[0][0].endswith("deploy "))
+        # 无前缀：列全部技能
+        matches_all, _ = completer.complete("/skill ", 7)
+        self.assertEqual(len(matches_all), 1)
+        # 其他命令不受影响
+        matches_cmd, _ = completer.complete("/ski", 4)
+        self.assertTrue(any(m[0].startswith("/skills ") or m[0].startswith("/skill ") for m in matches_cmd))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

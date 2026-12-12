@@ -389,6 +389,23 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             console.info(memory.load_prompt_section(cfg.workspace) or "（记忆为空：模型会经 memory_append 积累，也可以直接编辑 MEMORY.md）")
             return True
 
+        if command.name == "/skill":
+            from . import skills as skills_mod
+
+            parts = rest.strip().split(None, 1)
+            if not parts:
+                loaded = skills_mod.load_skills(cfg.workspace)
+                names = "、".join(s.name for s in loaded) if loaded else "（无技能）"
+                console.info(theme.sgr(theme.YELLOW, f"用法：/skill <名字> [任务]。可用技能：{names}"))
+                return True
+            name, task = parts[0], (parts[1] if len(parts) > 1 else "")
+            skill = skills_mod.find_skill(skills_mod.load_skills(cfg.workspace), name)
+            if skill is None:
+                console.info(theme.sgr(theme.YELLOW, f"没有技能「{name}」，用 /skills 查看全部"))
+                return True
+            run_turn(skills_mod.build_skill_prompt(skill.name, task))
+            return True
+
         if command.name == "/skills":
             from . import skills as skills_mod
 

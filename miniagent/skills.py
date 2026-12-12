@@ -98,3 +98,13 @@ def find_skill(skills: list[Skill], name: str) -> Skill | None:
         if skill.name.lower() == lowered:
             return skill
     return None
+
+
+def build_skill_prompt(name: str, task: str) -> str:
+    """/skill 命令的提示词：先加载再按方法论执行（纯函数，便于单测）。"""
+    task = task.strip()
+    mission = f"任务：{task}" if task else "当前没有附带具体任务：先读技能，若上下文里已有待办就按它处理；没有则向我确认要做什么"
+    return (
+        f"请先用 skill_read 读取技能「{name}」的方法论，然后严格按它的步骤与约定执行。\n"
+        f"{mission}"
+    )
