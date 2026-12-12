@@ -181,6 +181,69 @@ class EditorScreenTests(unittest.TestCase):
         self.assertNotIn("/health", "".join(screen.text()))
         self.assertIn("❯ /help", "".join(screen.text()))
 
+    def test_hint_line_shows_workspace_at_right(self):
+        """提示行右侧显示工作区路径：完整出现，右端与输入框对齐。"""
+        screen = Screen(cols=60, rows=24)
+        state = editor._State(
+            "",
+            "",
+            None,
+            [],
+            lambda chunk: screen.feed(chunk),
+            screen.cols,
+            hint="写入需确认 · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出",
+            hint_right="F:\\AIWork\\mini-agent",
+        )
+        state.buf = ""
+        state.cursor = 0
+        state.redraw()
+        hint_line = next(line for line in screen.non_empty() if "回车发送" in line)
+        # 路径完整出现，且整行右端与框宽（box_w-2）对齐
+        self.assertIn("F:\\AIWork\\mini-agent", hint_line)
+        self.assertEqual(theme.display_width(hint_line), state.box_w - 2)
+
+    def test_hint_line_shortens_long_path_middle(self):
+        """超长路径中间省略：开头结尾保留、行不超宽、提示语仍可读（宽终端下两全）。"""
+        screen = Screen(cols=100, rows=24)
+        state = editor._State(
+            "",
+            "",
+            None,
+            [],
+            lambda chunk: screen.feed(chunk),
+            screen.cols,
+            hint="写入需确认 · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出",
+            hint_right="F:\\AIWork\\CursorAgent的任务编排\\mini-agent\\src\\features\\workspace\\prompt-line\\editor",
+        )
+        state.buf = ""
+        state.cursor = 0
+        state.redraw()
+        hint_line = next(line for line in screen.non_empty() if "回车发送" in line)
+        self.assertIn("…", hint_line)
+        self.assertTrue(hint_line.rstrip().endswith("editor"))
+        self.assertIn("F:\\AIWork", hint_line)  # 路径开头保留（中间省略）
+        self.assertIn("回车发送", hint_line)
+        self.assertEqual(theme.display_width(hint_line), state.box_w - 2)
+
+    def test_hint_line_without_right_keeps_legacy(self):
+        """不传路径时退回旧行为：纯左提示，不影响既有渲染。"""
+        screen = Screen(cols=60, rows=24)
+        state = editor._State(
+            "",
+            "",
+            None,
+            [],
+            lambda chunk: screen.feed(chunk),
+            screen.cols,
+            hint="写入需确认 · /help 命令 · Tab 补全",
+        )
+        state.buf = ""
+        state.cursor = 0
+        state.redraw()
+        hint_line = next(line for line in screen.non_empty() if "/help" in line)
+        self.assertNotIn("…F:", hint_line)
+        self.assertIn("Tab 补全", hint_line)
+
 
 class _FakeCompleter(editor.Completer):
     def complete(self, text, cursor):

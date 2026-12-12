@@ -195,6 +195,19 @@ class WidthTests(unittest.TestCase):
             self.assertFalse(body[:1] in "，。、；：！？", body)
             self.assertTrue(theme.display_width(prefix + body) <= 20)
 
+    def test_shorten_middle_ellipsis(self):
+        """shorten：短原文样返回；超长保头保尾、中间省略号，总宽恰为目标宽。"""
+        self.assertEqual(theme.shorten("F:\\proj", 20), "F:\\proj")
+        path = "F:\\AIWork\\CursorAgent的任务编排\\mini-agent"
+        out = theme.shorten(path, 20)
+        self.assertEqual(theme.display_width(out), 20)
+        self.assertIn("…", out)
+        self.assertTrue(out.startswith("F:\\AIWork"))
+        self.assertTrue(out.endswith("mini-agent"))
+        # 窄到只容 1 列也不崩
+        self.assertEqual(theme.shorten(path, 1), "…")
+        self.assertEqual(theme.shorten(path, 0), "")
+
 
 class MarkdownTests(unittest.TestCase):
     def setUp(self) -> None:
