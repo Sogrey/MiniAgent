@@ -125,12 +125,80 @@ def matches(hook: Hook, event: str, tool: str | None = None) -> bool:
     return fnmatch.fnmatch(tool, hook.matcher)
 
 
+def detect_type_check_hooks(workspace: Path) -> list[Hook]:
+    """类型检查默认钩子（v0.6.0，沿 ruff 先例的特征探测）。
+
+    探测顺序：mypy（配置文件 + 可用）→ pyright（pyrightconfig.json + 命令）。
+    都不满足返回空列表，零开销。
+
+    - mypy 配置识别：mypy.ini / .mypy.ini / setup.cfg 含 [mypy] 段 /
+      pyproject.toml 含 [tool.mypy]
+    - 挂载点双份：PostToolUse 改 .py 后即时查被改文件（提示级，exit 1 回灌，
+      与 ruff 同待遇）；Stop 全量门禁（类型错误必须修才能停，|| exit 2）
+    - 30s 钩子超时按提示放行（exit 1），不会误拦大项目——既有兜底语义
+    """
+    hooks: list[Hook] = []
+
+    def _mypy_cmd() -> str:
+        # -m 优先（与测试钩子同一解释器）；老环境 PATH 上裸 mypy 也接受
+        if importlib.util.find_spec("mypy") is not None:
+            import sys
+
+            return f'"{sys.executable}" -m mypy'
+        bin_path = shutil.which("mypy")
+        return f'"{bin_path}"' if bin_path else ""
+
+    has_mypy_cfg = any((workspace / name).is_file() for name in ("mypy.ini", ".mypy.ini"))
+    if not has_mypy_cfg:
+        setup_cfg = workspace / "setup.cfg"
+        if setup_cfg.is_file():
+            has_mypy_cfg = "[mypy]" in setup_cfg.read_text(encoding="utf-8", errors="replace")
+    if not has_mypy_cfg:
+        pyproject = workspace / "pyproject.toml"
+        if pyproject.is_file():
+            has_mypy_cfg = "[tool.mypy]" in pyproject.read_text(encoding="utf-8", errors="replace")
+
+    if has_mypy_cfg:
+        cmd = _mypy_cmd()
+        if cmd:
+            for tool_name in ("edit_file", "write_file"):
+                hooks.append(Hook(
+                    event="PostToolUse", matcher=tool_name,
+                    # 1>&2：mypy 诊断走 stdout，而回灌只取 stderr，不重定向拦了也不报
+                    command=f'{cmd} --follow-imports=silent --no-error-summary --hide-error-context "{{path}}" 1>&2',
+                    source="default",
+                ))
+            hooks.append(Hook(
+                event="Stop",
+                command=f"{cmd} . 1>&2 || exit 2",
+                source="default",
+            ))
+
+    if not hooks and (workspace / "pyrightconfig.json").is_file():
+        pyright_bin = shutil.which("pyright")
+        if pyright_bin:
+            for tool_name in ("edit_file", "write_file"):
+                hooks.append(Hook(
+                    event="PostToolUse", matcher=tool_name,
+                    command=f'"{pyright_bin}" "{{path}}" 1>&2',
+                    source="default",
+                ))
+            hooks.append(Hook(
+                event="Stop",
+                command=f'"{pyright_bin}" 1>&2 || exit 2',
+                source="default",
+            ))
+    return hooks
+
+
 def detect_default_hooks(workspace: Path) -> list[Hook]:
     """按项目特征拼默认钩子（零配置验证回路）。无特征返回空列表。
 
     - tests/ 下有 test_*.py：Stop 跑全量测试，失败转拦截（模型修完才允许停）
       pytest 可导入走 pytest，否则标准库 unittest（零依赖保底）
     - ruff 配置存在且命令可用：PostToolUse 在改写 .py 后即时 lint（exit 1 回灌）
+    - 类型检查（v0.6.0）：mypy/pyright，PostToolUse 即时查 + Stop 门禁
+      （见 detect_type_check_hooks）
     """
     import sys
 
@@ -157,7 +225,7 @@ def detect_default_hooks(workspace: Path) -> list[Hook]:
                 event="PostToolUse", matcher=tool_name,
                 command=f'"{ruff_bin}" check --quiet "{{path}}"', source="default",
             ))
-    return hooks
+    return hooks + detect_type_check_hooks(workspace)
 
 
 def build_command(template: str, tool: str = "", args: dict | None = None,
