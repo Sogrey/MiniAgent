@@ -1,6 +1,6 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.4.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.4.2-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
@@ -154,7 +154,7 @@ description: 部署到指定环境
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
 | **默认钩子** | 零配置验证回路：tests/ 下有测试时自动注入 Stop 钩子，模型宣布完成前跑全量测试（pytest 可用则 pytest，否则标准库 unittest），失败转拦截迫使继续修；有 ruff 配置且命令可用时，改写 .py 后即时 lint。`default_hooks` 三档控制，用户配置优先 |
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
-| **子代理** | `task(description)` 派只读 explore 子代理：白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；主上下文只收摘要（实测 19.0k → 6.5k tokens） |
+| **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
 ## 测试
@@ -163,7 +163,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-132 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/默认钩子/子代理隔离，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+135 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -192,6 +192,17 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.4.2（2026-12-12）
+
+- verifier 子代理（多代理交叉审查）：task 的 agent_type 新增 review。审查者自动获得主代理
+  本会话改动文件清单（检查点记录去重后附在审查要求后），独立只读复核；提示词为对立立场
+  （"假设改动有问题，努力找出来"），输出 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 分级问题列表
+  （带 文件:行 与理由）；白名单同 explore（禁 shell/网络/套娃）。系统提示加审查纪律：
+  多文件、并发与安全敏感、修复型任务交付前用 review 复核，REQUEST_CHANGES 先修 P0/P1
+- 真实 API 冒烟：修 avg 整除 bug 后派 review，审查者正确区分"原有行为 vs 回归"、
+  "测试覆盖缺口 vs 代码缺陷"，核实 int→float 变化无下游调用方后 APPROVE + P2 建议
+- 测试 132 → 135 个
 
 ### 0.4.1（2026-12-12）
 

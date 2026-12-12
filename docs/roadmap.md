@@ -118,8 +118,9 @@ Plugins
 - 默认 lint/test 钩子模板 ✅ v0.4.1：default_hooks 三档特征检测注入（Stop 全量测试拦截
   + ruff 即时 lint），零配置可用、用户配置优先
 - 压缩摘要升级：可选接辅助模型（config 开关，默认保持确定性摘要）
-- 多代理交叉审查（verifier subagent）：复用 v0.4.0 子代理骨架，改白名单与提示词为
-  "审查者"角色，对高风险改动做第二双眼睛
+- 多代理交叉审查（verifier subagent）✅ v0.4.2：task 的 agent_type=review，对立立场提示词
+  （APPROVE / REQUEST_CHANGES + P0-P2 分级），自动附本会话改动清单；实测审查者能区分
+  "原有行为 vs 回归"、"覆盖缺口 vs 代码缺陷"，下一步可选做"高风险改动自动派审查"（现为交付纪律提示）
 
 ---
 
@@ -172,4 +173,5 @@ Plugins
 | v0.3.2 | 2026-12-12 | 弱项强化：写后快检、对话轮次快照 /tree /rewind（默认连文件回滚）、钩子反馈可见化、新文件检查点修复 |
 | v0.4.0 | 2026-12-12 | 二期首项：Subagents（只读子代理 + task 工具 + 上下文隔离实测）；评测集 21 题（t021） |
 | v0.4.1 | 2026-12-12 | 默认钩子零配置验证回路（Stop 测试拦截 + ruff 即时 lint，auto/on/off） |
+| v0.4.2 | 2026-12-12 | verifier 子代理交叉审查（task agent_type=review，改动清单自动注入，APPROVE/REQUEST_CHANGES） |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |

@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.4.1**（2026-12-12，默认钩子零配置验证回路；上一版 v0.4.0 Subagents）
-> 代码规模：实现 ~4,320 行 + 测试 ~1,800 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，132 个离线用例全绿
+> 基准版本：**v0.4.2**（2026-12-12，verifier 子代理交叉审查；上两版 v0.4.0 Subagents / v0.4.1 默认钩子）
+> 代码规模：实现 ~4,360 行 + 测试 ~1,870 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，135 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -23,7 +23,7 @@
 ─────────────────────────────────────────────────────────────────────────────
 上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
 工具暴露       9.0    9.5   12 工具/三层权限/只读并行/熔断/task 派发  无 MCP 外部工具
-验证回路       8.0    9.0   5 钩子/写后快检+默认测试钩子拦截/即时lint 无多代理交叉审查、无 mypy/pyright
+验证回路       8.5    9.0   5 钩子/默认测试钩子/verifier 交叉审查   无 mypy/pyright、无自动派审查
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
@@ -36,8 +36,8 @@
 
 1. **生态接入 2 分——断崖式最弱**。MCP / Skills / Plugins 整块缺失，工具只能是自己写的
    12 个。对应 roadmap 三期（v0.5.x）；MCP stdio 是生态维度的唯一入口。
-2. **验证回路 8.0——默认钩子注入后主缺口已补**（零配置 Stop 测试拦截 + ruff 即时 lint，
-   用户配置优先）；剩余失分是多代理交叉审查（verifier subagent，可复用 v0.4.0 骨架）与 mypy 级类型检查。
+2. **验证回路 8.5**（默认钩子 + verifier 子代理双补）；剩余失分是类型级检查（mypy/pyright）与
+  "高风险改动自动派审查"（现为交付纪律提示，未强制）。
 3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；其中"默认不派工"不是缺陷，
    实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的"上下文保护阀"。
 4. 其余维度 8-8.5 已均衡；维护性打磨优先级低于补短板。
@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入、**跨对话记忆注入（MEMORY.md + 近 2 天会话日志）** |
 | 工具暴露 | **强** | 12 工具 + JSON Schema（记忆 memory_append/memory_read + **web_fetch** + **task 派工**）；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
-| 验证回路 | **强** | **Hooks**：5 生命周期钩子（PreToolUse 2 拦截 / PostToolUse 1 回灌 / Stop 2 拦截停止）；**写后快检**（py/json/toml）；**默认钩子**（auto：tests/ 存在时注入 Stop 全量测试拦截、ruff 配置时即时 lint，用户配置优先） |
+| 验证回路 | **强** | **Hooks**：5 生命周期钩子（PreToolUse 2 拦截 / PostToolUse 1 回灌 / Stop 2 拦截停止）；**写后快检**（py/json/toml）；**默认钩子**（tests/ 存在时注入 Stop 全量测试拦截、ruff 配置时即时 lint）；**verifier 子代理**（review：对立立场交叉审查，自动附改动清单，APPROVE/REQUEST_CHANGES + P0-P2） |
 | 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底、**只读子代理（独立 messages/独立 Session/白名单工具/禁套娃）**；无 worktree 并行、无中断续跑 |
 
 ## 记忆系统（三级）
@@ -127,6 +127,19 @@ miniagent/
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
 
+**v0.4.2（2026-12-12）**
+
+- verifier 子代理（多代理交叉审查）：task 的 agent_type 新增 review——审查者自动获得主代理
+  本会话改动文件清单（检查点记录去重后附在审查要求后），独立只读复核；提示词为对立立场
+  （"假设改动有问题，努力找出来；找不到才允许 APPROVE"），输出 APPROVE 或
+  REQUEST_CHANGES + P0/P1/P2 分级（带 文件:行 与理由）；白名单禁 shell/网络，禁套娃
+- 主代理系统提示加审查纪律：多文件/并发与安全敏感/修复型任务交付前用 review 复核，
+  REQUEST_CHANGES 先修 P0/P1
+- 真实 API 冒烟：修 avg 整除 bug 后派 review，审查者正确区分"原有行为 vs 回归"、
+  "测试覆盖缺口 vs 代码缺陷"，核实 int→float 无下游调用方，APPROVE + P2 建议；
+  t007/t018 复测 PASS
+- 测试 132 → 135（review 三例：变更清单注入/未知类型拒绝/同只读白名单）
+
 **v0.4.1（2026-12-12）**
 
 - 默认钩子（零配置验证回路）：default_hooks 三档（auto/on/off，默认 auto）；auto 下检测到
@@ -179,7 +192,7 @@ miniagent/
 
 ## 质量基线
 
-- 132 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 135 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
