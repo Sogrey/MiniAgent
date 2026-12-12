@@ -71,6 +71,38 @@ class MCPTool:
         return f"{MCP_PREFIX}{self.server}__{self.name}"
 
 
+@dataclass(frozen=True)
+class MCPPrompt:
+    """服务器提示词：当本地技能用（并入技能索引，skill_read 拉取）。"""
+
+    server: str
+    name: str
+    description: str = ""
+    arguments: tuple = ()  # 服务器声明的参数模板 [(name, description), ...]
+
+
+@dataclass(frozen=True)
+class MCPResource:
+    """服务器资源：只读数据（模板、文档、配置），按需读取。"""
+
+    server: str
+    uri: str
+    name: str = ""
+    description: str = ""
+    mime_type: str = ""
+
+    @property
+    def qualified(self) -> str:
+        """资源读工具名：mcp__<server>__res_<uri 转下划线>。"""
+        import re as _re
+
+        safe = _re.sub(r"[^\w]+", "_", self.uri).strip("_")
+        return f"{MCP_PREFIX}{self.server}__res_{safe}"
+
+
+RES_TOOL_PREFIX = "res_"  # 资源读工具在限定名里的段前缀
+
+
 class MCPServerError(Exception):
     pass
 
@@ -125,6 +157,8 @@ class MCPServerBase:
         self.lock = threading.Lock()  # JSON-RPC 串行化（stdio 进程流 / HTTP 会话都要求）
         self._next_id = 0
         self.tools: list[MCPTool] = []
+        self.prompts: list[MCPPrompt] = []
+        self.resources: list[MCPResource] = []
         self.dead_reason = ""  # 非空 = 服务器不可用
 
     # ---- 子类实现的传输原语 ----
@@ -141,14 +175,16 @@ class MCPServerBase:
     # ---- 共用的协议层 ----
 
     def start(self) -> None:
-        """握手 + tools/list。任何失败都记 dead_reason 而不是抛异常。"""
+        """握手 + 按能力拉取 tools / prompts / resources。失败记 dead_reason 不抛。"""
         try:
-            self._request("initialize", {
+            init = self._request("initialize", {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
                 "clientInfo": CLIENT_INFO,
             }, timeout=HANDSHAKE_TIMEOUT)
             self._notify("notifications/initialized")
+            caps = init.get("capabilities") or {}
+
             listing = self._request("tools/list", {}, timeout=HANDSHAKE_TIMEOUT)
             self.tools = [
                 MCPTool(
@@ -159,6 +195,42 @@ class MCPServerBase:
                 )
                 for t in (listing.get("tools") or []) if t.get("name")
             ]
+
+            # prompts：服务器声明了才拉（当本地技能用）
+            if isinstance(caps.get("prompts"), dict):
+                try:
+                    data = self._request("prompts/list", {}, timeout=HANDSHAKE_TIMEOUT)
+                    self.prompts = [
+                        MCPPrompt(
+                            server=self.name,
+                            name=str(p.get("name", "")),
+                            description=str(p.get("description", "")),
+                            arguments=tuple(
+                                (str(a.get("name", "")), str(a.get("description", "")))
+                                for a in (p.get("arguments") or []) if isinstance(a, dict)
+                            ),
+                        )
+                        for p in (data.get("prompts") or []) if p.get("name")
+                    ]
+                except MCPServerError:
+                    self.prompts = []  # 单一能力拉取失败不影响工具可用
+
+            # resources：同上，声明了才拉
+            if isinstance(caps.get("resources"), dict):
+                try:
+                    data = self._request("resources/list", {}, timeout=HANDSHAKE_TIMEOUT)
+                    self.resources = [
+                        MCPResource(
+                            server=self.name,
+                            uri=str(r.get("uri", "")),
+                            name=str(r.get("name", "")),
+                            description=str(r.get("description", "")),
+                            mime_type=str(r.get("mimeType", "")),
+                        )
+                        for r in (data.get("resources") or []) if r.get("uri")
+                    ]
+                except MCPServerError:
+                    self.resources = []
         except Exception as exc:  # noqa: BLE001 - 服务器问题不能拖垮主循环
             self.dead_reason = f"{type(exc).__name__}: {exc}"
             self.stop()
@@ -171,13 +243,51 @@ class MCPServerBase:
         return msg["result"]
 
     def schemas(self) -> list[dict]:
-        return [
+        out = [
             {
                 "type": "function",
                 "function": {"name": t.qualified, "description": t.description or f"MCP 工具 {t.name}（服务器 {self.name}）", "parameters": t.parameters},
             }
             for t in self.tools
         ]
+        # 资源读工具：每个资源一个零参只读入口，description 带上 uri 与类型
+        for r in self.resources:
+            desc = f"读取 MCP 资源 {r.uri}"
+            if r.description:
+                desc += f"：{r.description}"
+            if r.mime_type:
+                desc += f"（{r.mime_type}）"
+            out.append({
+                "type": "function",
+                "function": {"name": r.qualified, "description": desc, "parameters": {"type": "object", "properties": {}}},
+            })
+        return out
+
+    def read_resource(self, uri: str) -> tuple[bool, str]:
+        """resources/read：contents[].text 拼接；uri 不在清单时直接返回错误。"""
+        known = {r.uri for r in self.resources}
+        if known and uri not in known:
+            return False, f"[error] 资源不在服务器清单里: {uri}"
+        result = self._request("resources/read", {"uri": uri}, timeout=CALL_TIMEOUT)
+        parts = [str(c.get("text", "")) for c in (result.get("contents") or []) if isinstance(c, dict)]
+        text = "\n".join(p for p in parts if p)
+        if not text:
+            return False, f"[error] 资源 {uri} 返回空内容（可能是二进制，MCP blob 暂不支持）"
+        return True, text
+
+    def get_prompt(self, name: str, args: dict | None = None) -> tuple[bool, str]:
+        """prompts/get：messages[].content.text 拼接为技能正文。"""
+        prompt = next((p for p in self.prompts if p.name == name), None)
+        if prompt is None:
+            return False, f"[error] 服务器 {self.name} 没有提示词 {name}"
+        result = self._request("prompts/get", {"name": name, "arguments": args or {}}, timeout=CALL_TIMEOUT)
+        parts = [
+            str(m.get("content", {}).get("text", ""))
+            for m in (result.get("messages") or [])
+            if isinstance(m, dict) and isinstance(m.get("content"), dict)
+        ]
+        text = "\n\n".join(p for p in parts if p)
+        return (True, text) if text else (False, f"[error] 提示词 {name} 返回空内容")
 
     def call(self, tool: str, args: dict) -> tuple[bool, str]:
         """按裸工具名调用，返回 (ok, text)。content[].text 拼接；isError 转 [error]。"""
@@ -417,8 +527,35 @@ class MCPManager:
     def tool_names(self) -> set[str]:
         return {t.qualified for c in self.clients.values() for t in c.tools}
 
+    def all_prompt_specs(self) -> list[dict]:
+        """全部服务器的提示词，换算成本地技能同构的规格（供技能索引并入）。"""
+        return [
+            {"name": f"{p.server}/{p.name}", "description": p.description, "mcp_prompt": True}
+            for c in self.clients.values() for p in c.prompts
+        ]
+
+    def all_resource_specs(self) -> list[dict]:
+        """全部服务器的资源（供系统提示索引行）。"""
+        return [
+            {"qualified": r.qualified, "uri": r.uri, "name": r.name, "description": r.description, "mime": r.mime_type}
+            for c in self.clients.values() for r in c.resources
+        ]
+
+    def get_prompt(self, indexed_name: str) -> tuple[bool, str]:
+        """技能索引名 "<server>/<prompt>" → prompts/get。供 skill_read 分流。"""
+        server, sep, prompt = indexed_name.partition("/")
+        if not sep:
+            return False, f"[error] MCP 提示词名应为 <服务器>/<名字>: {indexed_name}"
+        client = self.clients.get(server)
+        if client is None:
+            return False, f"[error] MCP 服务器 {server} 未连接"
+        try:
+            return client.get_prompt(prompt, {})
+        except Exception as exc:  # noqa: BLE001
+            return False, f"[error] 提示词拉取失败: {exc}"
+
     def call(self, qualified: str, args: dict) -> tuple[bool, str]:
-        """按限定名 mcp__<server>__<tool> 分发。未知名/死亡服务器返回 [error]。"""
+        """按限定名 mcp__<server>__<tool|res_xxx> 分发。未知名/死服务器返回 [error]。"""
         if not qualified.startswith(MCP_PREFIX):
             return False, f"[error] 不是 MCP 工具名: {qualified}"
         rest = qualified[len(MCP_PREFIX):]
@@ -432,6 +569,15 @@ class MCPManager:
         if client.dead_reason:
             return False, f"[error] MCP 服务器 {server} 已不可用: {client.dead_reason}"
         try:
+            if tool.startswith(RES_TOOL_PREFIX):
+                # 资源读工具：限定名后半是资源 uri 的转写；拿清单里匹配的那个资源读
+                wanted = tool[len(RES_TOOL_PREFIX):]
+                for resource in client.resources:
+                    import re as _re
+
+                    if _re.sub(r"[^\w]+", "_", resource.uri).strip("_") == wanted:
+                        return client.read_resource(resource.uri)
+                return False, f"[error] 资源不在清单里: {tool}"
             return client.call(tool, args)
         except Exception as exc:  # noqa: BLE001 - 服务器异常不能打断主循环
             return False, f"[error] MCP 调用失败: {exc}"

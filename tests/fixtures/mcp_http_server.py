@@ -39,6 +39,23 @@ SESSIONS: set[str] = set()
 LOCK = threading.Lock()
 NEXT_SESSION = [1000]
 
+PROMPTS = [
+    {
+        "name": "deploy-check",
+        "description": "HTTP 部署检查提示词",
+        "arguments": [{"name": "env", "description": "目标环境"}],
+    },
+]
+
+RESOURCES = [
+    {
+        "uri": "config://defaults",
+        "name": "defaults",
+        "description": "HTTP 服务器默认配置",
+        "mimeType": "application/json",
+    },
+]
+
 
 def _handle_call(tool: str, args: dict, session: str):
     if tool == "echo":
@@ -94,9 +111,28 @@ class Handler(BaseHTTPRequestHandler):
 
         # 计算结果
         if method == "initialize":
-            result = {"protocolVersion": "2024-11-05", "capabilities": {}, "serverInfo": {"name": "http-test", "version": "1.0"}}
+            result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "prompts": {}, "resources": {}}, "serverInfo": {"name": "http-test", "version": "1.0"}}
         elif method == "tools/list":
             result = {"tools": TOOLS}
+        elif method == "prompts/list":
+            result = {"prompts": PROMPTS}
+        elif method == "prompts/get":
+            env = (msg.get("params", {}).get("arguments") or {}).get("env", "")
+            result = {"messages": [{"role": "user", "content": {"type": "text", "text": f"部署前检查清单（环境：{env or '未指定'}）：测试绿 / 版本号同步 / tag 已打"}}]}
+        elif method == "resources/list":
+            result = {"resources": RESOURCES}
+        elif method == "resources/read":
+            uri = msg.get("params", {}).get("uri", "")
+            if uri == "config://defaults":
+                result = {"contents": [{"uri": uri, "mimeType": "application/json", "text": '{"timeout": 30, "retries": 2}'}]}
+            else:
+                body = json.dumps({"jsonrpc": "2.0", "id": rid, "error": {"code": -32002, "message": f"Unknown resource: {uri}"}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(f"event: message\ndata: {body.decode()}\n\n".encode())
+                return
         elif method == "tools/call":
             params = msg.get("params", {}) or {}
             result = _handle_call(params.get("name", ""), params.get("arguments", {}) or {}, session)

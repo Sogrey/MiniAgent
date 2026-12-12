@@ -1391,5 +1391,101 @@ class MCPHTTPTests(unittest.TestCase):
             manager.close()
 
 
+class MCPPromptsResourcesTests(unittest.TestCase):
+    """v0.5.2：服务器提示词并入技能索引（skill_read 统一入口）、资源只读分发。"""
+
+    SERVER = Path(__file__).resolve().parent / "fixtures" / "mcp_echo_server.py"
+
+    def setUp(self) -> None:
+        self.env = Env()
+        import json as _json
+        import sys as _sys
+
+        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_json.dumps({"mcp_servers": {
+            "demo": {"command": _sys.executable, "args": [str(self.SERVER)]}
+        }}), encoding="utf-8")
+        self.cfg = Config(workspace=self.env.workspace, session_root=self.env.root / "sessions",
+                          auto_approve=True, stream=True)
+        self.env.cfg = self.cfg
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _loop(self, script):
+        llm = FakeLLM(script)
+        return AgentLoop(
+            self.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+
+    def test_prompts_listed_and_merged_into_skill_index(self):
+        from miniagent import mcp as mcp_mod
+        from miniagent import skills as skills_mod
+
+        manager = mcp_mod.MCPManager(self.env.workspace)
+        manager.start_all()
+        try:
+            self.assertEqual(len(manager.clients["demo"].prompts), 1)
+            index = skills_mod.mcp_prompt_index(manager)
+            self.assertIn("demo/code-review", index)
+            self.assertIn("代码审查", index)
+        finally:
+            manager.close()
+
+    def test_skill_read_pulls_server_prompt(self):
+        """模型用同一个 skill_read 拉 MCP 提示词；系统提示里两种技能同张索引。"""
+        loop = self._loop([
+            {"tool": ("skill_read", {"name": "demo/code-review"})},
+            {"text": "已按审查提示词准备就绪。"},
+        ])
+        try:
+            answer = loop.run("审查一下")
+            self.assertIn("就绪", answer)
+            tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+            self.assertTrue(any("服务器提示词 demo/code-review" in t and "逐项审查" in t for t in tool_msgs), tool_msgs)
+            sys_prompt = loop.messages[0]["content"]
+            self.assertIn("demo/code-review", sys_prompt)   # 服务器索引段
+            self.assertIn("skill_read", sys_prompt)
+        finally:
+            loop.close()
+
+    def test_resources_exposed_as_readonly_tools(self):
+        from miniagent import mcp as mcp_mod
+
+        manager = mcp_mod.MCPManager(self.env.workspace)
+        manager.start_all()
+        try:
+            names = [s["function"]["name"] for s in manager.schemas()]
+            self.assertTrue(any("res_docs_readme" in n for n in names), names)
+            # 资源读工具是零参 schema
+            res_schema = next(s for s in manager.schemas() if "res_docs_readme" in s["function"]["name"])
+            self.assertEqual(res_schema["function"]["parameters"], {"type": "object", "properties": {}})
+            # 读取返回资源正文
+            ok, text = manager.call(res_schema["function"]["name"], {})
+            self.assertTrue(ok)
+            self.assertIn("能力矩阵测试服务器", text)
+            # 不在清单的资源 → [error]
+            ok, text = manager.call("mcp__demo__res_none", {})
+            self.assertFalse(ok)
+            # 资源读工具属 MCP 权限面（默认逐次确认）
+            decision = Policy(self.env.workspace, auto_approve=False).check(res_schema["function"]["name"], {})
+            self.assertTrue(decision.requires_approval)
+        finally:
+            manager.close()
+
+    def test_resources_index_in_system_prompt(self):
+        loop = self._loop([{"text": "知道了。"}])
+        try:
+            loop.run("看下有什么")
+            sys_prompt = loop.messages[0]["content"]
+            self.assertIn("MCP 资源", sys_prompt)
+            self.assertIn("mcp__demo__res_docs_readme", sys_prompt)
+            self.assertIn("服务器内置 README", sys_prompt)
+        finally:
+            loop.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -658,22 +658,36 @@ tool(
 
 
 def skill_read(ctx: ToolContext, name: str) -> ToolResult:
-    """拉取技能方法论正文（渐进披露：系统提示只给了名字和一句话描述）。"""
+    """拉取技能方法论正文（渐进披露：系统提示只给了名字和一句话描述）。
+
+    两种来源同一个入口：本地 SKILL.md，或 MCP 服务器的 prompts
+    （名字带 <server>/<提示词> 前缀，由 AgentLoop 注入的 mcp 管理器分流）。
+    """
     from . import skills as sk
 
     loaded = ctx.skills or []
     skill = sk.find_skill(loaded, name)
-    if skill is None:
-        available = "、".join(s.name for s in loaded) or "（无技能，目录 .mini-agent/skills/ 为空）"
-        raise ToolError(f"技能不存在: {name}。可用技能：{available}")
-    body = skill.body
-    if not body:
-        raise ToolError(f"技能文件读不到或为空: {skill.path}")
-    return ToolResult(
-        True,
-        f"# 技能 {skill.name}\n\n{body}",
-        {"skill": skill.name},
-    )
+    if skill is not None:
+        body = skill.body
+        if not body:
+            raise ToolError(f"技能文件读不到或为空: {skill.path}")
+        return ToolResult(
+            True,
+            f"# 技能 {skill.name}\n\n{body}",
+            {"skill": skill.name},
+        )
+    # 本地技能没有 → 服务器提示词（名字形如 server/prompt）
+    if ctx.mcp is not None and "/" in name:
+        ok, text = ctx.mcp.get_prompt(name)
+        if ok:
+            return ToolResult(True, f"# 服务器提示词 {name}\n\n{text}", {"skill": name})
+        raise ToolError(text or f"提示词不存在: {name}")
+    available = "、".join(s.name for s in loaded) or "（无技能，目录 .mini-agent/skills/ 为空）"
+    if ctx.mcp is not None:
+        specs = ctx.mcp.all_prompt_specs()
+        if specs:
+            available += "；服务器提示词：" + "、".join(s["name"] for s in specs)
+    raise ToolError(f"技能不存在: {name}。可用技能：{available}")
 
 
 tool(
