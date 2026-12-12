@@ -1022,5 +1022,84 @@ class SkillReadToolTests(unittest.TestCase):
         self.assertTrue(any("技能不存在" in t and "deploy" in t for t in tool_msgs), tool_msgs)
 
 
+class ProjectPermissionTests(unittest.TestCase):
+    """项目级权限规则：.mini-agent/settings.json 的 permissions.allow / deny。"""
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _write_settings(self, allow=None, deny=None, raw=None):
+        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if raw is not None:
+            path.write_text(raw, encoding="utf-8")
+            return
+        import json as _json
+        data = {"permissions": {}}
+        if allow is not None:
+            data["permissions"]["allow"] = allow
+        if deny is not None:
+            data["permissions"]["deny"] = deny
+        path.write_text(_json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_roadmap_acceptance_deny_git_push(self):
+        """验收标准原题：项目放 deny: run_shell *git push*，clone 即生效。"""
+        self._write_settings(deny=["run_shell *git push*"])
+        policy = Policy(self.env.workspace, auto_approve=True)
+        decision = policy.check("run_shell", {"command": "git push origin main"})
+        self.assertFalse(decision.allowed)
+        self.assertIn("项目权限规则", decision.reason)
+        self.assertIn("git push", decision.reason)
+
+    def test_deny_bare_tool_name_matches_all(self):
+        self._write_settings(deny=["edit_file"])
+        policy = Policy(self.env.workspace, auto_approve=True)
+        self.assertFalse(policy.check("edit_file", {"path": "a.py", "old_string": "x", "new_string": "y"}).allowed)
+        self.assertFalse(policy.check("edit_file", {"path": "src/b.py", "old_string": "x", "new_string": "y"}).allowed)
+
+    def test_deny_overrides_allow(self):
+        self._write_settings(allow=["run_shell"], deny=["run_shell *push*"])
+        policy = Policy(self.env.workspace, auto_approve=True)
+        self.assertTrue(policy.check("run_shell", {"command": "ls"}).allowed)
+        self.assertFalse(policy.check("run_shell", {"command": "git push"}).allowed)
+
+    def test_allow_skips_approval_but_not_hard_deny(self):
+        self._write_settings(allow=["edit_file src/**", "run_shell"])
+        policy = Policy(self.env.workspace, auto_approve=False)
+        # allow：不询问
+        self.assertTrue(policy.check("edit_file", {"path": "src/a.py", "old_string": "x", "new_string": "y"}).allowed)
+        self.assertFalse(policy.check("edit_file", {"path": "src/a.py", "old_string": "x", "new_string": "y"}).requires_approval)
+        # 非 allow 命中的路径仍走默认（询问）
+        self.assertTrue(policy.check("edit_file", {"path": "docs/a.md", "old_string": "x", "new_string": "y"}).requires_approval)
+        # allow 不能越过硬拒绝：内置 rm -rf / 仍拒
+        self.assertFalse(policy.check("run_shell", {"command": "rm -rf /"}).allowed)
+        self.assertTrue(policy.check("run_shell", {"command": "rm -rf /"}).hard_deny)
+
+    def test_allow_cannot_override_read_only(self):
+        self._write_settings(allow=["edit_file"])
+        policy = Policy(self.env.workspace, auto_approve=True, read_only=True)
+        self.assertFalse(policy.check("edit_file", {"path": "a.py", "old_string": "x", "new_string": "y"}).allowed)
+
+    def test_bad_json_and_bad_shapes_silent(self):
+        self._write_settings(raw="{not json")
+        policy = Policy(self.env.workspace, auto_approve=False)
+        self.assertTrue(policy.check("edit_file", {"path": "a.py", "old_string": "x", "new_string": "y"}).requires_approval)
+        # permissions 字段不是 dict / 列表项不是 str 也不炸
+        self._write_settings(raw='{"permissions": {"allow": "edit_file", "deny": [1, 2]}}')
+        policy = Policy(self.env.workspace)
+        self.assertTrue(policy.check("run_shell", {"command": "ls"}).allowed)
+
+    def test_rule_matches_unit(self):
+        from miniagent.policy import _rule_matches
+        self.assertTrue(_rule_matches("run_shell *git push*", "run_shell", "git push origin main"))
+        self.assertFalse(_rule_matches("run_shell *git push*", "run_shell", "git status"))
+        self.assertFalse(_rule_matches("run_shell *git push*", "edit_file", "git push"))
+        self.assertTrue(_rule_matches("read_file", "read_file", "任何路径"))
+        self.assertTrue(_rule_matches("", "run_shell", "ls") is False)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
