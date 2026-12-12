@@ -1281,5 +1281,115 @@ class MCPTests(unittest.TestCase):
             loop.close()
 
 
+class MCPHTTPTests(unittest.TestCase):
+    """MCP StreamableHTTP：SSE 解析、会话头回带、错误路径。
+
+    服务器是 tests/fixtures/mcp_http_server.py——stdlib http.server 起本地端口。
+    """
+
+    SERVER = Path(__file__).resolve().parent / "fixtures" / "mcp_http_server.py"
+
+    def setUp(self) -> None:
+        self.env = Env()
+        import subprocess as _sp
+        import sys as _sys
+
+        self.proc = _sp.Popen(
+            [_sys.executable, "-X", "utf8", str(self.SERVER), "0"],
+            stdout=_sp.PIPE, stderr=_sp.DEVNULL, text=True, encoding="utf-8",
+        )
+        self.port = int(self.proc.stdout.readline().strip())
+
+    def tearDown(self) -> None:
+        self.proc.terminate()
+        self.proc.wait(timeout=5)
+        self.env.close()
+
+    def _settings(self):
+        import json as _json
+
+        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_json.dumps({"mcp_servers": {
+            "web": {"url": f"http://127.0.0.1:{self.port}/mcp"}
+        }}), encoding="utf-8")
+
+    def test_http_handshake_and_session(self):
+        self._settings()
+        from miniagent import mcp as mcp_mod
+
+        manager = mcp_mod.MCPManager(self.env.workspace)
+        manager.start_all()
+        try:
+            self.assertIn("web", manager.clients)
+            client = manager.clients["web"]
+            self.assertEqual(len(client.tools), 4)
+            self.assertTrue(client.session_id, "应从 initialize 响应头拿到会话 ID")
+            # 会话头确实回带：session_id 工具返回的就是握手拿到的 ID
+            ok, text = manager.call("mcp__web__session_id", {})
+            self.assertTrue(ok)
+            self.assertEqual(text, client.session_id)
+        finally:
+            manager.close()
+
+    def test_http_call_sse_with_noise(self):
+        """SSE 响应里先推通知再推结果：客户端按 id 取响应。"""
+        self._settings()
+        from miniagent import mcp as mcp_mod
+
+        manager = mcp_mod.MCPManager(self.env.workspace)
+        manager.start_all()
+        try:
+            ok, text = manager.call("mcp__web__echo", {"text": "你好 HTTP"})
+            self.assertTrue(ok)
+            self.assertEqual(text, "http-echo: 你好 HTTP")
+            ok, text = manager.call("mcp__web__add", {"a": 1234, "b": 5678})
+            self.assertTrue(ok)
+            self.assertEqual(text, "6912")
+            ok, text = manager.call("mcp__web__fail", {"message": "炸了"})
+            self.assertFalse(ok)
+            self.assertTrue(text.startswith("[error]"))
+        finally:
+            manager.close()
+
+    def test_http_config_normalization(self):
+        """配置归一：type=http / 裸 url 都识别；坏 URL 忽略。"""
+        import json as _json
+
+        from miniagent import mcp as mcp_mod
+
+        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_json.dumps({"mcp_servers": {
+            "a": {"type": "http", "url": "http://127.0.0.1:1/mcp"},
+            "b": {"url": "http://127.0.0.1:2/mcp"},          # 无 type，有 url → http
+            "c": {"url": "ftp://x"},                          # 非 http 协议忽略
+            "d": {"command": "echo"},                         # 无 type 无 url 有 command → stdio
+            "e": {},                                          # 什么都没有忽略
+        }}, ensure_ascii=False), encoding="utf-8")
+        cfg = mcp_mod.load_mcp_config(self.env.workspace)
+        self.assertEqual(cfg["a"]["transport"], "http")
+        self.assertEqual(cfg["b"]["transport"], "http")
+        self.assertNotIn("c", cfg)
+        self.assertEqual(cfg["d"]["transport"], "stdio")
+        self.assertNotIn("e", cfg)
+
+    def test_http_dead_server_tolerated(self):
+        self._settings()
+        # 先弄死服务器：连接必然失败但不抛异常
+        self.proc.terminate()
+        self.proc.wait(timeout=5)
+        from miniagent import mcp as mcp_mod
+
+        manager = mcp_mod.MCPManager(self.env.workspace)
+        failures = manager.start_all()
+        try:
+            self.assertEqual(manager.clients, {})
+            self.assertEqual(len(failures), 1)
+            self.assertIn("web", failures[0])
+        finally:
+            manager.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
