@@ -1,0 +1,559 @@
+# MiniAgent
+
+[![](https://img.shields.io/badge/简体中文点击这里-orange.svg)](README.md)
+
+[![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#changelog)
+[![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
+[![tests](https://img.shields.io/badge/tests-227%20passing-brightgreen.svg)](#tests)
+
+A **zero-dependency** command-line coding agent skeleton, built to take apart the
+core of "agent programming" and look inside: Agent Loop, tool layer (ACI),
+context compression, permission sandbox, session checkpoints.
+
+It is not a product — it is a field you can experiment in. Swap the model for any
+OpenAI-compatible endpoint (TeleAI MaaS, DeepSeek, Qwen, Ollama, vLLM) and it
+runs; swap the tools for your domain's tools, and you can validate the
+orchestration hypothesis of a "domain agent".
+
+The terminal UI is also hand-rolled — no prompt_toolkit / rich / readline:
+a bordered input box (Enter to send, Ctrl/Shift+Enter for newline, CJK soft
+wrap, Tab completion menu, history, freezes into a user message card on submit),
+streaming Markdown, CJK hanging indent, code-block syntax highlighting, and a
+collapsible reasoning panel — all in `miniagent/editor.py`, `markdown.py`,
+`highlight.py`, and `theme.py`.
+
+Three levels of memory: in-window auto compression (keeps the task header plus
+the recent window when over budget), session snapshots (restore with
+`--resume`), and cross-conversation long-term memory (`.mini-agent/memory/`:
+a MEMORY.md the model can append to, plus automatic per-day session logs;
+injected into every new conversation; chit-chat is rejected, duplicates
+skipped). See [docs/architecture.md](docs/architecture.md) (Chinese) for details.
+
+On Windows, raw key events (`ReadConsoleInputW`) distinguish `Ctrl+Enter` from
+plain Enter — character-layer terminals translate both into `\r`; only
+keycode + modifier state is reliable. Falls back automatically when no console
+is available.
+
+## Quick Start
+
+Requires Python 3.10+, no dependencies to install.
+
+```bash
+git clone <repo> && cd mini-agent
+
+# 1) Configure the model (pick one)
+cp config.example.json config.json   # then fill in api_key (config.json is git-ignored)
+export MINIAGENT_API_KEY=sk-xxx      # or use env vars (higher priority than the file)
+export MINIAGENT_BASE_URL=https://api.example.com/v1   # OpenAI by default
+export MINIAGENT_MODEL=qwen3-coder-plus
+
+# 2) Interactive
+python -m miniagent -C /path/to/repo
+
+# config.json is expected next to the run directory; use --config if it lives elsewhere
+python -m miniagent --config config.json -C /path/to/repo
+
+# 3) One-shot execution (for CI)
+python -m miniagent --config config.json -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
+
+# 4) Read-only / plan mode: look but don't touch
+python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the auth flow of this project"
+```
+
+> `config.example.json` is a secret-free sample; `config.json` holds real keys
+> and is excluded via `.gitignore`. Configs at the legacy path
+> `.agent/config.json` are still read (backward compatible). Session data lives
+> under `.agent/sessions/`.
+
+### Configuration Reference
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `base_url` | OpenAI official | OpenAI-compatible endpoint (TeleAI MaaS / DeepSeek / Qwen / Ollama / vLLM) |
+| `model` | gpt-4o-mini | Model name |
+| `api_key` | empty | Secret; env vars `MINIAGENT_API_KEY` / `OPENAI_API_KEY` take priority |
+| `temperature` | 0.1 | Sampling temperature |
+| `timeout` | 120 | Per-request timeout (seconds) |
+| `stream` | true | Streaming output; disable with `--no-stream` |
+| `max_turns` | 40 | Max tool-call turns per task |
+| `context_budget_tokens` | 96000 | Estimated tokens over this triggers auto compression |
+| `keep_recent_tokens` | 24000 | Recent window kept during compression |
+| `max_output_chars` | 12000 | Char cap per tool result entering context (head 60% + tail 40%) |
+| `shell` | auto | Empty picks PowerShell / bash per platform |
+| `allow_outside_workspace` | false | Allow paths outside the workspace (each access still confirmed) |
+| `auto_approve` | false | Auto-approve writes and routine commands (high-risk commands still confirmed one by one); `--yes` |
+| `read_only` | false | Read-only / plan mode, no writes or mutating commands; `--plan` |
+| `deny_globs` | see sample | Sensitive-path rules; matches are hard-denied for read and write |
+| `session_root` | .agent/sessions | Session data directory (relative paths resolve against the workspace) |
+| `subagent_enabled` | true | Allow the main agent to dispatch read-only subagents via `task` |
+| `subagent_max_turns` | 15 | The subagent's own turn budget (independent of the main loop) |
+| `subagent_max_tokens_chars` | 4000 | Char cap of the subagent summary fed back to the main context |
+| `default_hooks` | auto | Zero-config default hooks (verification loop): auto = don't inject if the user configured hooks; on = always append; off = disabled |
+
+Fields starting with `_` are comments and ignored; other unknown fields are
+reported as ignored at startup.
+
+Slash commands: typing `/` auto-opens the command menu (with descriptions,
+filters as you type, ↑↓ to select, Enter to accept, Esc to close); matching is
+not prefix-only — `/cst` hits `/cost` (subsequence fuzzy matching, prefix hits
+always rank first); ↑↓ browses history.
+
+**Input box keys**: Enter sends; Ctrl+Enter (or Shift+Enter) inserts a newline
+for multi-line messages; Ctrl-C clears input or interrupts the current turn;
+Ctrl-D exits; typing `/` auto-opens the command menu (Tab also works).
+
+```text
+/help     command list      /clear    clear context
+/compact  compress now      /undo     undo last file change
+/cost     token usage       /todo     show task list
+/config   current config    /model    view or switch model
+/plan     read-only mode    /auto     auto-approve toggle
+/skills   skill list        /skill    run with a named skill
+/mcp      server list       /mcp srv  do things with a server
+/think    reasoning toggle  /exit     exit (Ctrl-D)
+```
+
+### Hooks: Making Verification a Mechanism
+
+Configure lifecycle hooks in `.mini-agent/settings.json` — e.g. force tests
+after every code change:
+
+```json
+{
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "matcher": "edit_file",
+      "command": "pytest -q {path}"
+    }
+  ]
+}
+```
+
+Five events: `PreToolUse` / `PostToolUse` / `Stop` / `UserPromptSubmit` /
+`SessionStart`. Template variables: `{tool}` `{path}` `{command}` `{session}`
+`{cwd}`. Exit-code semantics: 2 = block (reason fed back to the model);
+1 = proceed + stderr fed back; 0 = silent. Crashes or timeouts (30s) are
+treated as 1 and never break the main loop; zero overhead with no
+configuration.
+
+### MCP: Plugging into the External Tool Ecosystem
+
+Configure MCP servers in `.mini-agent/settings.json` (stdio local subprocess or
+StreamableHTTP remote) and their tools appear in the model's tool table:
+
+```json
+{
+  "mcp_servers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    },
+    "memory": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer xxx"}
+    }
+  }
+}
+```
+
+Both transports share one format: `command` means stdio; `url` (or
+`type: "http"`) means StreamableHTTP — responses are parsed as JSON or SSE,
+auth headers pass through, and Mcp-Session-Id is automatically replayed.
+Servers may also provide **prompts** (indexed alongside local skills, fetched
+via the same skill_read, named `<server>/<prompt>`) and **resources** (each
+resource becomes a zero-argument read-only tool `mcp__<server>__res_<name>`).
+Once connected, tools register with qualified names like
+`mcp__filesystem__read_text_file`; calls go through the same approval pipeline
+as built-in tools (confirmed per call by default; project permission rules like
+`mcp__filesystem__*` can allow a whole group) and the same output truncation.
+Server crashes/timeouts never break the main loop; subagent sessions do not
+connect to external servers.
+
+`/mcp` lists all configured servers (connected ones with tool/prompt/resource
+counts, failed ones with reasons); `/mcp <server> [task]` pins that server as
+the primary for the task (e.g. `/mcp demo echo a hello`); `/mcp de<Tab>`
+completes server names; with nothing configured it points you to
+`/skill mcp-setup` for guided setup.
+
+### Plugins: Packing a Team Workflow into One Directory
+
+A plugin = a container of existing building blocks; drop it in and everything
+takes effect (`.mini-agent/plugins/<name>/` or `--plugin <path>`):
+
+```
+.mini-agent/plugins/release/
+  manifest.json        # {"name": "release", "description": "release flow", "mcp_servers": {...}, "hooks": [...], "permissions": {...}}
+  skills/…/SKILL.md    # skills (same-name plugin wins: team conventions override personal)
+  commands/*.md         # slash commands (same-name plugin wins)
+```
+
+Hooks and MCP servers use append semantics (workspace first, plugin after);
+permission denies all take effect, allows can skip per-call confirmation; a
+broken plugin is skipped entirely without breaking startup.
+
+### File Commands: Team Conventions Without Code Changes
+
+Drop a markdown file into `.mini-agent/commands/` and it becomes a slash
+command:
+
+```markdown
+---
+description: Deploy to a given environment
+---
+
+Please deploy the {env} environment; run tests first, then push images.
+```
+
+Type `/deploy staging` and go; built-in commands win name collisions; the
+auto-opened command menu lists file commands too.
+
+### Session Management
+
+- `/sessions` lists past sessions (time + first-user-message summary, new → old)
+- Restore: `miniagent --resume <index-or-ID>` (index = the /sessions list
+  number); typing `--resume <ID>` directly in the chat box works the same —
+  intercepted in place, confirmed with a prompt, then switches sessions; never
+  sent to the model
+- Fork: `/fork <index-or-ID>` copies the snapshot and opens a new exploration
+  route from that point; the original is untouched
+
+## Implemented Mechanisms
+
+| Mechanism | Description |
+| --- | --- |
+| Agent Loop | Streaming output → tool_calls → execute → feed back → repeat until no more tool calls |
+| Tools | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** (12 total) |
+| Permissions | deny > ask > allow; hard denials, per-call confirmation for high risk, workspace path sandbox, sensitive-file rules, **project-level rules** (settings.json permissions, effective on clone) |
+| Context | Token estimation, head/tail truncation of tool output, compression by "indivisible units", orphan tool_call cleanup |
+| Memory | Three levels: in-window compression → session snapshots `--resume` → cross-conversation long-term memory (MEMORY.md + daily logs, auto-injected into new conversations, chit-chat rejected); logs flushed per turn (kill-safe), recording only task/action/result, no noise |
+| **Hooks** | 5 lifecycle hooks: PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart; exit 2 blocks, 1 feeds back, 0 silent; crashes/timeouts never break the main loop; zero overhead with no config |
+| **File commands** | `.mini-agent/commands/*.md` loaded as slash commands, frontmatter description + positional-arg templates; built-ins win name collisions |
+| **Sessions** | `/sessions` list (summaries), `--resume <index-or-ID>`, chat-box `--resume` (confirmed switch), `/fork` snapshot fork |
+| Session internals | JSONL event log, message snapshots, `--resume`, file-level checkpoints and `/undo` |
+| Input box | Bordered card, Enter to send, Ctrl/Shift+Enter newline (raw key events on Windows), CJK soft wrap, Tab completion menu, ↑↓ history, freezes into user card on submit; hint line with operation tips on the left and the current workspace path on the right (middle-ellipsized when long, right-aligned to the box); **typing / auto-opens the command menu + subsequence fuzzy matching** (/cst hits /cost, prefix first) |
+| Rendering | Markdown headings/lists/quotes/code blocks, code syntax highlighting (py/js/ts/json/bash), reasoning shown directly in light gray (default; `/think off` to silence), consecutive same-tool calls merged into a tree (`● Read × 3` + ├/└) |
+| Degradation guards | Malformed JSON params, tool exceptions, repeated calls, model call failures, hook crashes — none of them kill the process |
+| **Post-write sanity check** | After write/edit of .py files, a built-in compile syntax check runs and feeds back a [verify] hint on failure so the model fixes it next turn |
+| **Default hooks** | Zero-config verification loop: when tests/ exists, a Stop hook is auto-injected so the model runs the full suite before claiming done (pytest if available, else stdlib unittest); failures convert to a block that forces continued fixes. With a ruff config present, every .py rewrite gets an instant lint. Three levels via `default_hooks`; user configuration always wins |
+| **Turn snapshots** | A snapshot before every conversational turn; /tree lists nodes; /rewind (index optional, defaults to the latest turn, repeat to step back), by default replays file writes in reverse (with confirmation), chat-only mode rolls back just the conversation; new files are check pointed too, so you can undo fully |
+| **Subagents** | `task(description, agent_type)` dispatches read-only subagents: explore (survey and summarize) and review (cross-examination, automatically gets this session's change list, returns APPROVE / REQUEST_CHANGES + P0-P2 grading); whitelisted tools, no shell/network/nesting, independent messages and session directories, 15-turn budget; explore measured main context 19.0k → 6.5k tokens |
+| System prompt | Working style, tool usage, memory discipline, AGENTS.md project conventions |
+| **Skills** | `.mini-agent/skills/<name>/SKILL.md` registers a methodology; the system prompt injects only a one-line index, `skill_read` pulls the body on demand (progressive disclosure, costs no tokens when unused); `/skills` to view |
+| **MCP** | stdio + StreamableHTTP dual transport: configure external servers in settings.json `mcp_servers`, tools auto-register as `mcp__<server>__<tool>` (npx-launched servers work too); calls go through the same approval/truncation pipeline as built-in tools, confirmed per call by default; server crashes never break the main loop; subagents don't touch MCP; `/mcp` to view and pin servers (guided to /skill mcp-setup when unconfigured) |
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+All 227 cases run offline (kernel covers policy incl. project-level permissions /
+tools / compression / memory / hooks and default hooks / type-check hooks /
+auto-review gate / subagents and reviewer isolation / Skills and /skill / full
+MCP incl. the /mcp command / plugin building blocks; evals cover trace
+archiving and replay; phase 1 covers file commands / session management /
+WebFetch; UI covers input-box redraw without drift, soft wrap and scrolling,
+terminal-emulation verification, Markdown layout, syntax highlighting, command
+completion (fuzzy + auto menu), reasoning state, tool tree merging, and
+Enter/newline key translation, hint-line left/right layout and middle
+ellipsis) — no API key needed. Non-TTY environments (pipes, CI) fall back to
+`input()`; `--no-color` or `NO_COLOR` disables all color.
+
+## Layout
+
+```
+miniagent/
+  cli.py       CLI and REPL
+  loop.py      Agent Loop, system prompt, approval
+  llm.py       OpenAI-compatible client (SSE / tool_calls)
+  tools.py     Tool implementations and JSON schemas
+  policy.py    Permissions and path sandbox
+  context.py   Token estimation, truncation, compression, protocol cleanup
+  session.py   Sessions, event log, checkpoints
+  config.py    Config loading
+  memory.py    Cross-conversation long-term memory (MEMORY.md + daily logs)
+  subagent.py  Read-only subagents (whitelisted tools, turn budget, summary feedback)
+  skills.py    Progressive skill disclosure (builtin fallbacks + workspace index + on-demand skill_read)
+  plugins.py   Plugins (manifest + five building blocks: commands/skills/hooks/mcp/permissions)
+  builtin_skills/ Built-in skills (skill-creator / mcp-setup, shipped with the package, overridable)
+  mcp.py       MCP client (stdio + StreamableHTTP dual transport, dynamic registration, lifecycle)
+  hooks.py     Lifecycle hooks (5 events, exit-code semantics, zero overhead)
+  tui.py       Terminal output layer (banner, tool lines, reasoning state, footer)
+  theme.py     Colors, wide-char widths, wrapping
+  markdown.py  Streaming Markdown rendering
+  highlight.py Code-block syntax highlighting
+  editor.py    Input box (borders, raw key events, completion menu, history, soft wrap)
+  commands.py  Slash command table and completion
+```
+
+## Changelog
+
+> The changelog below is a summary of each release; the authoritative,
+> detailed log is in the Chinese [README.md](README.md#更新日志).
+
+### 0.6.4 (2026-12-13)
+
+- Fixed a real-usage bug: the startup hint "use --resume <id> to continue" got
+  typed into the chat box verbatim, the message went to the model, which then
+  went hunting for session files and repeatedly requested shell permissions —
+  a local job the model should never do. Fix: `--resume` typed in the chat box
+  is intercepted in place (bare / with ID / with a trailing "continue" / `=`
+  form all recognized) and switches sessions without involving the model
+- Confirmation before switching: chat-box input is a "guessed intent" (typo
+  risk), so the target session summary and cost (current session gets closed)
+  are shown for a y/n confirm (matching /rewind conventions); the CLI startup
+  flag `miniagent --resume <id>` is explicit user intent and still restores
+  directly without asking — the two entrances now behave distinctly
+- Startup hint and session-management docs updated for both entrances;
+  tests 226 → 227
+
+### 0.6.3 (2026-12-13)
+
+- Typing `/` auto-opens the command menu (no Tab needed): command name +
+  description, filters as you type, backspace refreshes too, automatically
+  collapses when entering the argument zone (space); ↑↓ select, Enter accept,
+  Esc close, Tab manual completion still works; auto mode only triggers in the
+  command zone and never disturbs argument input
+- Subsequence fuzzy matching: not prefix-limited — `/cst` hits `/cost`, `/xit`
+  hits `/exit`; prefix hits always rank first, the rest sort by match tightness
+  (contiguous runs, first-char hit); /skill, /mcp argument zones and file
+  command completion upgraded in sync
+- Fixed the flaky real-mypy test failure: two writes with identical byte
+  counts (x: str → x: int, both 75 bytes) made mypy's incremental cache take
+  the (mtime, size) fast-trust path and treat the file as unchanged — same
+  timestamps hit a stale cache and returned the old error (100% reproducible
+  via utime); tests now bump mtime forward after fixing the file
+- MCP clientInfo.version synced to 0.6.3; tests 216 → 226
+
+### 0.6.2 (2026-12-13)
+
+- `/mcp` slash command: without arguments lists all configured servers
+  (connected ones with tool/prompt/resource counts, failed ones with reasons
+  and a ○ mark); `/mcp <server> [task]` pins that server as primary for the
+  task (build_mcp_prompt expands the tool list, truncating past 12 with a
+  count; resources included); `/mcp de<Tab>` completes server names
+  (settings.json layer; description shows command/url); unconnected servers
+  report the failure reason instead of a bare error; unconfigured setups get
+  pointed to /skill mcp-setup. MCPManager gained status() (start_all snapshots
+  started_config / start_failures)
+- The input-box hint line now shows the current workspace path on the right:
+  theme.shorten() middle-ellipsizes by display width (head and tail kept,
+  CJK-safe); the path caps at half a line with at least 14 columns for the
+  tips, right-aligned to the box; on narrow terminals the boilerplate tips
+  yield to the path; degrades gracefully at 24 columns; no path = old behavior
+- MCP clientInfo.version synced (0.6.1 → 0.6.2); tests 208 → 216
+
+### 0.6.1 (2026-12-12)
+
+- Built-in skills (consolidation): a fallback methodology library shipped in
+  `miniagent/builtin_skills/`; merge order builtin < workspace < plugin
+  (same-name overridable); first two guided skills — **skill-creator** (when
+  the user wants to turn a process into a skill, the model guides: info
+  gathering → frontmatter spec (description says "when to use") → body
+  skeleton → self-check and activation notice); **mcp-setup** (normalizes
+  natural language (url/protocol/key) or pasted JSON (including Claude Code's
+  camelCase mcpServers), writes settings.json in place, explains verification
+  and restart)
+- MCP config compatibility: the `mcpServers` (camelCase) key is read
+  (coexisting forms prefer snake_case); entries with `type: "sse"` /
+  `"streamable-http"` map to streaming http (previously silently dropped)
+- Real-API smoke in two scenarios green: the model auto-picks the right
+  skill_read and produces correct config/skill files (url/Bearer/hooks
+  preserved, frontmatter compliant)
+- Tests 205 → 208
+
+### 0.6.0 (2026-12-12)
+
+- Type-check hooks (verification loop, part 1): zero-config feature detection
+  and injection — mypy first (mypy.ini / pyproject [tool.mypy] / setup.cfg
+  [mypy] + available), pyright second (pyrightconfig.json + command), nothing
+  if neither; dual mount: PostToolUse checks the changed .py immediately (exit
+  1 feedback, same treatment as ruff) + Stop gate over the whole project
+  (type errors must be fixed before stopping); `1>&2` redirection — mypy
+  diagnostics go to stdout while feedback reads stderr
+- Auto-review gate (verification loop, part 2): a builtin Stop gate — when
+  this session changed >= auto_review_files (default 3) files and no
+  task(review) has been dispatched, intercept once and remind to re-review;
+  passes after one interception to avoid loops; auto/on/off, default auto;
+  having dispatched a review exempts the session
+- Evals grew to 32 tasks: t031 type-check specialist (full mypy gate fix
+  chain), t032 auto-review specialist (gate intercepts → real review
+  dispatched → relayed); full run 32/32; tests 193 → 205
+
+### 0.5.5 (2026-12-12)
+
+- Evals 23 → 30 tasks (quality infrastructure phase 2 complete): seven new
+  tasks carry ecosystem fixtures (a .mini-agent/ directory goes into the
+  sandbox, same paths and formats as a real project): t024/025 long-term
+  memory, t026/027 skills, t028 full MCP, t029 project permission deny wall,
+  t030 review subagent; full run 30/30
+- **Fixed P0: the project deny wall never took effect in the real loop**
+  (exposed by t029's first run): the Decision from policy.check on a project
+  deny didn't set hard_deny / requires_approval and was treated as "no
+  confirmation needed" by the Approver (auto/--yes); the v0.4.4 unit tests
+  only covered the policy layer. Project denies are now terminal rejections
+  (upgraded to hard_deny), with an integration-level unit test nailing it down
+- Fixed the eval runner: MCP tasks didn't close server subprocesses; on
+  Windows a lingering Popen kept the sandbox cwd handle and TemporaryDirectory
+  cleanup crashed; finally loop.close() + ignore_cleanup_errors double
+  insurance
+- Tests 192 → 193
+
+### 0.5.4 (2026-12-12)
+
+- Trace archiving and replay (quality infrastructure phase 1): failed eval
+  tasks auto-archive to `evals/traces/<id>/` (task.json + verdict.json + final
+  sandbox state + transcript.jsonl + checkpoints.jsonl; `--keep-traces` forces
+  all, same id keeps only the latest); `python -m evals.replay` renders a
+  human-readable timeline (user/model/calls/hooks/checkpoints/compression
+  merged by timestamp), `--tools` scans tool sequences, `--repro` emits a
+  failure reproduction command
+- Evals 21 → 23 tasks: t022 verification-gate specialist (difficulty 4, test
+  function names pinned to prevent cheating); t023 subagent-dispatch
+  specialist (difficulty 5, three-directory partitioned exploration + summary)
+- Full run 23/23 (100%); MCP clientInfo.version synced (0.5.1 → 0.5.4);
+  tests 176 → 192
+
+### 0.5.3 (2026-12-12)
+
+- Plugins (phase 3 finale): `.mini-agent/plugins/<name>/` or `--plugin <path>`
+  (repeatable); manifest.json + five building blocks — skills/ and commands/
+  directories (same-name plugin wins), hooks / mcp_servers / permissions
+  embedded in the manifest (append semantics, all denies effective)
+- Wiring: HookRunner takes plugin_hooks; loop.skills uses merged_skills;
+  MCPManager takes merged configs (same-name wins); Policy takes plugin
+  permission rules; /help and command dispatch read the merged command table
+- Broken plugins are skipped without breaking startup; in-repo plugins beat
+  same-name --plugin paths; default hooks still inject when no hooks exist
+- Tests 168 → 176 (including an end-to-end plugin Stop hook: real subprocess
+  exit-2 interception, stderr feedback, second-pass release); real-API smoke:
+  drop in a self-contained plugin (skill + MCP server) and the model picks
+  skill_read and the plugin's MCP tool in one shot
+
+### 0.5.2 (2026-12-12)
+
+- MCP prompts merged into the skill system: server prompts and local
+  SKILL.md share one index and one skill_read entry (names
+  `<server>/<prompt>`);
+- MCP resources: each resource becomes a zero-arg read-only tool
+  `mcp__<server>__res_<uri>`, going through the MCP permission surface;
+- Capabilities probed per server (only declared ones are fetched; one failing
+  capability doesn't affect tools); both fixtures gained prompts/resources;
+  tests 164 → 168
+
+### 0.5.1 (2026-12-12)
+
+- MCP StreamableHTTP transport (mcp.py refactored into three layers):
+  MCPServerBase shares handshake/parsing/tool table; stdio and http implement
+  transport primitives; config normalized to {type: http, url, headers}
+  (a bare url auto-detected); one POST per message, dual-format response
+  parsing (JSON or SSE — early notifications ignored, response matched by id);
+  Mcp-Session-Id replayed automatically; auth headers passed through; server
+  404 / connection failures → [error] without breaking the main loop
+- New stdlib http.server SSE fixture (with notification noise and
+  session-expiry paths); tests 160 → 164
+
+### 0.5.0 (2026-12-12)
+
+- MCP stdio client (~290 lines): JSON-RPC 2.0 over subprocess (newline
+  framing); initialize handshake → initialized notification → tools/list
+  auto-registers as `mcp__<server>__<tool>` with the model's tool table;
+  tools/call results go through the same truncation/approval/transcript
+  pipeline as built-in tools
+- Defensive: crashes/timeouts never break the main loop; subagents don't
+  touch MCP; MCP tools confirmed per call by default; read_only refuses;
+  `mcp_enabled` master switch; processes terminate with the session
+- Verified against `@modelcontextprotocol/server-filesystem` (npx): 16 tools
+  auto-appear in the schema list, `read_text_file` returns correct text;
+  tests 154 → 160
+
+### 0.4.5 (2026-12-12)
+
+- `/skill <name> [task]`: run with a named skill — expands into a
+  "skill_read first, then follow the methodology" prompt;
+  `/skill dep<Tab>` completes skill names; unknown names point to /skills
+
+### 0.4.4 (2026-12-12)
+
+- Project-level permission rules: `permissions.allow / deny` in
+  `.mini-agent/settings.json`; entries are `"tool-name extra-pattern"`
+  (fnmatch against path/command, tool name alone matches everything); deny
+  over allow; allow only skips per-call confirmation and cannot override hard
+  denials or read-only mode. Tests 144 → 151
+
+### 0.4.3 (2026-12-12)
+
+- Skills progressive disclosure (~120 lines): `.mini-agent/skills/<name>/SKILL.md`
+  with frontmatter name + description; the system prompt injects only a
+  one-line index; the new skill_read tool pulls the body on demand (>12k
+  truncated); read-class (no approval); `/skills` to view.
+- Tests 135 → 144
+
+### 0.4.2 (2026-12-12)
+
+- Verifier subagent: task's agent_type gains review — the reviewer gets the
+  main agent's change list, re-checks read-only from an adversarial stance,
+  outputs APPROVE or REQUEST_CHANGES with P0/P1/P2 details
+- Tests 132 → 135
+
+### 0.4.1 (2026-12-12)
+
+- Default hooks (zero-config verification loop): default_hooks auto/on/off
+  (default auto); when tests/test_*.py exists and the user configured no
+  hooks, a Stop hook is injected that runs the full suite before the model
+  claims completion (pytest if importable, else stdlib unittest), converting
+  failures into a blocking exit-2 that forces continued fixes; with a ruff
+  config, every .py rewrite gets an instant lint
+- Tests 121 → 132
+
+### 0.4.0 (2026-12-12)
+
+- Subagents: a read-only `task(description, agent_type)` tool with
+  whitelisted tools and no nesting; independent messages and sessions
+  (auditable under the main session's subagents/), 15-turn budget, 4000-char
+  summary cap
+- Context isolation measured (t021): main context 19.0k → 6.5k tokens (-66%),
+  turns 5 → 2
+- Evals grew to 21 tasks; tests 108 → 121
+
+### 0.3.x (2026-12-11 ~ 12)
+
+- Hooks (5 events, exit-code semantics, zero overhead), file commands,
+  `/sessions` + `--resume` + `/fork`, web_fetch (SSRF-guarded), tool-tree
+  rendering; chain-of-thought direct display, incremental session log flush,
+  post-write sanity checks, turn snapshots `/tree` `/rewind` with file
+  rollback; tests 61 → 108
+
+### 0.2.x (2026-12-11)
+
+- Hand-rolled TUI suite: bordered input box, streaming Markdown, CJK wrap and
+  hanging indent, syntax highlighting, collapsible reasoning; slash commands;
+  config migration to root config.json; cross-conversation long-term memory
+  (MEMORY.md + daily logs + auto injection + chit-chat filtering);
+  docs quartet; tests 19 → 61
+
+### 0.1.0 (2026-12-11)
+
+- Initial kernel: Agent Loop, 8 tools, three-tier permission sandbox, context
+  compression, session checkpoints and `/undo`
+
+## Gap to Production
+
+This skeleton deliberately skips: multi-agent orchestration beyond read-only
+subagents, LSP/tree-sitter code indexing, OS-level sandboxing, prompt caching,
+auxiliary-model summarization, hosted evals. Those belong to a second stage
+(MCP and Plugins have since landed — see the changelog).
+
+Detailed docs (Chinese) in [docs/](docs/):
+
+- [docs/status.md](docs/status.md) — development status
+- [docs/architecture.md](docs/architecture.md) — architecture and execution flow
+- [docs/roadmap.md](docs/roadmap.md) — milestones and three-phase plan
+- [docs/radar.md](docs/radar.md) — capability radar (eight dimensions)
+
+> AI-generated
+
+> AI生成

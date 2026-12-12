@@ -1,5 +1,7 @@
 # MiniAgent
 
+[![](https://img.shields.io/badge/English-read_here-blue.svg)](README.en.md)
+
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
@@ -521,8 +523,9 @@ miniagent/
 
 ## 与生产版的差距
 
-这份骨架刻意不做：多智能体编排、MCP、LSP/tree-sitter 代码索引、OS 级沙箱、
-prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
+这份骨架刻意不做：多智能体编排（子代理为只读探索型）、LSP/tree-sitter 代码索引、
+OS 级沙箱、prompt caching、辅助模型摘要。MCP 与 Plugins 已在 v0.5.x 落地
+（见更新日志）。
 
 详细文档见 [docs/](docs/)：
 
