@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.5.0**（2026-12-12，MCP stdio 生态接入；前序 v0.4.x 编排能力二期全部落地）
-> 代码规模：实现 ~4,970 行 + 测试 ~2,300 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，160 个离线用例全绿
+> 基准版本：**v0.5.2**（2026-12-12，MCP 资源与提示词；前序 v0.5.1 HTTP / v0.5.0 stdio）
+> 代码规模：实现 ~5,320 行 + 测试 ~2,600 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，168 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -17,7 +17,8 @@
 > 每个大版本（0.x.0）发布后复评一次，雷达图更新在 `evals/README.md` 基线表配套记录。
 > v0.4.x 系列：+上下文路由 0.5/+工具暴露 0.5/+状态隔离 1.5（子代理）、+验证回路 1.5
 > （默认钩子 + verifier）、+生态接入 1.0（Skills）、v0.4.4 项目级权限不加分（工具暴露已 9.0）。
-> v0.5.0 +生态接入 2.0（MCP stdio，真实社区 server 验证兼容）。
+> v0.5.0 +生态接入 2.0（MCP stdio，真实社区 server 验证）；v0.5.1 +1.0（StreamableHTTP：
+> SSE 解析、会话回带、鉴权头透传，同套客户端双传输）。
 
 ```
 维度          得分   对标   已达标                              失分点
@@ -28,15 +29,14 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       8.5    9.0   160 单测 + 21 题评测集 + 对照实验     评测题仍偏易、无轨迹回放
-生态接入       5.0    9.5   web_fetch/Skills/MCP stdio           无 MCP HTTP/Plugins/WebSearch
+质量基建       8.5    9.0   168 单测 + 21 题评测集 + 对照实验     评测题仍偏易、无轨迹回放
+生态接入       6.5    9.5   web_fetch/Skills/MCP stdio+HTTP+资源/提示词  无 Plugins/WebSearch
 ────────────────────────────────────────────────────────────────────────────
 ```
 
 **结论（优化优先级的依据）**：
 
-1. **生态接入 5 分——断崖已填半**：Skills 与 MCP stdio 落地后，尚余 MCP StreamableHTTP
-  （v0.5.1）、Plugins、WebSearch；MCP 的资源与提示词能力也未暴露。生态仍是主战场。
+1. **生态接入 6.5 分**：MCP 四大能力（tools/prompts/resources，双传输）就位，尚余 Plugins、WebSearch。按计划下一项 Plugins（四积木打包收官）。
 2. **验证回路 8.5**（默认钩子 + verifier 子代理双补）；剩余失分是类型级检查（mypy/pyright）与
    "高风险改动自动派审查"（现为交付纪律提示，未强制）。
 3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；其中"默认不派工"不是缺陷，
@@ -127,6 +127,28 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.5.2（2026-12-12）**
+
+- MCP 提示词（prompts）并入技能体系：服务器声明 prompts 能力则拉 prompts/list，索引进
+  系统提示与本地技能同一张表（名字 <服务器>/<提示词>），模型用同一个 skill_read 拉取；
+  skill_read 未命中本地时自动分流 prompts/get，报错时列出服务器提示词名单
+- MCP 资源（resources）：声明能力则拉 resources/list；每个资源注入一个零参只读工具
+  `mcp__<server>__res_<uri>`，走 MCP 权限面（默认逐次确认）；系统提示列资源索引行；
+  resources/read 取 contents[].text；uri 不在清单报 [error]
+- 两个 fixture 扩展 capabilities/prompts/resources；修复编辑事故：loop.py MCP 段重复、
+  skills.py 尾部多余括号（均被单测当场拓回归）；测试 164 → 168；真实 API 冒烟：模型
+  skill_read 拉服务器提示词 + res 工具读 README 一次到位；t003/t016 PASS
+
+**v0.5.1（2026-12-12）**
+
+- MCP StreamableHTTP 传输（mcp.py 重构为三层）：MCPServerBase 共用握手/响应解析/工具表，
+  stdio 与 http 各自实现传输原语；配置归一 {type: http, url, headers}（裸 url 自动识别，
+  stdio 条目不变）；每条消息一个 POST，Accept 双格式，响应 JSON 或 SSE 都解析——
+  SSE 里先到的通知被忽略，按 id 取匹配响应；initialize 响应头 Mcp-Session-Id 自动回带；
+  鉴权头（Bearer 等）透传；服务器 404/连接失败 → [error]，不打断主循环
+- fixture：tests/fixtures/mcp_http_server.py（http.server + SSE + 会话过期路径）；
+  单测 160 → 164（握手会话/SSE 噪声/配置归一/死服务器四例）；能力矩阵脚本扩 HTTP 列 16/16
 
 **v0.5.0（2026-12-12）**
 
@@ -234,7 +256,7 @@ miniagent/
 
 ## 质量基线
 
-- 160 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 168 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记

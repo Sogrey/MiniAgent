@@ -106,5 +106,20 @@ def build_skill_prompt(name: str, task: str) -> str:
     mission = f"任务：{task}" if task else "当前没有附带具体任务：先读技能，若上下文里已有待办就按它处理；没有则向我确认要做什么"
     return (
         f"请先用 skill_read 读取技能「{name}」的方法论，然后严格按它的步骤与约定执行。\n"
-        f"{mission}"
-    )
+        f"{mission}")
+
+
+def mcp_prompt_index(mcp) -> str:
+    """MCP 服务器提示词的技能索引段：与本地技能同一张索引，名字带 <server>/ 前缀。
+
+    mcp 是 MCPManager；无提示词返回空串。用户与模型都不需要分清
+    「本地 SKILL.md」和「服务器 prompts」——同一个 skill_read 入口。
+    """
+    specs = mcp.all_prompt_specs() if mcp is not None else []
+    if not specs:
+        return ""
+    lines = ["# 服务器提示词（同上，skill_read 拉取；名字为 <服务器>/<提示词>）"]
+    for spec in specs:
+        desc = f"：{spec['description']}" if spec.get("description") else ""
+        lines.append(f"- {spec['name']}{desc}")
+    return "\n".join(lines)

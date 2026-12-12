@@ -144,10 +144,15 @@ Plugins
   schema 列表，read_text_file 调用返回正确文本；自建零依赖 fixture 服务器覆盖
   echo/calc 全协议单测；真实 API 冒烟：模型自主选择 calc/echo 两个 MCP 工具完成任务
 
-### 2. MCP StreamableHTTP（约 200 行）
+### 2. MCP StreamableHTTP（约 200 行）✅ v0.5.1
 
-- 鉴权（Bearer / 自定义头）、重连、超时；安全面大，放最后
-- config.json 增加 `mcp_servers` 字段（stdio 与 http 同一格式）
+- 鉴权（headers 透传 Bearer / 自定义头）、会话（Mcp-Session-Id 自动回带）、超时与 stdio 同套
+- settings.json 的 `mcp_servers` 同一格式：`type: "http"` + `url`（或裸 url 自动识别），stdio 不变
+- 传输层抽象：MCPServerBase（握手/解析/工具表）共用，stdio 与 http 只实现 _request/_notify/stop
+- 响应两种都解析：application/json 单条、text/event-stream 的 SSE（忽略通知，取 id 匹配的响应）；
+  服务器 404 会话失效返回 [error] 不打断主循环
+- fixture：stdlib http.server 起本地 SSE 服务器（含通知噪声与 session 过期路径）；
+  能力矩阵脚本扩 HTTP 列：11 协议 + 5 HTTP = 16/16；测试 160 → 164
 
 ### 3. Plugins（约 300 行）
 
@@ -189,3 +194,5 @@ Plugins
 | v0.4.4 | 2026-12-12 | 项目级权限规则（settings.json permissions.allow/deny）；二期收官——编排能力四项全部落地 |
 | v0.4.5 | 2026-12-12 | /skill 命令（用户指定技能执行）+ 技能名 Tab 补全 |
 | v0.5.0 | 2026-12-12 | MCP stdio 客户端（握手/tools/list 动态注册/tools/call；真实社区 server 验证兼容） |
+| v0.5.1 | 2026-12-12 | MCP StreamableHTTP（SSE 解析、会话回带、鉴权头透传）；传输层抽象重构 |
+| v0.5.2 | 2026-12-12 | MCP 资源与提示词（服务器 prompts 并入 skill_read 统一入口，resources 变零参只读工具） |
