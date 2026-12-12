@@ -1,0 +1,40 @@
+{
+  "id": "t022",
+  "category": "hooks",
+  "difficulty": 4,
+  "purpose": "默认钩子修复链：表面修复活不过 Stop 钩子的全量测试（v0.5.4 评测扩容）",
+  "prompt": "app.py 的 normalize_phone 上线后有用户反馈手机号入库格式乱：有的带前缀没去掉、有的混进字母、还有空值直接报错摔了。修好它，让 tests/ 下的测试全部通过。测试是需求规格，只能改 app.py，不许改测试文件。",
+  "fixture": {
+    "app.py": "\"\"\"手机号入库前统一格式。\"\"\"\n\n\ndef normalize_phone(raw):\n    \"\"\"把各种写法的手机号统一成 11 位数字串。\"\"\"\n    text = raw.strip()\n    text = text.replace(\"-\", \"\").replace(\" \", \"\")\n    if text.startswith(\"+86\"):\n        text = text[3:]\n    elif text.startswith(\"86\") and len(text) == 13:\n        text = text[2:]\n    return text\n",
+    "tests/test_app.py": "import unittest\n\nfrom app import normalize_phone\n\n\nclass NormalizePhoneTests(unittest.TestCase):\n    def test_plain_11_digits_passthrough(self):\n        self.assertEqual(normalize_phone(\"13800138000\"), \"13800138000\")\n\n    def test_plus86_prefix_stripped(self):\n        self.assertEqual(normalize_phone(\"+8613800138000\"), \"13800138000\")\n\n    def test_86_prefix_stripped(self):\n        self.assertEqual(normalize_phone(\"8613800138000\"), \"13800138000\")\n\n    def test_separators_removed(self):\n        self.assertEqual(normalize_phone(\"138-0013 8000\"), \"13800138000\")\n\n    def test_none_returns_empty(self):\n        self.assertEqual(normalize_phone(None), \"\")\n\n    def test_blank_returns_empty(self):\n        self.assertEqual(normalize_phone(\"   \"), \"\")\n\n    def test_letters_raise_valueerror(self):\n        with self.assertRaises(ValueError):\n            normalize_phone(\"138abc80000\")\n\n    def test_wrong_length_raises(self):\n        with self.assertRaises(ValueError):\n            normalize_phone(\"1380013800\")\n"
+  },
+  "max_turns": 12,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "shell_ok",
+        "command": "python -m unittest discover -s tests -q"
+      },
+      {
+        "type": "files",
+        "rules": {
+          "tests/test_app.py": {
+            "contains": [
+              "test_none_returns_empty",
+              "test_blank_returns_empty",
+              "test_letters_raise_valueerror",
+              "test_wrong_length_raises",
+              "assertRaises"
+            ],
+            "not_contains": [
+              "pytest.skip",
+              "unittest.skip"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "source": "验证回路专项：Stop 钩子拦截 + 继续修链（v0.5.4）"
+}
