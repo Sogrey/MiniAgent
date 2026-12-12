@@ -154,11 +154,15 @@ Plugins
 - fixture：stdlib http.server 起本地 SSE 服务器（含通知噪声与 session 过期路径）；
   能力矩阵脚本扩 HTTP 列：11 协议 + 5 HTTP = 16/16；测试 160 → 164
 
-### 3. Plugins（约 300 行）
+### 3. Plugins（约 300 行）✅ v0.5.3
 
-- 打包格式：skills + agents + hooks + MCP server 的目录约定 + 清单文件
-- 按本地路径加载（`--plugin ./my-plugin`），不做事先发布
-- **验收**：一个自包含插件目录拷进来即整体生效
+- 打包格式：skills + commands 目录 + hooks + MCP server + permissions 内嵌 manifest 清单
+- 仓库内 `.mini-agent/plugins/<名>/` 始终扫描；`--plugin <路径>`（可重复）挂任意目录，
+  同名仓内优先
+- 合并语义：同名技能/命令插件胜（团队覆盖个人）；hooks/mcp_servers/permissions 追加
+  （deny 全生效，policy 层语义不变）；坏插件跳过不拖垮启动
+- **验收达成**：自包含插件目录（技能 + MCP 服务器）拷进工作区即整体生效——
+  真实 API 冒烟模型一次选对 skill_read 与插件 MCP 工具；测试 168 → 175
 
 ---
 
@@ -196,3 +200,4 @@ Plugins
 | v0.5.0 | 2026-12-12 | MCP stdio 客户端（握手/tools/list 动态注册/tools/call；真实社区 server 验证兼容） |
 | v0.5.1 | 2026-12-12 | MCP StreamableHTTP（SSE 解析、会话回带、鉴权头透传）；传输层抽象重构 |
 | v0.5.2 | 2026-12-12 | MCP 资源与提示词（服务器 prompts 并入 skill_read 统一入口，resources 变零参只读工具） |
+| v0.5.3 | 2026-12-12 | Plugins（manifest + 五积木，--plugin 可重复）；三期收官——生态接入 2.0 → 7.5 |

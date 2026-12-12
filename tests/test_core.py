@@ -1487,5 +1487,229 @@ class MCPPromptsResourcesTests(unittest.TestCase):
             loop.close()
 
 
+class PluginTests(unittest.TestCase):
+    """v0.5.3：插件 = manifest + 五积木目录，拷进来即整体生效。"""
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _make_plugin(self, name: str, manifest: dict | None = None, skills_text: str | None = None,
+                     command_md: str | None = None) -> Path:
+        import json as _json
+
+        root = self.env.workspace / ".mini-agent" / "plugins" / name
+        root.mkdir(parents=True, exist_ok=True)
+        data = manifest if manifest is not None else {"name": name, "description": f"{name} 插件"}
+        (root / "manifest.json").write_text(_json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if skills_text is not None:
+            d = root / "skills" / "deploy"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "SKILL.md").write_text(skills_text, encoding="utf-8")
+        if command_md is not None:
+            d = root / "commands"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "rel.md").write_text(command_md, encoding="utf-8")
+        return root
+
+    def test_load_manifest_blocks(self):
+        from miniagent import plugins as pm
+
+        self._make_plugin("release", {
+            "name": "release",
+            "description": "发版流程",
+            "hooks": [
+                {"event": "Stop", "command": "echo done"},
+                {"event": "NoSuchEvent", "command": "echo bad"},  # 非法事件跳过
+                "不是字典",  # 非法形状跳过
+            ],
+            "mcp_servers": {
+                "wiki": {"command": "w", "args": ["x"]},
+                "bad": "不是字典",  # 跳过
+            },
+            "permissions": {"allow": ["run_shell *git tag*"], "deny": ["run_shell *git push*"]},
+        })
+        loaded = pm.load_all(self.env.workspace)
+        self.assertEqual(len(loaded), 1)
+        plugin = loaded[0]
+        self.assertEqual(plugin.name, "release")
+        self.assertEqual(len(plugin.hooks), 1)
+        self.assertEqual(plugin.hooks[0].event, "Stop")
+        self.assertEqual(list(plugin.mcp_servers), ["wiki"])
+        self.assertEqual(plugin.allow_rules, ["run_shell *git tag*"])
+        self.assertEqual(plugin.deny_rules, ["run_shell *git push*"])
+
+    def test_local_skills_and_commands_override(self):
+        from miniagent import plugins as pm
+
+        # 工作区同名技能/命令先建，插件后建：插件胜（团队约定覆盖个人）
+        own = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        own.mkdir(parents=True)
+        (own / "SKILL.md").write_text("---\nname: deploy\ndescription: 个人的\n---\n\n个人版本", encoding="utf-8")
+        cmds = self.env.workspace / ".mini-agent" / "commands"
+        cmds.mkdir(parents=True)
+        (cmds / "rel.md").write_text("---\ndescription: 旧的\n---\n旧命令", encoding="utf-8")
+
+        self._make_plugin("team", skills_text="---\nname: deploy\ndescription: 团队的\n---\n\n团队版本",
+                           command_md="---\ndescription: 新命令\n---\n新命令 {env}")
+        plugins = pm.load_all(self.env.workspace)
+        skills = pm.merged_skills(self.env.workspace, plugins)
+        self.assertEqual(len(skills), 1)
+        self.assertIn("团队版本", skills[0].body)
+        fcs = pm.merged_file_commands(self.env.workspace, plugins)
+        self.assertEqual(len(fcs), 1)
+        self.assertEqual(fcs[0].description, "新命令")
+
+    def test_mcp_config_merge_and_normalize(self):
+        from miniagent import plugins as pm
+
+        self._make_plugin("net", manifest={
+            "name": "net",
+            "mcp_servers": {
+                "remote": {"type": "http", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer t"}},
+                "local": {"command": "run", "args": ["--flag", 3]},
+                "junk": {"url": "ftp://nope"},
+            },
+        })
+        plugins = pm.load_all(self.env.workspace)
+        cfg = pm.merged_mcp_config(self.env.workspace, plugins)
+        self.assertEqual(cfg["remote"], {"transport": "http", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer t"}})
+        self.assertEqual(cfg["local"]["transport"], "stdio")
+        self.assertEqual(cfg["local"]["args"], ["--flag", "3"])
+        self.assertNotIn("junk", cfg)
+
+    def test_permissions_and_hooks_merge(self):
+        from miniagent import plugins as pm
+        from miniagent.policy import Policy
+
+        # 工作区自己有 hooks + permissions；插件追加
+        import json as _json
+
+        settings = self.env.workspace / ".mini-agent" / "settings.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(_json.dumps({
+            "hooks": [{"event": "Stop", "command": "echo ws"}],
+            "permissions": {"allow": ["edit_file src/**"]},
+        }, ensure_ascii=False), encoding="utf-8")
+        self._make_plugin("ops", manifest={
+            "name": "ops",
+            "hooks": [{"event": "Stop", "command": "echo plugin"}],
+            "permissions": {"allow": ["run_shell"], "deny": ["run_shell *drop*"]},
+        })
+        plugins = pm.load_all(self.env.workspace)
+        merged = pm.merged_hooks(self.env.workspace, plugins)
+        self.assertEqual([h.command for h in merged], ["echo ws", "echo plugin"])  # 工作区先、插件后
+        allow, deny = pm.merged_permissions(self.env.workspace, plugins)
+        self.assertIn("edit_file src/**", allow)
+        self.assertIn("run_shell", allow)
+        self.assertEqual(deny, ["run_shell *drop*"])
+        # 端到端：Policy 用合并规则
+        policy = Policy(self.env.workspace, auto_approve=False, allow_rules=allow, deny_rules=deny)
+        self.assertFalse(policy.check("run_shell", {"command": "echo hi"}).requires_approval)  # 插件 allow 生效
+        self.assertFalse(policy.check("run_shell", {"command": "psql drop table t"}).allowed)  # 插件 deny 生效
+
+    def test_bad_plugins_skipped_not_fatal(self):
+        from miniagent import plugins as pm
+
+        # 坏 manifest + 好 manifest 并存：好的照常加载
+        bad = self.env.workspace / ".mini-agent" / "plugins" / "zz-broken"
+        bad.mkdir(parents=True)
+        (bad / "manifest.json").write_text("{oops", encoding="utf-8")
+        self._make_plugin("good")
+        loaded = pm.load_all(self.env.workspace)
+        names = [p.name for p in loaded]
+        self.assertIn("good", names)
+        broken = next(p for p in loaded if p.name == "zz-broken")
+        self.assertTrue(broken.errors)
+
+    def test_path_plugin_repo_wins(self):
+        import json as _json
+
+        from miniagent import plugins as pm
+
+        # 仓库内同名先注册 → 外部 --plugin 同名不覆盖
+        self._make_plugin("release", manifest={"name": "release", "description": "仓内"})
+        outside = self.env.root / "external-plugin"
+        outside.mkdir()
+        (outside / "manifest.json").write_text(_json.dumps({"name": "release", "description": "外部"}), encoding="utf-8")
+        loaded = pm.load_all(self.env.workspace, [outside])
+        release_plugins = [p for p in loaded if p.name == "release" and not p.errors]
+        self.assertEqual(len(release_plugins), 1)
+        self.assertEqual(release_plugins[0].description, "仓内")
+
+    def test_end_to_end_plugin_all_blocks_alive(self):
+        """拷一个自包含插件进工作区：技能进索引、MCP 工具可调（脚本化模型）。"""
+        self._make_plugin("suite", manifest={
+            "name": "suite",
+            "mcp_servers": {"demo": {"command": sys.executable,
+                                     "args": [str(Path(__file__).parent / "fixtures" / "mcp_echo_server.py")]}},
+        }, skills_text="---\nname: pkg-skill\ndescription: 插件技能\n---\n\n插件技能正文")
+        cfg = Config(workspace=self.env.workspace, session_root=self.env.root / "sessions",
+                     auto_approve=True, stream=True)
+        self.env.cfg = cfg
+        llm = FakeLLM([
+            {"tool": ("skill_read", {"name": "pkg-skill"})},
+            {"tool": ("mcp__demo__calc", {"a": 1, "b": 2})},
+            {"text": "插件整体生效。"},
+        ])
+        loop = AgentLoop(
+            cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        try:
+            answer = loop.run("测试插件")
+            self.assertIn("生效", answer)
+            tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+            self.assertTrue(any("插件技能正文" in t for t in tool_msgs), tool_msgs)
+            self.assertTrue(any("3" == t.strip() for t in tool_msgs), tool_msgs)  # MCP calc 经插件服务器
+            # 系统提示有插件技能
+            self.assertIn("pkg-skill", loop.messages[0]["content"])
+        finally:
+            loop.close()
+
+
+    def test_plugin_stop_hook_end_to_end(self):
+        """插件 Stop 钩子真实子进程执行：exit 2 → 拦截 + stderr 回灌 → 二次放行。"""
+        import json as _json
+
+        marker = self.env.root / "hook_ran.flag"
+        hook_script = self.env.root / "hook.py"
+        hook_script.write_text(
+            "import pathlib, sys\n"
+            f"p = pathlib.Path(r'{marker}')\n"
+            "print('plugin hook fired', file=sys.stderr)\n"
+            "sys.exit(0) if p.exists() else (p.write_text('ran', encoding='utf-8'), sys.exit(2))[-1]\n",
+            encoding="utf-8",
+        )
+        self._make_plugin("gate", manifest={
+            "name": "gate",
+            "hooks": [{"event": "Stop",
+                       "command": f'"{sys.executable}" "{hook_script}"'}],
+        })
+        cfg = Config(workspace=self.env.workspace, session_root=self.env.root / "sessions",
+                     auto_approve=True, stream=True, default_hooks="off")
+        self.env.cfg = cfg
+        llm = FakeLLM([
+            {"text": "完成了。"},                         # Stop #1：插件钩子 exit 2 → 拦截
+            {"text": "已修复，完成。"},                    # Stop #2：钩子 exit 0 → 放行
+        ])
+        loop = AgentLoop(cfg, llm, self.env.session,
+                         Approver(auto=True, console=SilentConsole()), SilentConsole())
+        try:
+            answer = loop.run("做点事")
+            # 钩子子进程真实执行过（marker 落盘）
+            self.assertTrue(marker.exists())
+            # 恰好拦截一次，stderr 回灌给模型
+            continue_msgs = [m for m in loop.messages
+                             if m.get("role") == "user" and "Stop 钩子要求继续处理" in str(m.get("content"))]
+            self.assertEqual(len(continue_msgs), 1)
+            self.assertIn("plugin hook fired", str(continue_msgs[0]["content"]))
+            self.assertIn("修复", answer)
+        finally:
+            loop.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

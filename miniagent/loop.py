@@ -157,23 +157,56 @@ class AgentLoop:
             deny_globs=config.deny_globs,
         )
         self.session.policy = self.policy  # 供工具层复用
-        self.hooks = HookRunner(config.workspace, default_hooks=getattr(config, "default_hooks", "auto"))
+        # 插件（v0.5.3）：五积木聚合，仅主循环（子代理不继承插件生态面）
+        from . import plugins as plugins_mod
+
+        extra_plugins = list(getattr(config, "plugin_paths", None) or [])
+        self.plugins: list = plugins_mod.load_all(config.workspace, extra_plugins) if hooks_enabled else []
+        plugin_issues = [f"{p.name}: {p.errors[0]}" for p in self.plugins if p.errors]
+        if plugin_issues:
+            self._console_hint(f"插件装载失败（已跳过）：{plugin_issues}")
+        plugin_hooks = [h for p in self.plugins for h in p.hooks]
+        # 插件权限规则并入（deny 全生效；allow 可能免掉逐次确认，装载方自主决定信任）
+        if any(p.allow_rules or p.deny_rules for p in self.plugins):
+            from . import plugins as _pm
+
+            _allow, _deny = _pm.merged_permissions(config.workspace, self.plugins)
+            self.policy = Policy(
+                workspace=config.workspace,
+                read_only=config.read_only,
+                auto_approve=config.auto_approve,
+                allow_outside_workspace=config.allow_outside_workspace,
+                deny_globs=config.deny_globs,
+                allow_rules=_allow,
+                deny_rules=_deny,
+            )
+            self.session.policy = self.policy
+        self.hooks = HookRunner(
+            config.workspace,
+            default_hooks=getattr(config, "default_hooks", "auto"),
+            plugin_hooks=plugin_hooks or None,
+        )
         if not hooks_enabled:
             self.hooks.hooks = []  # 子代理不触发用户钩子（无配置零开销语义同样成立）
         elif self.hooks.enabled:
             self._fire_hooks("SessionStart")
         self.tool_ctx = tools.ToolContext(workspace=config.workspace, session=session, config=config)
-        # 技能渐进披露：主循环注入技能表（skill_read 用）；子代理同样能读主技能表
+        # 技能渐进披露：工作区 + 插件合并（同名插件胜）；子代理同样能读
         from . import skills as skills_mod
 
         self.skills: list = skills_mod.load_skills(config.workspace)
+        if self.plugins:
+            self.skills = plugins_mod.merged_skills(config.workspace, self.plugins)
         self.tool_ctx.skills = self.skills
-        # MCP：仅主循环接入（子代理不接外部服务器，隔离边界一致）
+        # MCP：仅主循环接入；插件服务器并入配置（同名插件胜）
         self.mcp = None
         if tool_filter is None and getattr(config, "mcp_enabled", True):
             from . import mcp as mcp_mod
 
-            self.mcp = mcp_mod.MCPManager(config.workspace)
+            merged_cfg = None
+            if any(p.mcp_servers for p in self.plugins):
+                merged_cfg = plugins_mod.merged_mcp_config(config.workspace, self.plugins)
+            self.mcp = mcp_mod.MCPManager(config.workspace, config=merged_cfg)
             failures = self.mcp.start_all()
             if self.mcp.clients:
                 self._console_hint(

@@ -91,8 +91,13 @@ class HookOutcome:
         return self.exit_code in (1, 2) or self.crashed or self.timed_out
 
 
-def load_hooks(workspace: Path) -> list[Hook]:
-    """读 .mini-agent/settings.json 的 hooks 字段。没有配置返回空列表。"""
+def load_hooks(workspace: Path, plugin_hooks: "list[Hook] | None" = None) -> list[Hook]:
+    """读 .mini-agent/settings.json 的 hooks 字段；plugin_hooks（插件注入）追加在后。"""
+    hooks = _load_hooks_file(workspace) + list(plugin_hooks or [])
+    return hooks
+
+
+def _load_hooks_file(workspace: Path) -> list[Hook]:
     path = workspace / SETTINGS_FILE
     if not path.is_file():
         return []
@@ -212,9 +217,11 @@ class HookRunner:
     default_hooks：auto = 用户配置任何钩子则不注入默认；on = 强制追加；off = 关闭。
     """
 
-    def __init__(self, workspace: Path, default_hooks: str = "auto") -> None:
+    def __init__(self, workspace: Path, default_hooks: str = "auto",
+                 plugin_hooks: "list[Hook] | None" = None) -> None:
         self.workspace = workspace.resolve()
-        self.hooks: list[Hook] = load_hooks(workspace)
+        # 用户钩子（settings.json）+ 插件钩子，右侧优先；默认钩子只在「用户与插件都没配」时注入
+        self.hooks: list[Hook] = load_hooks(workspace, plugin_hooks)
         mode = str(default_hooks or "auto").lower()
         if mode in ("auto", "on"):
             if mode == "on" or not self.hooks:
