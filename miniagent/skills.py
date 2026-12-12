@@ -1,0 +1,110 @@
+"""Skills：.mini-agent/skills/<name>/SKILL.md 渐进披露。
+
+团队/领域知识（部署手册、发布检查单、代码规范）放成目录就是一个技能：
+frontmatter 只有 name + description两个字，正文是方法论文档。
+
+渐进披露（progressive disclosure）——上下文只花索引的钱：
+- 系统提示只注入一行索引（名字 + 一句描述），模型知道"有哪些技能"
+- 正文用 skill_read 工具按需拉取，不用就不花一个 token
+- 超大正文（>12k 字符）截断，与 AGENTS.md 同口径
+
+与文件命令的分工：commands 是"用户触发的斜杠命令"（模板填参），
+skills 是"模型按需加载的方法论"（描述驱动，何时用由模型判断）。
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+SKILLS_DIR = ".mini-agent/skills"
+SKILL_FILE = "SKILL.md"
+MAX_SKILL_CHARS = 12_000
+
+_FM = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class Skill:
+    name: str  = ""
+    description: str = ""
+    path: Path = Path()  # SKILL.md 绝对路径
+
+    @property
+    def body(self) -> str:
+        """正文（frontmatter 已剥），超大截断。文件丢失返回空。"""
+        try:
+            text = self.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        match = _FM.match(text)
+        if match:
+            text = text[match.end():]
+        text = text.strip()
+        if len(text) > MAX_SKILL_CHARS:
+            text = text[:MAX_SKILL_CHARS] + "\n…（技能过长，已截断；完整内容看原文件）"
+        return text
+
+
+def _parse_frontmatter(text: str) -> tuple[str, str, int]:
+    """返回 (name, description, 正文起始偏移)。"""
+    name, description, offset = "", "", 0
+    match = _FM.match(text)
+    if match:
+        offset = match.end()
+        for line in match.group(1).splitlines():
+            key, _, value = line.partition(":")
+            key = key.strip()
+            if key == "name":
+                name = value.strip()
+            elif key == "description":
+                description = value.strip()
+    return name, description, offset
+
+
+def load_skills(workspace: Path) -> list[Skill]:
+    """扫描 .mini-agent/skills/*/SKILL.md。目录不存在返回空列表。
+
+    同名冲突（两个目录报同一个 name）时后扫到者胜并提示不了谁——
+    按目录名排序保证结果确定。
+    """
+    directory = workspace / SKILLS_DIR
+    if not directory.is_dir():
+        return []
+    skills: dict[str, Skill] = {}
+    for path in sorted(directory.glob(f"*/{SKILL_FILE}")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        name, description, _ = _parse_frontmatter(text)
+        skill_name = name or path.parent.name  # 缺省用目录名
+        skills[skill_name] = Skill(name=skill_name, description=description, path=path)
+    return [skills[key] for key in sorted(skills)]
+
+
+def prompt_index(skills: list[Skill]) -> str:
+    """系统提示里的技能索引：一行一个，模型据此决定是否 skill_read。无技能返回空。"""
+    if not skills:
+        return ""
+    lines = ["# 可用技能（skill_read <name> 拉取方法论后再动手）"]
+    for skill in skills:
+        desc = f"：{skill.description}" if skill.description else ""
+        lines.append(f"- {skill.name}{desc}")
+    return "\n".join(lines)
+
+
+def find_skill(skills: list[Skill], name: str) -> Skill | None:
+    """按名字找技能；找不到返回 None（技能正文里可能有引用，调用方自行提示）。"""
+    lowered = name.strip().lower()
+    for skill in skills:
+        if skill.name.lower() == lowered:
+            return skill
+    return None
+
+
+def build_skill_prompt(name: str, task: str) -> str:
+    """/skill 命令的提示词：先加载再按方法论执行（纯函数，便于单测）。"""
+    task = task.strip()
+    mission = f"任务：{task}" if task else "当前没有附带具体任务：先读技能，若上下文里已有待办就按它处理；没有则向我确认要做什么"
+    return (
+        f"请先用 skill_read 读取技能「{name}」的方法论，然后严格按它的步骤与约定执行。\n"
+        f"{mission}"
+    )

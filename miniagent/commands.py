@@ -32,6 +32,8 @@ COMMANDS: list[Command] = [
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
     Command("/think", "/think [on|off]", "思考链：直显（浅灰，默认）或静默（仅摘要行）"),
     Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
+    Command("/skills", "/skills", "查看可用技能（模型可 skill_read 按需加载方法论）"),
+    Command("/skill", "/skill <名字> [任务]", "指定技能执行任务：先加载它再按方法论做"),
     Command("/sessions", "/sessions", "列出历史会话（配合 --resume 恢复）"),
     Command("/fork", "/fork <序号或ID> [go]", "分叉历史会话另开路线；go 分叉后立即转入"),
     Command("/switch", "/switch <序号或ID>", "切换到历史会话（当前会话如常保存）"),
@@ -84,10 +86,22 @@ class SlashCompleter(Completer):
         self.workspace = workspace
 
     def complete(self, text: str, cursor: int) -> tuple[list[tuple[str, str]], int]:
+        cursor = len(text) if cursor is None else cursor
+        head = text[:cursor]
         matches, start = suggest(text, cursor)
+        # /skill 专用补全：敲了 "/skill deploy<Tab>" → 补全技能名
+        if head.startswith("/skill ") and self.workspace is not None:
+            from .skills import load_skills
+
+            arg = head[len("/skill "):]
+            skill_matches = [
+                (head[: len(head) - len(arg)] + s.name + " ", s.description or s.name)
+                for s in load_skills(self.workspace)
+                if s.name.lower().startswith(arg.lower())
+            ]
+            return skill_matches[:16], len(head) - len(arg)
         if self.workspace is not None and matches is not None:
             # 文件命令只在还没命中内置时才追加，内置优先
-            head = text[:cursor] if cursor is not None else text
             for fc in _file_commands(self.workspace):
                 if fc.name.startswith(head) and not any(m[0].strip() == fc.name for m in matches):
                     matches.append((fc.name + " ", fc.description))

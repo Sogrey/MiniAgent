@@ -5,10 +5,18 @@
 2. 高风险（强推、硬重置、管道执行远程脚本、发布）——即使 --yes 也要逐次确认
 3. 只读工具 + 工作区内 —— 直接放行
 4. 写工具 / shell —— read_only 拒绝；auto_approve 放行；否则询问
+
+项目级权限规则（v0.4.4，团队约定 clone 即生效，不改代码）：
+`.mini-agent/settings.json` 的 `permissions.allow / deny`，条目格式 `"工具名 附加样式"`
+（如 `"run_shell *git push*"`、`"edit_file src/**"`、`"read_file *.env"`；
+只写工具名则匹配该工具全部调用）。附加样式是 fnmatch 通配，对路径类工具
+匹配路径、对 shell 匹配命令原文。deny 优先于 allow；项目规则不越过内置硬拒绝
+（不能拿 allow 放行 rm -rf）。
 """
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -43,6 +51,43 @@ SECRET_READ_HINTS = [
     r"(cat|type|Get-Content)\s+[^\n]*(id_rsa|\.pem|\.key)\b",
 ]
 
+SETTINGS_FILE = ".mini-agent/settings.json"
+
+
+def load_permissions(workspace: Path) -> tuple[list[str], list[str]]:
+    """读项目级权限规则：返回 (allow, deny) 条目列表（"工具名 附加样式"）。
+
+    文件不存在/解析失败/字段非列表都静默返回空——团队规则是增量能力
+    不是阻塞项；格式错误不拖垮启动。
+    """
+    path = workspace / SETTINGS_FILE
+    if not path.is_file():
+        return [], []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return [], []
+    perms = data.get("permissions") if isinstance(data, dict) else None
+    if not isinstance(perms, dict):
+        return [], []
+    allow = [str(x) for x in perms.get("allow", []) if isinstance(x, str)] if isinstance(perms.get("allow", []), list) else []
+    deny = [str(x) for x in perms.get("deny", []) if isinstance(x, str)] if isinstance(perms.get("deny", []), list) else []
+    return allow, deny
+
+
+def _rule_matches(rule: str, tool: str, subject: str) -> bool:
+    """规则格式 `"工具名 附加样式"` 或裸 `"工具名"`。附加样式 fnmatch 匹配 subject。"""
+    rule = rule.strip()
+    if not rule:
+        return False
+    parts = rule.split(None, 1)
+    name = parts[0].lower()
+    if name != tool.lower():
+        return False
+    if len(parts) == 1:
+        return True  # 只写工具名 = 该工具全部调用
+    return fnmatch.fnmatch(subject, parts[1].strip())
+
 
 @dataclass
 class Decision:
@@ -54,7 +99,7 @@ class Decision:
 
 
 class Policy:
-    READ_TOOLS = {"read_file", "list_files", "grep", "memory_read", "task"}  # task = 只读子代理派工
+    READ_TOOLS = {"read_file", "list_files", "grep", "memory_read", "task", "skill_read"}  # task = 只读子代理派工；skill_read = 只读技法文档
     WEB_TOOLS = {"web_fetch"}  # 只读网络：URL 边界在工具内部校验（协议/本地地址）
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}
@@ -67,12 +112,22 @@ class Policy:
         auto_approve: bool = False,
         allow_outside_workspace: bool = False,
         deny_globs: list[str] | None = None,
+        allow_rules: list[str] | None = None,
+        deny_rules: list[str] | None = None,
     ) -> None:
         self.workspace = workspace.resolve()
         self.read_only = read_only
         self.auto_approve = auto_approve
         self.allow_outside_workspace = allow_outside_workspace
         self.deny_globs = deny_globs or []
+        # 项目级权限规则：加载失败静默为空（团队规则是增量能力不是阻塞项）
+        if allow_rules is None or deny_rules is None:
+            loaded_allow, loaded_deny = load_permissions(self.workspace)
+            self.allow_rules = allow_rules if allow_rules is not None else loaded_allow
+            self.deny_rules = deny_rules if deny_rules is not None else loaded_deny
+        else:
+            self.allow_rules = allow_rules
+            self.deny_rules = deny_rules
 
     # ---------- 路径 ----------
 
@@ -105,12 +160,23 @@ class Policy:
     # ---------- 主入口 ----------
 
     def check(self, tool: str, args: dict) -> Decision:
+        # 项目级规则：deny 优先于 allow；但 allow 不越过内置硬拒绝与只读模式
+        subject = str(args.get("path") or args.get("command") or args.get("pattern") or "")
+        for rule in self.deny_rules:
+            if _rule_matches(rule, tool, subject):
+                return Decision(
+                    False,
+                    reason=f"命中项目权限规则 deny: {rule}（.mini-agent/settings.json）",
+                    hard_deny=False,
+                )
+        rule_allowed = any(_rule_matches(rule, tool, subject) for rule in self.allow_rules)
+
         if tool in self.WRITE_TOOLS:
-            return self._check_write(tool, args)
+            return self._check_write(tool, args, rule_allowed)
         if tool in self.SHELL_TOOLS:
-            return self._check_shell(args)
+            return self._check_shell(args, rule_allowed)
         if tool in self.READ_TOOLS:
-            return self._check_read(tool, args)
+            return self._check_read(tool, args, rule_allowed)
         if tool in self.WEB_TOOLS:
             # 只读 GET；协议与本地地址校验在 web_fetch 内部完成
             return Decision(True)
@@ -120,7 +186,7 @@ class Policy:
 
     # ---------- 分类检查 ----------
 
-    def _check_read(self, tool: str, args: dict) -> Decision:
+    def _check_read(self, tool: str, args: dict, rule_allowed: bool = False) -> Decision:
         raw = args.get("path") or args.get("pattern") or "."
         path = self.resolve(str(raw))
         denied = self.match_deny(path)
@@ -140,7 +206,7 @@ class Policy:
             return Decision(True, requires_approval=True, reason="工作区外读取")
         return Decision(True)
 
-    def _check_write(self, tool: str, args: dict) -> Decision:
+    def _check_write(self, tool: str, args: dict, rule_allowed: bool = False) -> Decision:
         path = self.resolve(str(args.get("path", "")))  
         denied = self.match_deny(path)
         if denied:
@@ -156,11 +222,13 @@ class Policy:
             )
         if outside:
             return Decision(True, requires_approval=True, reason="工作区外写入")
+        if rule_allowed:
+            return Decision(True)  # 项目规则 allow：跳过逐次询问
         if self.auto_approve:
             return Decision(True)
         return Decision(True, requires_approval=True, reason="文件将被修改")
 
-    def _check_shell(self, args: dict) -> Decision:
+    def _check_shell(self, args: dict, rule_allowed: bool = False) -> Decision:
         command = str(args.get("command", ""))
         for pattern in HARD_DENY_PATTERNS:
             if re.search(pattern, command, re.IGNORECASE):
@@ -190,6 +258,8 @@ class Policy:
             ):
                 return Decision(False, reason="只读模式：命令不在白名单", hard_deny=True)
             return Decision(True)
+        if rule_allowed:
+            return Decision(True)  # 项目规则 allow：跳过逐次询问（高风险已在前面上方拦住）
         if self.auto_approve:
             return Decision(True)
         return Decision(True, requires_approval=True, reason="将执行 shell 命令")

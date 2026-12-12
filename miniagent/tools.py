@@ -37,6 +37,8 @@ class ToolContext:
     config: Any
     # 由 AgentLoop 注入：派子代理探索，返回 ToolResult。未注入时 task 工具不可用
     spawn_subagent: Any | None = None
+    # 由 AgentLoop 注入：已加载的技能列表（渐进披露，skill_read 用）
+    skills: Any | None = None
 
 
 class ToolError(Exception):
@@ -651,6 +653,40 @@ tool(
         "required": ["description"],
     },
 )(task)
+
+
+def skill_read(ctx: ToolContext, name: str) -> ToolResult:
+    """拉取技能方法论正文（渐进披露：系统提示只给了名字和一句话描述）。"""
+    from . import skills as sk
+
+    loaded = ctx.skills or []
+    skill = sk.find_skill(loaded, name)
+    if skill is None:
+        available = "、".join(s.name for s in loaded) or "（无技能，目录 .mini-agent/skills/ 为空）"
+        raise ToolError(f"技能不存在: {name}。可用技能：{available}")
+    body = skill.body
+    if not body:
+        raise ToolError(f"技能文件读不到或为空: {skill.path}")
+    return ToolResult(
+        True,
+        f"# 技能 {skill.name}\n\n{body}",
+        {"skill": skill.name},
+    )
+
+
+tool(
+    "skill_read",
+    "按名字拉取一个技能的完整方法论（部署手册、发布流程、代码规范等）。"
+    "系统提示里已列出可用技能与一句话描述；任务匹配某个技能的描述时，"
+    "动手前先读它并按步骤执行。",
+    {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "技能名（见系统提示的可用技能列表）"},
+        },
+        "required": ["name"],
+    },
+)(skill_read)
 
 
 def schemas(names_filter: set[str] | None = None) -> list[dict]:
