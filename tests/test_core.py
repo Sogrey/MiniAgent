@@ -1670,5 +1670,46 @@ class PluginTests(unittest.TestCase):
             loop.close()
 
 
+    def test_plugin_stop_hook_end_to_end(self):
+        """插件 Stop 钩子真实子进程执行：exit 2 → 拦截 + stderr 回灌 → 二次放行。"""
+        import json as _json
+
+        marker = self.env.root / "hook_ran.flag"
+        hook_script = self.env.root / "hook.py"
+        hook_script.write_text(
+            "import pathlib, sys\n"
+            f"p = pathlib.Path(r'{marker}')\n"
+            "print('plugin hook fired', file=sys.stderr)\n"
+            "sys.exit(0) if p.exists() else (p.write_text('ran', encoding='utf-8'), sys.exit(2))[-1]\n",
+            encoding="utf-8",
+        )
+        self._make_plugin("gate", manifest={
+            "name": "gate",
+            "hooks": [{"event": "Stop",
+                       "command": f'"{sys.executable}" "{hook_script}"'}],
+        })
+        cfg = Config(workspace=self.env.workspace, session_root=self.env.root / "sessions",
+                     auto_approve=True, stream=True, default_hooks="off")
+        self.env.cfg = cfg
+        llm = FakeLLM([
+            {"text": "完成了。"},                         # Stop #1：插件钩子 exit 2 → 拦截
+            {"text": "已修复，完成。"},                    # Stop #2：钩子 exit 0 → 放行
+        ])
+        loop = AgentLoop(cfg, llm, self.env.session,
+                         Approver(auto=True, console=SilentConsole()), SilentConsole())
+        try:
+            answer = loop.run("做点事")
+            # 钩子子进程真实执行过（marker 落盘）
+            self.assertTrue(marker.exists())
+            # 恰好拦截一次，stderr 回灌给模型
+            continue_msgs = [m for m in loop.messages
+                             if m.get("role") == "user" and "Stop 钩子要求继续处理" in str(m.get("content"))]
+            self.assertEqual(len(continue_msgs), 1)
+            self.assertIn("plugin hook fired", str(continue_msgs[0]["content"]))
+            self.assertIn("修复", answer)
+        finally:
+            loop.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

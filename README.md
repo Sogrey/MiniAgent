@@ -3,7 +3,7 @@
 [![version](https://img.shields.io/badge/version-0.5.3-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-175%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-176%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -209,7 +209,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-175 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP 全能力/Plugins 五积木，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+176 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP 全能力/Plugins 五积木，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。

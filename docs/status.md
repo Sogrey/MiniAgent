@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
 > 基准版本：**v0.5.3**（2026-12-12，Plugins——三期收官；前序 v0.5.0/01/02 MCP 全能力）
-> 代码规模：实现 ~5,520 行 + 测试 ~2,780 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，175 个离线用例全绿
+> 代码规模：实现 ~5,520 行 + 测试 ~2,780 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，176 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -139,8 +139,12 @@ miniagent/
   MCPManager 可接合并配置（同名胜）；Policy 接受插件权限规则；/help 与命令分发读
   合并命令表；--plugin 路径先验存在性
 - 坏插件跳过不拖垮启动；仓库内插件优先于同名 --plugin；无任何钩子时默认钩子照常注入
-- 测试 168 → 175；真实 API 冒烟：拷入自包含插件（技能 + MCP 服务器），模型 skill_read +
+- 测试 168 → 176（含插件 Stop 钩子端到端：真实子进程 exit 2 拦截、stderr 回灌、二次放行）；
+  真实 API 冒烟：拷入自包含插件（技能 + MCP 服务器），模型 skill_read +
   mcp__calc__calc 一次到位；t004/t016 PASS
+- 已知限制（下版候选）：插件带的 http 形态 MCP 服务器未起真端口直测（归一已测，拼接推断正确）；
+  子代理不继承插件生态面仅为代码路径（hooks_enabled=False → plugins=[]），未专项断言；
+  --plugin 参数未跑过真实 CLI 进程（REPL 层改动靠代码审查）
 
 **v0.5.2（2026-12-12）**
 
@@ -270,7 +274,7 @@ miniagent/
 
 ## 质量基线
 
-- 175 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 176 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
