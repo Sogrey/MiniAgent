@@ -1,6 +1,6 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.4.5-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.5.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
@@ -115,6 +115,26 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 退出码语义：2 = 拦截（原因回灌给模型）；1 = 放行 + stderr 回灌；0 = 静默。
 钩子崩溃或超时（30s）按 1 处理，永远不会打断主循环；无配置时零开销。
 
+### MCP：接入外部工具生态
+
+在 `.mini-agent/settings.json` 配置 stdio MCP 服务器，工具自动出现在模型工具表：
+
+```json
+{
+  "mcp_servers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    }
+  }
+}
+```
+
+连接后工具以 `mcp__filesystem__read_text_file` 这样的限定名注册；调用走与内置工具
+相同的审批（默认逐次确认，可用项目权限规则 `mcp__filesystem__*` 整组放行）与输出截断
+管线。服务器崩溃/超时不打断主循环；子代理会话不接入外部服务器。
+
+
 ### 文件命令：团队约定不用改代码
 
 放一个 markdown 到 `.mini-agent/commands/`，就是一条斜杠命令：
@@ -157,6 +177,7 @@ description: 部署到指定环境
 | **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 | **Skills** | `.mini-agent/skills/<名字>/SKILL.md` 注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看 |
+| **MCP** | stdio 客户端：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP |
 
 ## 测试
 
@@ -164,7 +185,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-154 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+160 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP stdio 真实子进程，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -184,6 +205,7 @@ miniagent/
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   skills.py    技能渐进披露（索引注入 + skill_read 按需拉取）
+  mcp.py       MCP stdio 客户端（握手、动态注册、调用分发、生命周期）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
@@ -194,6 +216,18 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.5.0（2026-12-12）
+
+- MCP stdio 客户端（三期首项，生态入口）：`mcp.py` 约 290 行零依赖实现——JSON-RPC 2.0 over
+  subprocess（newline 分帧）。settings.json 的 `mcp_servers` 配置服务器，握手后工具自动注册为
+  `mcp__<server>__<tool>` 出现在模型工具表；调用结果走与内置工具相同的审批/截断/transcript 管线
+- 防辿性：服务器崩溃/超时不打断主循环；MCP 工具默认逐次确认（外部代码），项目权限规则
+  可 `mcp__demo__*` 整组放行/禁用；read_only 模式拒绝；`mcp_enabled` 一键关闭；
+  子代理不接外部服务器；进程随会话终止
+- 验收：接 `@modelcontextprotocol/server-filesystem`（npx），16 工具自动出现在 schema 列表、
+  `read_text_file` 返回正确文本；配套零依赖 fixture 服务器覆盖七场景单测（154 → 160）；
+  真实 API 冒烟中模型自主选择 calc/echo 完成任务
 
 ### 0.4.5（2026-12-12）
 
