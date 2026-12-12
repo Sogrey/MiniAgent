@@ -1,6 +1,6 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.3.2-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.4.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
@@ -73,6 +73,9 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | `read_only` | false | 只读/计划模式，禁止写入与修改命令；`--plan` |
 | `deny_globs` | 见样例 | 敏感路径规则，命中的读取/写入直接硬拒绝 |
 | `session_root` | .agent/sessions | 会话数据目录（相对路径基于工作区） |
+| `subagent_enabled` | true | 允许主代理用 `task` 派只读子代理 |
+| `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
+| `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
@@ -136,7 +139,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch**（共 11 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task**（共 12 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则 |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
@@ -149,6 +152,7 @@ description: 部署到指定环境
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
+| **子代理** | `task(description)` 派只读 explore 子代理：白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；主上下文只收摘要（实测 19.0k → 6.5k tokens） |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 
 ## 测试
@@ -157,7 +161,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-108 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+121 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/子代理隔离，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -175,6 +179,7 @@ miniagent/
   session.py   会话、事件日志、检查点
   config.py    配置加载
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
+  subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
@@ -185,6 +190,21 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.4.0（2026-12-12）
+
+- 子代理（编排能力首项）：新工具 `task(description, agent_type)` 派只读 explore 子代理。
+  白名单只有 read_file / list_files / grep / memory_read——禁 shell、禁网络、不能再派子代理，
+  独立 messages 与独立 Session（落在主会话 `subagents/` 下可审计），轮数预算 15、
+  摘要预算 4000 字符，不触发用户钩子、不污染主终端；白名单双保险（schema 不下发 + 执行前二次校验）
+- 上下文隔离实测（t021 对照实验）：同一道 18 文件归纳题，显式派子代理后主上下文
+  19.0k → 6.5k tokens（-66%）、轮数 5 → 2；子代理自身 5 轮 39k tokens 全部留在自己上下文里
+- 评测集扩到 21 题：新增 t021（18 个约 96 行文件、五种错误处理风格的语义归纳，无统一关键词）；
+  判定新增 `text_not_contains`（只查模型自己说的话，逐行跳过 `m01.py ~ m18.py` 这类范围陈述）；
+  `--offline` 口径收紧为只跑显式标 `deterministic` 的任务，避免拿空沙箱假 FAIL
+- 提示词加规模判断规则：需要读超过 5 个文件且要在文件间归纳时，先派子代理；
+  实测模型默认会先用 grep 收窄再直读（总成本更低），子代理定位为长会话的上下文保护阀
+- 测试 108 → 121 个
 
 ### 0.3.2（2026-12-12）
 

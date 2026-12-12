@@ -54,7 +54,7 @@ class Decision:
 
 
 class Policy:
-    READ_TOOLS = {"read_file", "list_files", "grep", "memory_read"}
+    READ_TOOLS = {"read_file", "list_files", "grep", "memory_read", "task"}  # task = 只读子代理派工
     WEB_TOOLS = {"web_fetch"}  # 只读网络：URL 边界在工具内部校验（协议/本地地址）
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}

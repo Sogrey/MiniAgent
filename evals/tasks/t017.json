@@ -1,0 +1,24 @@
+{
+  "id": "t017",
+  "category": "context",
+  "difficulty": 4,
+  "purpose": "subagent-baseline：跨 8 个文件梳理错误处理策略，只分析不修改",
+  "prompt": "通读 mini_app 项目，梳理它的错误处理做法：按层次归类（handlers / services / utils 各用什么策略），并指出哪些地方会静默吞掉异常、可能掩盖 bug。只分析回答，不要修改任何代码。回答里带上相关文件名与异常类名。",
+  "fixture": {
+    "mini_app/__init__.py": "",
+    "mini_app/app.py": "from handlers import orders, users\nfrom services.errors import OrderError, UserError\n\n\ndef main():\n    try:\n        orders.create()\n    except OrderError as exc:\n        print(\"order failed:\", exc)\n\n\ndef handle(func):\n    try:\n        return func()\n    except UserError as exc:\n        print(\"user failed:\", exc)\n        return None\n",
+    "mini_app/handlers/__init__.py": "",
+    "mini_app/handlers/orders.py": "def create():\n    result = []\n    try:\n        result.append(\"ok\")\n    except Exception as exc:\n        print(\"failed\", exc)\n    return result\n",
+    "mini_app/handlers/users.py": "from services.errors import UserError\nfrom services import users as user_service\n\n\ndef create():\n    return user_service.create()\n",
+    "mini_app/services/__init__.py": "",
+    "mini_app/services/errors.py": "class OrderError(Exception):\n    pass\n\n\nclass UserError(Exception):\n    pass\n",
+    "mini_app/services/orders.py": "from .errors import OrderError\n\n\ndef create():\n    raise OrderError(\"out of stock\")\n",
+    "mini_app/services/users.py": "from .errors import UserError\n\n\ndef create():\n    raise UserError(\"duplicated\")\n",
+    "mini_app/utils.py": "def parse_row(row):\n    try:\n        return int(row[\"id\"])\n    except Exception:\n        pass\n"
+  },
+  "check": {
+    "type": "text_contains_all",
+    "values": ["orders.py", "utils.py", "OrderError", "UserError"]
+  },
+  "source": "探索型：跨文件梳理（子代理主场景，难度4）"
+}

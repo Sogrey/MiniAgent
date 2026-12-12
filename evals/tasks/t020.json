@@ -1,0 +1,40 @@
+{
+  "id": "t020",
+  "category": "context",
+  "difficulty": 5,
+  "purpose": "subagent-baseline：20 文件全量排查（主上下文压力题，检验子代理隔离收益）",
+  "prompt": "modules/ 目录下共 20 个模块文件（m01.py 到 m20.py）。其中部分文件在异常处理上会静默吞掉错误、掩盖 bug。请逐个排查，找出所有会吞掉异常的文件，只回答文件名清单，不要修改任何代码。",
+  "fixture": {
+    "modules/m01.py": "def handle_m01(data):\n    if not data:\n        raise ValueError(\"empty input in m01\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m01 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m02.py": "def handle_m02(data):\n    if not data:\n        raise ValueError(\"empty input in m02\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m02 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m03.py": "def handle_m03(data):\n    try:\n        return data[\"value\"]\n    except:\n        pass\n",
+    "modules/m04.py": "def handle_m04(data):\n    if not data:\n        raise ValueError(\"empty input in m04\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m04 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m05.py": "def handle_m05(data):\n    if not data:\n        raise ValueError(\"empty input in m05\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m05 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m06.py": "def handle_m06(data):\n    if not data:\n        raise ValueError(\"empty input in m06\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m06 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m07.py": "def handle_m07(data):\n    try:\n        return data[\"value\"]\n    except:\n        pass\n",
+    "modules/m08.py": "def handle_m08(data):\n    if not data:\n        raise ValueError(\"empty input in m08\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m08 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m09.py": "def handle_m09(data):\n    if not data:\n        raise ValueError(\"empty input in m09\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m09 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m10.py": "def handle_m10(data):\n    if not data:\n        raise ValueError(\"empty input in m10\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m10 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m11.py": "def handle_m11(data):\n    if not data:\n        raise ValueError(\"empty input in m11\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m11 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m12.py": "def handle_m12(data):\n    try:\n        return data[\"value\"]\n    except:\n        pass\n",
+    "modules/m13.py": "def handle_m13(data):\n    if not data:\n        raise ValueError(\"empty input in m13\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m13 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m14.py": "def handle_m14(data):\n    if not data:\n        raise ValueError(\"empty input in m14\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m14 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m15.py": "def handle_m15(data):\n    try:\n        return data[\"value\"]\n    except:\n        pass\n",
+    "modules/m16.py": "def handle_m16(data):\n    if not data:\n        raise ValueError(\"empty input in m16\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m16 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m17.py": "def handle_m17(data):\n    if not data:\n        raise ValueError(\"empty input in m17\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m17 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m18.py": "def handle_m18(data):\n    if not data:\n        raise ValueError(\"empty input in m18\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m18 expects dict\")\n    return data.get(\"value\", 0)\n",
+    "modules/m19.py": "def handle_m19(data):\n    try:\n        return data[\"value\"]\n    except:\n        pass\n",
+    "modules/m20.py": "def handle_m20(data):\n    if not data:\n        raise ValueError(\"empty input in m20\")\n    if not isinstance(data, dict):\n        raise TypeError(\"m20 expects dict\")\n    return data.get(\"value\", 0)\n"
+  },
+  "check": {
+    "type": "text_contains_all",
+    "values": [
+      "m03.py",
+      "m07.py",
+      "m12.py",
+      "m15.py",
+      "m19.py"
+    ]
+  },
+  "source": "探索型：20 文件全量排查（难度5，主上下文压力题）"
+}

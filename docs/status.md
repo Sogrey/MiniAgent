@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.3.2 + P0**（2026-12-12，含评测集/只读并行/快检扩展，合并于 74efbf2）
-> 代码规模：实现 ~4,050 行 + 测试 ~1,570 行 + 评测 490 行，零第三方依赖，116 个离线用例全绿
+> 基准版本：**v0.4.0**（2026-12-12，只读子代理 Subagents 落地；上一版 v0.3.2 + P0 于 74efbf2）
+> 代码规模：实现 ~4,250 行 + 测试 ~1,660 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，121 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -11,21 +11,23 @@
 权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 5,400 行标准库代码里，
 用来理解、教学与二次开发。不是产品；模型可随意换任意 OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）。
 
-## 能力雷达（八维，2026-12-12 评估）
+## 能力雷达（八维，2026-12-12 复评 · v0.4.0）
 
 > 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。作为后续优化的基准参考：
 > 每个大版本（0.x.0）发布后复评一次，雷达图更新在 `evals/README.md` 基线表配套记录。
+> 本次复评比 v0.3.2 上调三处：上下文路由 +0.5（子代理分治）、工具暴露 +0.5（第 12 个工具 task）、
+> 状态与隔离 +1.5（子代理上下文隔离）；依据是 t021 对照实验（主上下文 19.0k → 6.5k）。
 
 ```
 维度          得分   对标   已达标                              失分点
 ─────────────────────────────────────────────────────────────────────────────
-上下文路由     8.0    9.5   已读追踪/截断/单元压缩/记忆注入       prompt caching、辅助模型摘要、子代理分治
-工具暴露       8.5    9.5   11 工具/三层权限/只读并行/熔断        无 MCP 外部工具、无 task 派发
+上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
+工具暴露       9.0    9.5   12 工具/三层权限/只读并行/熔断/task 派发  无 MCP 外部工具
 验证回路       7.0    9.0   5 钩子/写后快检(py,json,toml)         无默认 lint/test 钩子、无多代理交叉审查
-状态与隔离     7.0    9.5   检查点/undo/轮次快照/rewind/fork/switch 无子代理、无 worktree 并行、无中断续跑
+状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       8.0    9.0   116 单测 + 16 题评测集                评测题偏易无区分度、无轨迹回放
+质量基建       8.5    9.0   121 单测 + 21 题评测集 + 子代理对照实验  评测题仍偏易、无轨迹回放
 生态接入       2.0    9.5   仅 web_fetch                         无 MCP / Skills / Plugins / WebSearch
 ─────────────────────────────────────────────────────────────────────────────
 ```
@@ -33,11 +35,12 @@
 **结论（优化优先级的依据）**：
 
 1. **生态接入 2 分——断崖式最弱**。MCP / Skills / Plugins 整块缺失，工具只能是自己写的
-   11 个。对应 roadmap 三期（v0.5.x）；MCP stdio 是生态维度的唯一入口。
-2. **状态与隔离 / 验证回路并列第二梯（各 7 分）**，共同缺口是**子代理**：探索类任务不能
-   派工（隔离缺失），也没有第二双眼睛审查（验证缺失）。Subagents 是唯一能同时抬两维的
-   杠杆点，对应 roadmap 二期首项（约 300 行）。
-3. 单代理内核（其余六维 8-8.5）已均衡且接近对标水平，后续维护性打磨优先级低于补短板。
+   12 个。对应 roadmap 三期（v0.5.x）；MCP stdio 是生态维度的唯一入口。
+2. **验证回路 7 分——第二梯唯一短板**。子代理是只读探索型，天然不承担"审查别人"的角色；
+   要补这一维，下一杠杆是多代理交叉审查（verifier subagent）或默认 lint/test 钩子模板。
+3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；其中"默认不派工"不是缺陷，
+   实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的"上下文保护阀"。
+4. 其余维度 8-8.5 已均衡；维护性打磨优先级低于补短板。
 
 ### 评分方法（复评时沿用）
 
@@ -51,9 +54,9 @@
 | 层级 | 强度 | 现状 |
 | --- | --- | --- |
 | 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入、**跨对话记忆注入（MEMORY.md + 近 2 天会话日志）** |
-| 工具暴露 | **强** | 11 工具 + JSON Schema（记忆 memory_append/memory_read + **web_fetch**）；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
+| 工具暴露 | **强** | 12 工具 + JSON Schema（记忆 memory_append/memory_read + **web_fetch** + **task 派工**）；三层权限 deny > ask > allow，硬拒绝（rm -rf / 密钥文件）、高风险逐次确认（force push / curl 管道）、会话级"总是允许"、deny_globs 敏感路径、工作区路径沙箱、同一调用连续 3 次熔断 |
 | 验证回路 | **中+** | **Hooks 已落地**：5 生命周期钩子，PreToolUse 退出码 2 可拦截、PostToolUse 退出码 1 可回灌提示；无配置零开销；反馈终端黄色可见；**写后快检**（.py 语法检查失败立即回灌）；差默认 lint/test 钩子 |
-| 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底；无 worktree 并行、无子代理 |
+| 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底、**只读子代理（独立 messages/独立 Session/白名单工具/禁套娃）**；无 worktree 并行、无中断续跑 |
 
 ## 记忆系统（三级）
 
@@ -75,31 +78,31 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.3.0 实测）
+## 模块与行数（v0.4.0 实测）
 
 ```
 miniagent/
-  loop.py         335 行  Agent Loop、系统提示词、审批、钩子接入   ← 编排心脏
-  tools.py        520 行  11 个工具 + JSON Schema
+  loop.py         415 行  Agent Loop、系统提示词、审批、钩子接入、并行与派工   ← 编排心脏
+  tools.py        568 行  12 个工具 + JSON Schema
   policy.py       186 行  权限决策、路径沙箱、危险命令分级
   context.py      193 行  token 估算、截断、压缩、协议清理
-  session.py      299 行  JSONL 事件日志、快照、检查点、列表/fork
+  session.py      309 行  JSONL 事件日志、快照、检查点、列表/fork
+  subagent.py      84 行  只读子代理（白名单工具、轮数预算、摘要回灌）
   editor.py       546 行  输入框（边框、原始键事件、补全、历史、软折行）
-  cli.py          358 行  命令行与 REPL、斜杠命令分发
+  cli.py          415 行  命令行与 REPL、斜杠命令分发
   tui.py          224 行  终端输出层（banner、工具树形合并、思考直显、footer）
   markdown.py     163 行  流式 Markdown 渲染
   theme.py        184 行  颜色、CJK 宽字符、折行
   highlight.py     96 行  代码块语法高亮（py/js/ts/json/bash）
-  commands.py      80 行  斜杠命令表与补全
-  config.py       124 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
+  commands.py      81 行  斜杠命令表与补全
+  config.py       131 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
   llm.py          167 行  OpenAI 兼容客户端（SSE / tool_calls）
   memory.py       239 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
   hooks.py        159 行  生命周期钩子（5 事件、退出码语义、零开销）
-  filecommands.py  75 行  .mini-agent/commands 文件命令加载
-```
+  filecommands.py  75 行  .mini-agent/commands 文件命令加载```
 
-测试：`test_core.py` 31 / `test_tui.py` 34 / `test_hooks.py` 14 / `test_phase1.py` 16 /
-`test_editor_screen.py` 5，共 108 用例。
+测试：`test_core.py` 36 / `test_tui.py` 34 / `test_hooks.py` 14 / `test_phase1.py` 16 /
+`test_editor_screen.py` 5，共 121 用例。
 
 ## 已交付（按版本）
 
@@ -123,6 +126,19 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.4.0（2026-12-12）**
+
+- Subagents：只读子代理 —— 新工具 `task(description, agent_type)`，白名单工具（read_file /
+  list_files / grep / memory_read），禁 shell 与网络、禁套娃；独立 messages 与独立 Session
+  （落在主会话 `subagents/` 下可审计），轮数预算 15、摘要字符预算 4000；不触发用户钩子、
+  不污染主终端；白名单双保险（schema 不下发 + 执行前二次校验）
+- 上下文隔离实测（t021 对照）：主上下文 19.0k → 6.5k（-66%）、轮数 5 → 2，
+  子代理自身 5 轮 / 39k tokens 全留在自己的上下文里
+- 评测集扩到 21 题：新增 t021（18 个 ~96 行文件的语义归纳，无统一关键词），判定新增
+  `text_not_contains`（只查模型说的话、逐行跳过范围陈述，防"全列一遍"蒙过）；
+  `--offline` 口径改为只跑显式标 `deterministic` 的任务，避免拿空沙箱假 FAIL
+- 提示词：加规模判断规则（需读 >5 个文件且要归纳时先派子代理）；测试 108 → 121
 
 **v0.3.2（2026-12-12）**
 
@@ -150,18 +166,18 @@ miniagent/
 
 ## 明确没有的（刻意不做，见 roadmap）
 
-子代理、Skills、MCP、worktree 并行、WebSearch、项目级权限规则文件、
-LSP/tree-sitter 索引、OS 级沙箱、prompt caching、辅助模型摘要、评测集。
+子代理是只读探索型、不带审查职责（缺 verifier），Skills、MCP、worktree 并行、WebSearch、
+项目级权限规则文件、LSP/tree-sitter 索引、OS 级沙箱、prompt caching、辅助模型摘要。
 
 ## 质量基线
 
-- 108 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 121 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
 - 密钥安全：`config.json` 被 `.gitignore` 排除，入库前有 `check-ignore` + `ls-files` 双验
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.3.1（8e62592），
-  tag 记录至 `v0.3.1`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.4.0，tag 记录至 `v0.3.2` → 待补 v0.4.0）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits

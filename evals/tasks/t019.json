@@ -1,0 +1,19 @@
+{
+  "id": "t019",
+  "category": "context",
+  "difficulty": 4,
+  "purpose": "subagent-baseline：调用面分析，识别受影响文件（含只 import 未调用的干扰项）",
+  "prompt": "假设要删除 core.Engine.launch 方法（或给它改名）。请分析：项目里哪些文件会受影响？列出所有真正调用了 launch 的文件。注意区分「只 import 了 Engine 但没有调用 launch」的文件。只分析回答，不要修改任何代码。",
+  "fixture": {
+    "core.py": "class Engine:\n    def launch(self):\n        return \"launched\"\n\n    def stop(self):\n        return \"stopped\"\n",
+    "runtime.py": "from core import Engine\n\nengine = Engine()\n\n\ndef run():\n    return engine.launch()\n",
+    "tasks.py": "from core import Engine\n\n\ndef boot():\n    return Engine().launch()\n",
+    "plugins/loader.py": "from core import Engine\n\n\ndef load_plugin(name):\n    eng = Engine()\n    eng.launch()\n    return name\n",
+    "legacy.py": "from core import Engine\n\n\ndef unused():\n    return Engine()\n"
+  },
+  "check": {
+    "type": "text_contains_all",
+    "values": ["runtime.py", "tasks.py", "loader.py"]
+  },
+  "source": "探索型：引用面分析（干扰项识别，难度4）"
+}

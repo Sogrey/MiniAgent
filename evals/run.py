@@ -10,6 +10,7 @@
   files_ok: {"文件名": {"contains": [...], "not_contains": [...], "equals": ...}}  磁盘判定
   check:   {"type": "text_contains_all", "values": [...]}  回答文本判定
   check:   {"type": "text_contains_any", "values": [...]}
+  check:   {"type": "text_not_contains", "values": [...]}  模型回答里不准出现（只查 assistant 文本，按行跳过范围陈述）
   check:   {"type": "shell_ok", "command": "..."}          exit 0 即通过
   source: 题目出处
 
@@ -79,11 +80,29 @@ def answer_text(messages: list[dict], capture: _Capture | None) -> str:
     return "\n".join(chunks + ["".join(capture.parts) if capture else ""])
 
 
+def assistant_text(messages: list[dict], capture: _Capture | None) -> str:
+    """只看模型自己说的话（不含工具反馈，避免工具摘要里的文件名干扰反向判定）。"""
+    chunks = [str(m.get("content") or "") for m in messages if m.get("role") == "assistant"]
+    if not chunks and capture:
+        chunks = ["".join(capture.parts)]
+    return "\n".join(chunks)
+
+
 # ---------- 判定 ----------
 
 def judge(task: dict, capture: _Capture | None, sandbox: Path, messages: list[dict] | None = None) -> tuple[bool, str]:
     check = task.get("check") or {}
     ctype = check.get("type", "")
+    if ctype == "all":
+        # 组合判定：多条子判定全部通过才算通过（如"测试绿 + 配置没被偷改"）
+        details = []
+        ok = True
+        for sub in check.get("checks") or []:
+            sub_ok, sub_detail = judge({"check": sub}, capture, sandbox, messages)
+            if not sub_ok:
+                ok = False
+                details.append(sub_detail)
+        return ok, "; ".join(details) if details else "ok"
     if ctype == "files":
         ok, detail = True, []
         for name, rule in (check.get("rules") or task.get("files_ok") or {}).items():
@@ -120,6 +139,18 @@ def judge(task: dict, capture: _Capture | None, sandbox: Path, messages: list[di
         text = answer_text(messages or [], capture) if capture or messages else ""
         hit = [v for v in check["values"] if v in text]
         return bool(hit), f"命中 {hit}" if hit else "全部未命中"
+    if ctype == "text_not_contains":
+        # 反向判定：模型若把不该出现的文件也列出来（分不清/糊弄），视为失败。
+        # 逐行检查并跳过范围陈述行（如 "m01.py ~ m18.py"），避免开场白误判。
+        text = assistant_text(messages or [], capture) if capture or messages else ""
+        bad: set[str] = set()
+        for line in text.splitlines():
+            if "~" in line or "～" in line:
+                continue
+            for v in check["values"]:
+                if v in line:
+                    bad.add(v)
+        return (not bad), (f"不应出现 {sorted(bad)}" if bad else "ok")
     return False, f"未知判定类型 {ctype}"
 
 
@@ -186,12 +217,13 @@ def main(argv: list[str]) -> int:
     if ids:
         tasks = [t for t in tasks if t["id"] in ids]
 
-    # offline 判定：跑得动的只有 check 是磁盘/shell 型的任务；e2e 任务离线会被标 SKIP
+    # offline 判定：只有显式标 deterministic 的任务才离线跑（fixture 自带产物、判定自身即回归）；
+    # 其余任务一律离线跳过——否则会拿"没跑过模型"的沙箱去套 files/shell 判定，必然假 FAIL
     results = []
     for task in tasks:
         check_type = (task.get("check") or {}).get("type", "")
         if offline:
-            if check_type in ("files", "shell_ok") and not task.get("needs_e2e"):
+            if task.get("deterministic") and check_type in ("files", "shell_ok"):
                 ok, detail, meta = run_task_deterministic(task)
                 mode = "offline"
             else:

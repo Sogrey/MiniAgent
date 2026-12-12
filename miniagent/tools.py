@@ -35,6 +35,8 @@ class ToolContext:
     workspace: Path
     session: Any  # Session，避免循环导入
     config: Any
+    # 由 AgentLoop 注入：派子代理探索，返回 ToolResult。未注入时 task 工具不可用
+    spawn_subagent: Any | None = None
 
 
 class ToolError(Exception):
@@ -618,10 +620,43 @@ tool(
 )(web_fetch)
 
 
-def schemas() -> list[dict]:
+def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> ToolResult:
+    """派只读子代理探索，只把摘要带回主上下文。由 AgentLoop 注入 spawn_subagent。"""
+    if ctx.spawn_subagent is None:
+        return ToolResult(False, "[error] 子代理不可用（未启用或当前为子代理会话）")
+    return ctx.spawn_subagent(description=description, agent_type=agent_type)
+
+
+tool(
+    "task",
+    "派一个只读子代理去探索，主上下文只收它返回的摘要（不改文件、不跑命令）。"
+    "当结论需要逐个读超过 6 个文件的内容时（全目录归类、按特征筛查、跨文件定位原因、大范围排查）优先用它；"
+    "只读 1-2 个文件、或只需 grep 关键词定位时自己做。"
+    "子代理看不到你的对话历史，description 要自包含：查哪个目录、按什么标准判断、输出什么格式。",
+    {
+        "type": "object",
+        "properties": {
+            "description": {
+                "type": "string",
+                "description": "自包含的任务描述：要查什么、要回答什么格式，越具体越好",
+            },
+            "agent_type": {
+                "type": "string",
+                "enum": ["explore"],
+                "description": "子代理类型，目前只有 explore（只读探索）",
+            },
+        },
+        "required": ["description"],
+    },
+)(task)
+
+
+def schemas(names_filter: set[str] | None = None) -> list[dict]:
+    """工具 JSON Schema。names_filter 不为空时只返回白名单内工具（子代理用）。"""
     return [
         {"type": "function", "function": {"name": v["name"], "description": v["description"], "parameters": v["parameters"]}}
         for v in _REGISTRY.values()
+        if names_filter is None or v["name"] in names_filter
     ]
 
 
