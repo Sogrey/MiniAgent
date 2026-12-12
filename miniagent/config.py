@@ -52,6 +52,10 @@ class Config:
     subagent_max_turns: int = 15
     subagent_max_tokens_chars: int = 4_000  # 摘要回传给主上下文的字符上限
 
+    # MCP（外部工具服务器，settings.json 的 mcp_servers 配置）
+    mcp_enabled: bool = True
+    mcp_call_timeout: int = 60
+
     # 权限
     auto_approve: bool = False
     read_only: bool = False
@@ -131,6 +135,7 @@ class Config:
         cfg.subagent_max_turns = int(cfg.subagent_max_turns)
         cfg.subagent_max_tokens_chars = int(cfg.subagent_max_tokens_chars)
         cfg.subagent_enabled = bool(cfg.subagent_enabled)
+        cfg.mcp_enabled = bool(cfg.mcp_enabled)
         cfg.default_hooks = str(cfg.default_hooks or "auto").lower()
         if cfg.default_hooks not in ("auto", "on", "off"):
             raise SystemExit(f"default_hooks 取值只能是 auto/on/off，当前: {cfg.default_hooks}")

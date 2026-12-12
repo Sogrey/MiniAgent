@@ -76,16 +76,20 @@ def load_permissions(workspace: Path) -> tuple[list[str], list[str]]:
 
 
 def _rule_matches(rule: str, tool: str, subject: str) -> bool:
-    """规则格式 `"工具名 附加样式"` 或裸 `"工具名"`。附加样式 fnmatch 匹配 subject。"""
+    """规则格式 `"工具名 附加样式"` 或裸 `"工具名"`。
+
+    工具名本身支持 fnmatch 通配（`mcp__demo__*` 整组放行/禁用外部服务器工具），
+    附加样式匹配路径（路径类工具）或命令原文（shell）。
+    """
     rule = rule.strip()
     if not rule:
         return False
     parts = rule.split(None, 1)
     name = parts[0].lower()
-    if name != tool.lower():
+    if not fnmatch.fnmatch(tool.lower(), name):
         return False
     if len(parts) == 1:
-        return True  # 只写工具名 = 该工具全部调用
+        return True  # 只写工具名 = 命中的全部调用
     return fnmatch.fnmatch(subject, parts[1].strip())
 
 
@@ -101,6 +105,7 @@ class Decision:
 class Policy:
     READ_TOOLS = {"read_file", "list_files", "grep", "memory_read", "task", "skill_read"}  # task = 只读子代理派工；skill_read = 只读技法文档
     WEB_TOOLS = {"web_fetch"}  # 只读网络：URL 边界在工具内部校验（协议/本地地址）
+    MCP_PREFIX = "mcp__"  # 外部服务器工具：跑在用户机器上的外部代码，默认逐次确认（项目权限可放行）
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}
     STATE_TOOLS = {"todo_write", "memory_append"}  # 低风险内部状态：记忆追加只写 .mini-agent/memory/
@@ -180,6 +185,16 @@ class Policy:
         if tool in self.WEB_TOOLS:
             # 只读 GET；协议与本地地址校验在 web_fetch 内部完成
             return Decision(True)
+        if tool.startswith(self.MCP_PREFIX):
+            # 外部服务器工具：不管只读与 否都逐次确认（项目权限 allow 可放行，
+            # deny 可整组禁掉某服务器）
+            if self.read_only:
+                return Decision(False, reason="只读/计划模式：不接入 MCP 外部工具", hard_deny=True)
+            if rule_allowed:
+                return Decision(True)
+            if self.auto_approve:
+                return Decision(True)
+            return Decision(True, requires_approval=True, reason="MCP 外部工具调用，需确认")
         if tool in self.STATE_TOOLS:
             return Decision(True)
         return Decision(False, reason=f"未注册的工具: {tool}", hard_deny=True)

@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.4.5**（2026-12-12，/skill 指定技能执行；前序 v0.4.4 项目级权限（二期收官）/ v0.4.3 Skills / v0.4.2 verifier / v0.4.1 默认钩子 / v0.4.0 子代理）
-> 代码规模：实现 ~4,620 行 + 测试 ~2,070 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，154 个离线用例全绿
+> 基准版本：**v0.5.0**（2026-12-12，MCP stdio 生态接入；前序 v0.4.x 编排能力二期全部落地）
+> 代码规模：实现 ~4,970 行 + 测试 ~2,300 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，160 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -11,32 +11,32 @@
 权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 5,400 行标准库代码里，
 用来理解、教学与二次开发。不是产品；模型可随意换任意 OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）。
 
-## 能力雷达（八维，2026-12-12 复评 · v0.4.3）
+## 能力雷达（八维，2026-12-12 复评 · v0.5.0）
 
 > 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。作为后续优化的基准参考：
 > 每个大版本（0.x.0）发布后复评一次，雷达图更新在 `evals/README.md` 基线表配套记录。
-> v0.4.0 +上下文路由 0.5/+工具暴露 0.5/+状态隔离 1.5（子代理）；v0.4.1 +验证回路 1.0
-> （默认钩子）；v0.4.2 +验证回路 0.5（verifier）；v0.4.3 +生态接入 1.0（Skills）；v0.4.4 为权限面
-> 补上项目级规则（工具暴露已 9.0 不再加分）。
+> v0.4.x 系列：+上下文路由 0.5/+工具暴露 0.5/+状态隔离 1.5（子代理）、+验证回路 1.5
+> （默认钩子 + verifier）、+生态接入 1.0（Skills）、v0.4.4 项目级权限不加分（工具暴露已 9.0）。
+> v0.5.0 +生态接入 2.0（MCP stdio，真实社区 server 验证兼容）。
 
 ```
 维度          得分   对标   已达标                              失分点
-─────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────
 上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
-工具暴露       9.0    9.5   13 工具/三层权限+项目级规则/只读并行/熔断  无 MCP 外部工具
+工具暴露       9.0    9.5   13 内置+MCP 动态注册/三层权限+项目级规则  无 MCP HTTP、未暴露资源/提示词
 验证回路       8.5    9.0   5 钩子/默认测试钩子/verifier 交叉审查   无 mypy/pyright、无自动派审查
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       8.5    9.0   144 单测 + 21 题评测集 + 对照实验     评测题仍偏易、无轨迹回放
-生态接入       3.0    9.5   web_fetch/Skills 渐进披露              无 MCP / Plugins / WebSearch
-─────────────────────────────────────────────────────────────────────────────
+质量基建       8.5    9.0   160 单测 + 21 题评测集 + 对照实验     评测题仍偏易、无轨迹回放
+生态接入       5.0    9.5   web_fetch/Skills/MCP stdio           无 MCP HTTP/Plugins/WebSearch
+────────────────────────────────────────────────────────────────────────────
 ```
 
 **结论（优化优先级的依据）**：
 
-1. **生态接入 3 分——仍是断崖最强弱项**。Skills 落地后尚余 MCP / Plugins / WebSearch；
-   MCP stdio 是下一个也是最大的入口（v0.5.x）。
+1. **生态接入 5 分——断崖已填半**：Skills 与 MCP stdio 落地后，尚余 MCP StreamableHTTP
+  （v0.5.1）、Plugins、WebSearch；MCP 的资源与提示词能力也未暴露。生态仍是主战场。
 2. **验证回路 8.5**（默认钩子 + verifier 子代理双补）；剩余失分是类型级检查（mypy/pyright）与
    "高风险改动自动派审查"（现为交付纪律提示，未强制）。
 3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；其中"默认不派工"不是缺陷，
@@ -55,7 +55,7 @@
 | 层级 | 强度 | 现状 |
 | --- | --- | --- |
 | 上下文路由 | **强** | read_file 已读追踪（edit 强制先读）、grep/list 防整仓读入、工具输出头尾截断（60%/40%，12k 上限）、按不可切分单元压缩（保任务头＋最近窗口）、AGENTS.md 项目约定注入、**跨对话记忆注入（MEMORY.md + 近 2 天会话日志）** |
-| 工具暴露 | **强** | 13 工具 + JSON Schema（memory×2 / web_fetch / task / skill_read）；三层权限 deny > ask > allow + **项目级规则**（settings.json permissions，"工具名 样式"，deny 优先、allow 不越硬拒绝与只读），硬拒绝（rm -rf / 密钥文件）、高风险逐次确认、会话级"总是允许"、deny_globs、路径沙箱、重复调用熔断 |
+| 工具暴露 | **强** | 13 内置工具 + JSON Schema（memory×2 / web_fetch / task / skill_read）；**MCP stdio 动态注册**（`mcp__<server>__<tool>`，settings.json mcp_servers，真实社区 server 验证）；三层权限 deny > ask > allow + **项目级规则**（settings.json permissions，"工具名 样式"支持通配，deny 优先、allow 不越硬拒绝与只读），硬拒绝（rm -rf / 密钥文件）、高风险逐次确认、会话级"总是允许"、deny_globs、路径沙箱、重复调用熔断；MCP 工具默认逐次确认 |
 | 验证回路 | **强** | **Hooks**：5 生命周期钩子（PreToolUse 2 拦截 / PostToolUse 1 回灌 / Stop 2 拦截停止）；**写后快检**（py/json/toml）；**默认钩子**（tests/ 存在时注入 Stop 全量测试拦截、ruff 配置时即时 lint）；**verifier 子代理**（review：对立立场交叉审查，自动附改动清单，APPROVE/REQUEST_CHANGES + P0-P2） |
 | 状态与隔离 | **中+** | 写前检查点 + `/undo`、`--resume` 恢复、**`/sessions` 列表 + `/fork` 分叉**、**轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）**、`/changes`、`--plan` 只读模式、max_turns 与重复熔断兜底、**只读子代理（独立 messages/独立 Session/白名单工具/禁套娃）**；无 worktree 并行、无中断续跑 |
 
@@ -127,6 +127,21 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.5.0（2026-12-12）**
+
+- MCP stdio 客户端（mcp.py 约 290 行）：JSON-RPC 2.0 over subprocess（newline 分帧，
+  标准库实现零依赖）；initialize 握手 → initialized 通知 → tools/list 动态注册为
+  `mcp__<server>__<tool>`；tools/call 结果走与内置工具相同的截断/审批/transcript 管线；
+  服务器配置在 settings.json 的 mcp_servers（command/args/env）
+- 防辿性：服务器崩溃/超时不打断主循环（工具组下线并提示）；子代理不接 MCP；
+  MCP 工具默认逐次确认（外部代码）、read_only 拒绝；项目权限规则支持 `mcp__demo__*`
+  通配整组放行/禁用（权限规则工具名升级 fnmatch，精确名兼容）；config.mcp_enabled 一键关闭；
+  loop.close() 随会话终止子进程
+- 配零依赖 fixture 服务器（echo/calc）覆盖配置/握手/分发/错误/崩溃/权限/端到端七场景；
+  真实 API 冒烟：模型自主选择 calc/echo 完成任务。验收达成：接
+  @modelcontextprotocol/server-filesystem（npx），16 工具自动出现在 schema 列表。
+  测试 154 → 160
 
 **v0.4.5（2026-12-12）**
 
@@ -219,7 +234,7 @@ miniagent/
 
 ## 质量基线
 
-- 154 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 160 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记

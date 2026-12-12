@@ -39,6 +39,8 @@ class ToolContext:
     spawn_subagent: Any | None = None
     # 由 AgentLoop 注入：已加载的技能列表（渐进披露，skill_read 用）
     skills: Any | None = None
+    # 由 AgentLoop 注入：MCP 管理器（mcp__<server>__<tool> 动态分发）
+    mcp: Any | None = None
 
 
 class ToolError(Exception):
@@ -699,6 +701,12 @@ def schemas(names_filter: set[str] | None = None) -> list[dict]:
 
 
 def execute(ctx: ToolContext, name: str, args: dict) -> ToolResult:
+    # MCP 动态工具：不在内置注册表，分发给注入的管理器
+    if name.startswith("mcp__"):
+        if ctx.mcp is None:
+            return ToolResult(False, f"[error] MCP 未连接（当前会话不接入外部服务器）")
+        ok, text = ctx.mcp.call(name, args)
+        return ToolResult(ok, text)
     entry = _REGISTRY.get(name)
     if not entry:
         return ToolResult(False, f"[error] 未知工具: {name}")

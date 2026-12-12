@@ -131,12 +131,18 @@ Plugins
 
 ## 三期：v0.5.x —— 生态接入
 
-### 1. MCP stdio 客户端（约 300 行）
+### 1. MCP stdio 客户端（约 300 行）✅ v0.5.0
 
-- JSON-RPC 2.0 over subprocess（标准库 subprocess，不破零依赖）
-- 握手 `initialize` → `tools/list` → 动态注册为工具；调用走 `tools/call`
-- 生命周期随会话启停；每个调用记 transcript（可审计）
-- **验收**：接一个 stdio 的 filesystem / git MCP server，工具自动出现在 schema 列表
+- JSON-RPC 2.0 over subprocess（标准库 subprocess，不破零依赖；newline 分帧）
+- 握手 `initialize` → `tools/list` → 动态注册为 `mcp__<server>__<tool>`；调用走 `tools/call`
+- 生命周期随会话启停；每个调用走与内置工具相同的截断/审批/transcript 管线；
+  服务器崩溃/超时不打断主循环（工具组整体下线并提示）；子代理不接 MCP
+- 权限：MCP 工具默认逐次确认；项目权限规则可用 `mcp__demo__*` 整组放行/禁用
+  （顺手让权限规则的工具名支持 fnmatch 通配）；read_only 模式拒绝；
+  config.mcp_enabled 一键关闭
+- **验收达成**：接 `@modelcontextprotocol/server-filesystem`（npx），16 工具自动出现在
+  schema 列表，read_text_file 调用返回正确文本；自建零依赖 fixture 服务器覆盖
+  echo/calc 全协议单测；真实 API 冒烟：模型自主选择 calc/echo 两个 MCP 工具完成任务
 
 ### 2. MCP StreamableHTTP（约 200 行）
 
@@ -182,4 +188,4 @@ Plugins
 | v0.4.3 | 2026-12-12 | Skills 渐进披露（skills.py + skill_read 工具 + /skills 命令） |
 | v0.4.4 | 2026-12-12 | 项目级权限规则（settings.json permissions.allow/deny）；二期收官——编排能力四项全部落地 |
 | v0.4.5 | 2026-12-12 | /skill 命令（用户指定技能执行）+ 技能名 Tab 补全 |
-| v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
+| v0.5.0 | 2026-12-12 | MCP stdio 客户端（握手/tools/list 动态注册/tools/call；真实社区 server 验证兼容） |
