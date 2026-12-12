@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.5.2-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.5.3-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-168%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-175%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -144,6 +144,21 @@ StreamableHTTP——响应 JSON/SSE 双格式解析，鉴权头透传、Mcp-Sess
 相同的审批（默认逐次确认，可用项目权限规则 `mcp__filesystem__*` 整组放行）与输出截断
 管线。服务器崩溃/超时不打断主循环；子代理会话不接入外部服务器。
 
+### Plugins：把团队工作流打包成一个目录
+
+一个插件 = 既有四块积木的容器，拷进来即整体生效（`.mini-agent/plugins/<名>/` 或 `--plugin <路径>`）：
+
+```
+.mini-agent/plugins/release/
+  manifest.json        # {"name": "release", "description": "发版流程", "mcp_servers": {...}, "hooks": [...], "permissions": {...}}
+  skills/…/SKILL.md    # 技能（同名插件胜：团队约定覆盖个人）
+  commands/*.md         # 斜杠命令（同名插件胜）
+```
+
+hooks 与 MCP 服务器为追加语义（工作区先、插件后）；permissions 的 deny 全部生效、
+allow 可免逐次确认；坏插件整体跳过不拖垮启动。
+
+
 ### 文件命令：团队约定不用改代码
 
 放一个 markdown 到 `.mini-agent/commands/`，就是一条斜杠命令：
@@ -194,7 +209,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-168 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP stdio+HTTP+资源/提示词真实子进程与端口，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+175 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP 全能力/Plugins 五积木，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -214,6 +229,7 @@ miniagent/
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   skills.py    技能渐进披露（索引注入 + skill_read 按需拉取）
+  plugins.py   插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
   mcp.py       MCP 客户端（stdio + StreamableHTTP 双传输、动态注册、生命周期）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
@@ -225,6 +241,15 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.5.3（2026-12-12）
+
+- Plugins（三期收官）：`.mini-agent/plugins/<名>/` 或 `--plugin <路径>`（可重复）。
+  manifest.json + 五积木：skills/ 与 commands/ 目目录（同名插件胜，团队约定覆盖个人），
+  hooks / mcp_servers / permissions 内嵌 manifest（追加语义，deny 全生效）
+- 坏插件跳过不拖垮启动（终端提示）；仓库内插件优先于同名 --plugin；子代理不继承插件生态面
+- 真实 API 冒烟：自包含插件（技能 + MCP 服务器）拷进工作区即整体生效，模型一次选对
+  skill_read 与插件 MCP 工具；测试 168 → 175
 
 ### 0.5.2（2026-12-12）
 
