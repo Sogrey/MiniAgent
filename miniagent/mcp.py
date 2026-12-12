@@ -56,7 +56,7 @@ MCP_PREFIX = "mcp__"
 HANDSHAKE_TIMEOUT = 15.0
 CALL_TIMEOUT = 60.0
 PROTOCOL_VERSION = "2024-11-05"
-CLIENT_INFO = {"name": "MiniAgent", "version": "0.6.0"}
+CLIENT_INFO = {"name": "MiniAgent", "version": "0.6.1"}
 
 
 @dataclass
@@ -120,14 +120,22 @@ def load_mcp_config(workspace: Path) -> dict[str, dict]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
-    servers = data.get("mcp_servers") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return {}
+    # mcpServers（驼峰）兼容（v0.6.1）：用户从 Claude Code 等工具贴整段配置
+    # 时键名就是驼峰；mcp_servers 优先，两者并存只认本项目的写法
+    servers = data.get("mcp_servers")
+    if not isinstance(servers, dict):
+        servers = data.get("mcpServers")
     out: dict[str, dict] = {}
     if isinstance(servers, dict):
         for name, spec in servers.items():
             if not isinstance(spec, dict):
                 continue
             declared = str(spec.get("type", "")).strip().lower()
-            if declared == "http" or (not declared and str(spec.get("url", "")).strip()):
+            # "sse"/"streamable-http"（Claude Code 系写法）与 "http" 同归流式 HTTP
+            is_http = declared in ("http", "sse", "streamable-http", "streamablehttp")
+            if is_http or (not declared and str(spec.get("url", "")).strip()):
                 url = str(spec.get("url", "")).strip()
                 if not url.startswith(("http://", "https://")):
                     continue
