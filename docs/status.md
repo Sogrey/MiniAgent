@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.4.4**（2026-12-12，项目级权限规则，二期收官；前序 v0.4.0 子代理 / v0.4.1 默认钩子 / v0.4.2 verifier / v0.4.3 Skills）
-> 代码规模：实现 ~4,560 行 + 测试 ~2,040 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，151 个离线用例全绿
+> 基准版本：**v0.4.5**（2026-12-12，/skill 指定技能执行；前序 v0.4.4 项目级权限（二期收官）/ v0.4.3 Skills / v0.4.2 verifier / v0.4.1 默认钩子 / v0.4.0 子代理）
+> 代码规模：实现 ~4,620 行 + 测试 ~2,070 行 + 评测 runner 224 行 / 21 题任务，零第三方依赖，154 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -128,6 +128,14 @@ miniagent/
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
 
+**v0.4.5（2026-12-12）**
+
+- /skill 命令：用户指定技能执行任务——`/skill deploy 发布测试环境` 展开为
+  「先 skill_read 再严格按步骤执行」提示词（build_skill_prompt 纯函数）；
+  `/skill dep<Tab>` 补全技能名（SlashCompleter 参数区专用分支）；
+  未知名提示用 /skills 查看；/skills 与 /skill 共存不冲突。
+  冒烟：规范写明禁 prod 时模型加载技能后按原文停止部署。测试 151 → 154
+
 **v0.4.4（2026-12-12）**
 
 - 项目级权限规则（团队约定 clone 即生效）：`.mini-agent/settings.json` 的
@@ -211,7 +219,7 @@ miniagent/
 
 ## 质量基线
 
-- 151 个离线用例（`python -m unittest discover -s tests`），无需 API Key
+- 154 个离线用例（`python -m unittest discover -s tests`），无需 API Key
 - 评测集 21 题（`python -m evals.run`，真实 API；t021 作子代理对照实验）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记

@@ -181,4 +181,5 @@ Plugins
 | v0.4.2 | 2026-12-12 | verifier 子代理交叉审查（task agent_type=review，改动清单自动注入，APPROVE/REQUEST_CHANGES） |
 | v0.4.3 | 2026-12-12 | Skills 渐进披露（skills.py + skill_read 工具 + /skills 命令） |
 | v0.4.4 | 2026-12-12 | 项目级权限规则（settings.json permissions.allow/deny）；二期收官——编排能力四项全部落地 |
+| v0.4.5 | 2026-12-12 | /skill 命令（用户指定技能执行）+ 技能名 Tab 补全 |
 | v0.5.0 | 待排 | 三期：MCP stdio /（0.5.1 HTTP）/ Plugins |
