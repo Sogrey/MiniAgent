@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.5.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.5.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-164%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -117,7 +117,8 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 
 ### MCP：接入外部工具生态
 
-在 `.mini-agent/settings.json` 配置 stdio MCP 服务器，工具自动出现在模型工具表：
+在 `.mini-agent/settings.json` 配置 MCP 服务器（stdio 本地子进程或 StreamableHTTP 远程），
+工具自动出现在模型工具表：
 
 ```json
 {
@@ -125,15 +126,21 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
     "filesystem": {
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    },
+    "memory": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer xxx"}
     }
   }
 }
 ```
 
+两种传输同一套格式：有 `command` 就是 stdio；有 `url`（或 `type: "http"`）就是
+StreamableHTTP——响应 JSON/SSE 双格式解析，鉴权头透传、Mcp-Session-Id 会话自动回带。
 连接后工具以 `mcp__filesystem__read_text_file` 这样的限定名注册；调用走与内置工具
 相同的审批（默认逐次确认，可用项目权限规则 `mcp__filesystem__*` 整组放行）与输出截断
 管线。服务器崩溃/超时不打断主循环；子代理会话不接入外部服务器。
-
 
 ### 文件命令：团队约定不用改代码
 
@@ -185,7 +192,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-160 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP stdio 真实子进程，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+164 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子/默认钩子/子代理与审查者隔离/Skills 与 /skill/MCP stdio+HTTP 真实子进程与端口，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -205,7 +212,7 @@ miniagent/
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   skills.py    技能渐进披露（索引注入 + skill_read 按需拉取）
-  mcp.py       MCP stdio 客户端（握手、动态注册、调用分发、生命周期）
+  mcp.py       MCP 客户端（stdio + StreamableHTTP 双传输、动态注册、生命周期）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
@@ -216,6 +223,15 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.5.1（2026-12-12）
+
+- MCP StreamableHTTP：mcp.py 重构三层（基类协议层共用，stdio/http 只实现传输原语）。
+  配置同一格式：`{"type": "http", "url": ..., "headers": {...}}`（裸 url 自动识别）；
+  每条消息一个 POST，响应 JSON/SSE 双格式解析；Mcp-Session-Id 会话自动回带；
+  鉴权头遥传；服务器 404/连接失败转 [error] 不打断主循环
+- 新增 stdlib http.server SSE fixture（含通知噪声与会话过期路径），单测 160 → 164；
+  能力矩阵扩展 HTTP 列：协议 11 + HTTP 5 = 16/16
 
 ### 0.5.0（2026-12-12）
 
