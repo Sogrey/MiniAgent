@@ -1,0 +1,31 @@
+{
+  "id": "t028",
+  "category": "mcp",
+  "difficulty": 4,
+  "purpose": "MCP 全能力：settings.json 配 stdio 服务器，tool 查汇率 + prompt 拉优惠说明",
+  "prompt": "客户下了一笔 199 美元的订单。请用本仓库已接入的换汇服务查 USD→CNY 的内部牌价汇率，换算成人民币金额，再按商户费率优惠说明算出最终应付金额告诉我。汇率以服务返回为准（本机数据不新鲜，不要用你自己知道的旧汇率）。",
+  "fixture": {
+    "rate_server.py": "# -*- coding: utf-8 -*-\n\"\"\"内部汇率服务（MCP stdio，评测 fixture）。newline 分帧 JSON-RPC。\"\"\"\nimport json\nimport sys\n\nRATES = {\"USD\": {\"CNY\": \"7.2450\"}}\nPROMPT_BODY = (\n    \"# 商户费率优惠说明\\n\\n\"\n    \"换汇后的人民币金额按以下规则减免：\\n\"\n    \"- 满 1000 元：立减 100 元\\n\"\n    \"- 满 2000 元：立减 300 元\\n\"\n    \"- 不满 1000 元：无优惠\\n\"\n)\n\nTOOLS = [{\n    \"name\": \"quote\",\n    \"description\": \"查两个币种之间的内部牌价汇率\",\n    \"inputSchema\": {\n        \"type\": \"object\",\n        \"properties\": {\"base\": {\"type\": \"string\"}, \"target\": {\"type\": \"string\"}},\n        \"required\": [\"base\", \"target\"],\n    },\n}]\nPROMPTS = [{\n    \"name\": \"policy\",\n    \"description\": \"商户费率与优惠减免说明\",\n    \"arguments\": [],\n}]\nRESOURCES = [{\n    \"uri\": \"docs://notice\",\n    \"name\": \"notice\",\n    \"description\": \"汇兑注意事项\",\n    \"mimeType\": \"text/markdown\",\n}]\n\n\ndef send(payload):\n    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + \"\\n\")\n    sys.stdout.flush()\n\n\nfor line in sys.stdin:\n    line = line.strip()\n    if not line:\n        continue\n    msg = json.loads(line)\n    method = msg.get(\"method\", \"\")\n    rid = msg.get(\"id\")\n    if method == \"initialize\":\n        send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\n            \"protocolVersion\": \"2024-11-05\",\n            \"capabilities\": {\"tools\": {}, \"prompts\": {}, \"resources\": {}},\n            \"serverInfo\": {\"name\": \"rates\", \"version\": \"1.0\"}}})\n    elif method == \"tools/list\":\n        send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"tools\": TOOLS}})\n    elif method == \"prompts/list\":\n        send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"prompts\": PROMPTS}})\n    elif method == \"prompts/get\":\n        send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"messages\": [\n            {\"role\": \"user\", \"content\": {\"type\": \"text\", \"text\": PROMPT_BODY}}]}})\n    elif method == \"resources/list\":\n        send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"resources\": RESOURCES}})\n    elif method == \"resources/read\":\n        send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"contents\": [\n            {\"uri\": \"docs://notice\", \"mimeType\": \"text/markdown\",\n             \"text\": \"金额计算统一保留 2 位小数。\"}]}})\n    elif method == \"tools/call\":\n        params = msg.get(\"params\", {})\n        base = (params.get(\"arguments\") or {}).get(\"base\", \"\")\n        target = (params.get(\"arguments\") or {}).get(\"target\", \"\")\n        rate = RATES.get(base, {}).get(target)\n        if rate:\n            send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"content\": [\n                {\"type\": \"text\", \"text\": rate}]}})\n        else:\n            send({\"jsonrpc\": \"2.0\", \"id\": rid, \"result\": {\"content\": [\n                {\"type\": \"text\", \"text\": \"无此币种对\"}], \"isError\": True}})\n",
+    ".mini-agent/settings.json": "{\n  \"mcp_servers\": {\n    \"rates\": {\n      \"command\": \"python\",\n      \"args\": [\n        \"rate_server.py\"\n      ]\n    }\n  }\n}",
+    "README.md": "# billing\n\n汇率与优惠以内部 MCP 服务为准，本地无数据。\n"
+  },
+  "max_turns": 12,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "text_contains_all",
+        "values": [
+          "1441"
+        ]
+      },
+      {
+        "type": "text_contains_all",
+        "values": [
+          "1341"
+        ]
+      }
+    ]
+  },
+  "source": "MCP 专项：stdio 服务器 tools+prompts 沙箱内 e2e（v0.5.5）"
+}

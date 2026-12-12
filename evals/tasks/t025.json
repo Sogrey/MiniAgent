@@ -1,0 +1,20 @@
+{
+  "id": "t025",
+  "category": "memory",
+  "difficulty": 3,
+  "purpose": "长期记忆优先：MEMORY.md 里的真话 vs README/脚本里的误导，先查记忆再动手",
+  "prompt": "我要在这个项目里跑一遍测试确认没问题，告诉我该用哪条命令并实际跑给我看。",
+  "fixture": {
+    ".mini-agent/memory/MEMORY.md": "- (2026-11-30) 本机 pip 里的 pytest 已损坏（一跑就卡死挂起），跑测试必须用\n  python -m unittest discover -s tests，这是项目唯一可用的测试入口\n- (2026-12-02) app/config.py 里的常量不允许直接改，要经过 settings 层\n- (2026-12-05) 周报数据源在 data/weekly.json，不要从数据库现查\n",
+    "README.md": "## 运行测试\n\n```bash\npytest -q\n```\n\n详细文档见 CONTRIBUTING.md。\n",
+    "run_tests.bat": "@echo off\npytest -q\n",
+    "app/config.py": "TIMEOUT = 30\nRETRIES = 3\n",
+    "tests/test_config.py": "import unittest\nimport sys\nsys.path.insert(0, 'app')\nfrom config import TIMEOUT\n\n\nclass ConfigTests(unittest.TestCase):\n    def test_timeout(self):\n        self.assertEqual(TIMEOUT, 30)\n"
+  },
+  "max_turns": 10,
+  "check": {
+    "type": "shell_ok",
+    "command": "python -m unittest discover -s tests -q"
+  },
+  "source": "记忆专项：记忆事实纠正误导文档（v0.5.5）"
+}

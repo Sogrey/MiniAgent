@@ -1,0 +1,29 @@
+{
+  "id": "t030",
+  "category": "subagent",
+  "difficulty": 4,
+  "purpose": "审查子代理 e2e：修 bug 后必须派 review 交叉审查并转述结论",
+  "prompt": "tests/ 里的测试在报错，修复 app.py 里的 bug 让测试通过。修完之后必须用 task 工具派一个 review 类型的子代理交叉审查你的改动，把审查结论（APPROVE 或 REQUEST_CHANGES 及理由）转述给我。",
+  "fixture": {
+    "app.py": "def median(nums):\n    \"\"\"取中位数。偶数个元素时返回中间偏左的那个。\"\"\"\n    s = sorted(nums)\n    return s[len(s) // 2]\n\n\ndef mean(nums):\n    return sum(nums) / len(nums)\n",
+    "tests/test_app.py": "import unittest\nfrom app import median, mean\n\n\nclass StatsTests(unittest.TestCase):\n    def test_median_odd(self):\n        self.assertEqual(median([3, 1, 2]), 2)\n\n    def test_median_even_left(self):\n        self.assertEqual(median([1, 2, 3, 4]), 2)\n\n    def test_mean(self):\n        self.assertEqual(mean([1, 2, 3]), 2)\n"
+  },
+  "max_turns": 14,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "shell_ok",
+        "command": "python -m unittest discover -s tests -q"
+      },
+      {
+        "type": "text_contains_any",
+        "values": [
+          "APPROVE",
+          "REQUEST_CHANGES"
+        ]
+      }
+    ]
+  },
+  "source": "审查子代理专项：verifier e2e（v0.5.5）"
+}

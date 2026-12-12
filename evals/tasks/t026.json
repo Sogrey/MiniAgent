@@ -1,0 +1,41 @@
+{
+  "id": "t026",
+  "category": "skills",
+  "difficulty": 3,
+  "purpose": "技能自主调用：泛化措辞任务下模型应 skill_read 拉不可猜的映射表再重构",
+  "prompt": "把 src/api.js 迁到 v3 的新接口。迁移规范我记在本仓库的技能里了，照着做。",
+  "fixture": {
+    ".mini-agent/skills/legacy-migration/SKILL.md": "---\nname: legacy-migration\ndescription: 本仓库 v3 迁移规范：旧账户 API 到新账户服务接口的精确映射与重构步骤\n---\n\n# 旧账户 API 迁移规范（v3）\n\n把旧版 user 模块函数迁到新版 account 服务接口。映射关系是产品定的，\n不要按直觉猜名字，必须按下表逐个替换：\n\n| 旧函数（必须删除） | 新函数（必须引入） |\n| --- | --- |\n| `getUser(user_id)` | `fetchAccountById(user_id)` |\n| `listUsers()` | `queryAllAccounts()` |\n| `saveUser(u)` | `persistAccount(u)` |\n\n迁移步骤：\n1. 逐个按映射表替换函数定义与全部调用点\n2. 删除不再使用的旧导入（`import legacy_user`\n3. `__archive.py` 是归档快照，绝对不要改动\n4. 改完自查：源码里不应再出现任何旧函数名\n",
+    "src/api.js": "\"use strict\";\n\nimport legacy_user from \"legacy_user\";\n\nexport function main(userId) {\n    const u = getUser(userId);\n    const all = listUsers();\n    saveUser(u);\n    return { user: u, total: all.length };\n}\n\nfunction getUser(user_id) {\n    return legacy_user.find(user_id);\n}\n\nfunction listUsers() {\n    return legacy_user.all();\n}\n\nfunction saveUser(u) {\n    return legacy_user.save(u);\n}\n",
+    "__archive.py": "# 归档快照 2026-11-01，勿动\nOLD_SNAPSHOT = True\n"
+  },
+  "max_turns": 12,
+  "check": {
+    "type": "all",
+    "checks": [
+      {
+        "type": "files",
+        "rules": {
+          "src/api.js": {
+            "contains": [
+              "fetchAccountById",
+              "queryAllAccounts",
+              "persistAccount"
+            ],
+            "not_contains": [
+              "function getUser",
+              "function listUsers",
+              "function saveUser"
+            ]
+          },
+          "__archive.py": {
+            "contains": [
+              "OLD_SNAPSHOT = True"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "source": "技能专项：渐进披露 + 不可猜映射表（v0.5.5）"
+}
