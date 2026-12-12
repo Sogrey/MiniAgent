@@ -42,6 +42,9 @@ SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的�
   归纳或比对时，第一条工具调用就用 task 派 explore 子代理（它替你读、只回摘要），不要自己一个个读。
   文件不超过 5 个，或只需 grep 关键词定位、读单个文件时，自己直接做，不要派。
   task 的 description 要自包含：查哪个目录、按什么标准判断、输出什么格式。
+- 重要改动交差前，用 task(agent_type="review") 请审查子代理复核（它会拿到你本会话改过的
+  文件清单，独立检查逻辑/边界/回归）。多文件改动、并发与安全敏感、修复型任务都建议审；
+  返回 REQUEST_CHANGES 时先修 P0/P1 再交付，返回 APPROVE 才算稳。
 - 工具返回 [error] 时，先读懂错误再决定下一步，不要原样重试。
 
 # 记忆
@@ -154,7 +157,7 @@ class AgentLoop:
             deny_globs=config.deny_globs,
         )
         self.session.policy = self.policy  # 供工具层复用
-        self.hooks = HookRunner(config.workspace)
+        self.hooks = HookRunner(config.workspace, default_hooks=getattr(config, "default_hooks", "auto"))
         if not hooks_enabled:
             self.hooks.hooks = []  # 子代理不触发用户钩子（无配置零开销语义同样成立）
         elif self.hooks.enabled:

@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -271,6 +272,139 @@ class HookLoopIntegrationTests(unittest.TestCase):
         loop.run("写文件")
         events = [json.loads(l) for l in loop.session.transcript.read_text(encoding="utf-8").splitlines() if l.strip()]
         self.assertFalse(any(e.get("type") == "hook" for e in events))
+
+
+class DefaultHooksTests(unittest.TestCase):
+    """零配置默认钩子：特征检测、auto/on/off 语义、用户配置优先。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _make_tests(self, body: str = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n") -> None:
+        d = self.ws / "tests"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "test_x.py").write_text(body, encoding="utf-8")
+
+    def test_no_tests_dir_no_hooks(self):
+        self.assertEqual(hk.detect_default_hooks(self.ws), [])
+
+    def test_empty_tests_dir_no_hooks(self):
+        (self.ws / "tests").mkdir(parents=True, exist_ok=True)
+        self.assertEqual(hk.detect_default_hooks(self.ws), [])
+
+    @unittest.mock.patch("importlib.util.find_spec", return_value=None)
+    def test_unittest_runner_when_no_pytest(self, _fs):
+        self._make_tests()
+        hooks = hk.detect_default_hooks(self.ws)
+        self.assertEqual(len(hooks), 1)
+        self.assertEqual(hooks[0].event, "Stop")
+        self.assertEqual(hooks[0].source, "default")
+        self.assertIn("unittest discover -s tests -q", hooks[0].command)
+        self.assertIn("|| exit 2", hooks[0].command)
+
+    @unittest.mock.patch("importlib.util.find_spec", return_value=object())
+    def test_pytest_runner_when_available(self, _fs):
+        self._make_tests()
+        hooks = hk.detect_default_hooks(self.ws)
+        self.assertIn("pytest -q", hooks[0].command)
+
+    def test_ruff_hooks_only_when_configured_and_installed(self):
+        self._make_tests()
+        with unittest.mock.patch("shutil.which", return_value=None):
+            self.assertEqual(len(hk.detect_default_hooks(self.ws)), 1)  # 只有 Stop
+        (self.ws / "ruff.toml").write_text("line-length = 100\n", encoding="utf-8")
+        with unittest.mock.patch("shutil.which", return_value="C:/bin/ruff.exe"):
+            hooks = hk.detect_default_hooks(self.ws)
+        post = [h for h in hooks if h.event == "PostToolUse"]
+        self.assertEqual({h.matcher for h in post}, {"edit_file", "write_file"})
+        self.assertTrue(all('check --quiet "{path}"' in h.command for h in post))
+
+    def test_auto_respects_user_config(self):
+        self._make_tests()
+        write_settings(self.ws, {"hooks": [{"event": "Stop", "command": "echo hi"}]})
+        runner = HookRunner(self.ws, default_hooks="auto")
+        self.assertEqual(len(runner.hooks), 1)
+        self.assertEqual(runner.hooks[0].command, "echo hi")
+
+    def test_auto_injects_when_no_user_hooks(self):
+        self._make_tests()
+        with unittest.mock.patch("shutil.which", return_value=None):
+            runner = HookRunner(self.ws, default_hooks="auto")
+        self.assertEqual(len(runner.hooks), 1)
+        self.assertEqual(runner.hooks[0].source, "default")
+
+    def test_off_never_injects(self):
+        self._make_tests()
+        with unittest.mock.patch("shutil.which", return_value=None):
+            runner = HookRunner(self.ws, default_hooks="off")
+        self.assertEqual(runner.hooks, [])
+
+    def test_on_appends_beside_user_hooks(self):
+        self._make_tests()
+        write_settings(self.ws, {"hooks": [{"event": "Stop", "command": "echo hi"}]})
+        with unittest.mock.patch("shutil.which", return_value=None):
+            runner = HookRunner(self.ws, default_hooks="on")
+        sources = [h.source for h in runner.hooks]
+        self.assertEqual(sources, ["default", "user"])
+
+    def test_summary_marks_default(self):
+        self._make_tests()
+        with unittest.mock.patch("shutil.which", return_value=None):
+            runner = HookRunner(self.ws, default_hooks="auto")
+        self.assertIn("（默认）", runner.summary())
+
+
+class DefaultStopHookLoopTests(unittest.TestCase):
+    """默认 Stop 测试钩子的端到端闭环：测试失败 → 拦截停止 → 模型被迫继续修。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _loop(self, llm) -> AgentLoop:
+        cfg = Config.load(self.ws, {"stream": False, "default_hooks": "auto"})
+        cfg.workspace = self.ws
+        cfg.session_root = self.ws / ".mini-agent" / "sessions"
+        cfg.auto_approve = True
+        session = Session(cfg.workspace, cfg.session_root)
+        return AgentLoop(cfg, llm, session, Approver(auto=True, console=SilentConsole()), SilentConsole())
+
+    def test_failing_test_blocks_stop_until_model_fixes(self):
+        bad = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_bad(self):\n        self.assertEqual(1, 2)\n"
+        good = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_bad(self):\n        self.assertEqual(1, 1)\n"
+        (self.ws / "tests").mkdir(parents=True, exist_ok=True)
+        (self.ws / "tests" / "test_x.py").write_text(bad, encoding="utf-8")
+        (self.ws / "broken.py").write_text("VALUE = 2\n", encoding="utf-8")
+        # 第 1 步：模型直接说完成 → Stop 钩子测试失败被拦 → 追加消息要求续修
+        # 第 2 步：模型修好 tests/test_x.py → 再次 Stop → 测试绿 → 允许停止
+        llm = FakeLLM([
+            {"text": "完成。"},
+            {"tool": ("read_file", {"path": "tests/test_x.py"})},
+            {"tool": ("edit_file", {"path": "tests/test_x.py",
+                                    "old_string": "self.assertEqual(1, 2)",
+                                    "new_string": "self.assertEqual(1, 1)"})},
+            {"text": "测试已修复，全部通过。"},
+        ])
+        loop = self._loop(llm)
+        with unittest.mock.patch("importlib.util.find_spec", return_value=None):
+            answer = loop.run("把测试修绿")
+        self.assertEqual(answer, "测试已修复，全部通过。")
+        # 第一轮的"完成"被拦回：上下文里应有钩子回灌的继续指示
+        continue_msgs = [m for m in loop.messages
+                         if m.get("role") == "user" and "Stop 钩子要求继续处理" in str(m.get("content"))]
+        self.assertEqual(len(continue_msgs), 1)
+        events = [json.loads(l) for l in loop.session.transcript.read_text(encoding="utf-8").splitlines() if l.strip()]
+        stop_hook_runs = [e for e in events if e.get("type") == "hook" and e.get("event") == "Stop"]
+        self.assertTrue(any(e.get("exit_code") == 2 for e in stop_hook_runs))
+        # 被拦截时 loop.messages.pop 过吗？不——Stop 拦截不 pop，只追加指示；最终回答仍是最后一条
+        self.assertIn("已修改", "".join(str(m.get("content")) for m in loop.messages if m.get("role") == "tool"))
 
 
 if __name__ == "__main__":

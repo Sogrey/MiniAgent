@@ -1,10 +1,12 @@
-"""子代理（Subagent）：只读探索型，独立上下文与轮数预算，只把摘要带回主对话。
+"""子代理（Subagent）：只读探索与审查两种角色，独立上下文与轮数预算，只把结论带回主对话。
 
 设计要点（对齐 roadmap 二期的安全决策）：
-- 权限收窄：默认只读 + 禁 shell + 禁网络（工具白名单里根本没有它们），
+- 两个 agent_type：explore（探索归纳，替主代理读大量文件）与 review（交叉审查，
+  第二双眼睛复核主代理刚完成的改动，输入自动附加本会话改动文件清单）
+- 权限收窄：两个角色都只读 + 禁 shell + 禁网络（工具白名单里根本没有它们），
   防提示注入借道子代理绕过主代理审批链
 - 上下文隔离：独立 messages / 独立 Session（落在主会话目录的 subagents/ 下，可审计），
-  主上下文只收到摘要，token 消耗大幅下降
+  主上下文只收到结论，token 消耗大幅下降
 - 轮数预算独立于主循环（subagent_max_turns，默认 15）
 - 子代理不能再派子代理；不触发用户钩子
 """
@@ -21,6 +23,18 @@ from .session import Session
 # 子代理可用的工具：只有读类。web_fetch（网络）与 shell 刻意不在其中。
 EXPLORE_TOOLS: set[str] = {"read_file", "list_files", "grep", "memory_read"}
 
+
+def _changes_digest(parent: "AgentLoop", limit: int = 30) -> str:
+    """主代理本会话改动文件清单（审查者的输入）：检查点记录尾巴取最近 limit 条，去重。"""
+    seen: list[str] = []
+    for rec in parent.session.list_checkpoints()[-limit:]:
+        if rec["path"] not in seen:
+            seen.append(rec["path"])
+    if not seen:
+        return ""
+    lines = [f"- {p}" for p in seen]
+    return "\n\n# 主代理本会话改动过的文件\n" + "\n".join(lines)
+
 SUBAGENT_SYSTEM = """你是 MiniAgent 的子代理，负责替主代理做只读探索。
 
 # 你的边界
@@ -29,8 +43,26 @@ SUBAGENT_SYSTEM = """你是 MiniAgent 的子代理，负责替主代理做只读
 
 # 你的输出（最重要）
 - 先调查，再把发现压缩成可直接使用的结论：答案、证据（文件:行）、风险点。
-- 不要复述文件内容，不要列举你走过的步骤，不要寒暄。控制在 ~{budget} 字以内。
+- 不要复述文件内容，不要列举你走过的步骤，不要寒晄。控制在 ~{budget} 字以内。
 - 如果任务无法完成，明确说清楚卡在哪、缺什么信息。
+"""
+
+REVIEW_SYSTEM = """你是 MiniAgent 的审查子代理（第二双眼睛），独立复核主代理刚完成的改动。
+
+# 你的边界
+- 只能读：read_file / list_files / grep / memory_read。不能写文件、不能跑命令、不能联网。
+- 你看不到主代理的对话过程，只拿到审查要求与改动文件清单。工作区是 {workspace}。
+
+# 你的职责（站在对立立场）
+- 假设改动有问题，努力找出来：逻辑错误、边界条件、回归风险、与要求不符、安全隐患。
+- 逐个读改动过的文件及其上下游（调用方/被调用方），找确凿证据。
+- 找不到问题才允许 APPROVE；发现问题不许碍于情面放过。
+
+# 你的输出（最重要，严格遵守）
+- 第一行只能二选一：`APPROVE`（无必须修的问题）或 `REQUEST_CHANGES`（有）
+- 问题按 P0（必须修，当前就会坏）/ P1（应修，潜在隐患）/ P2（建议）分级，
+  每条带 文件:行 与一句理由
+- 没有确凿证据的问题不要写；拿不准的标“待确认”。控制在 ~{budget} 字以内。
 """
 
 
@@ -52,12 +84,19 @@ def run_subagent(
     agent_type: str = "explore",
     max_turns: int | None = None,
 ) -> tools.ToolResult:
-    """在主循环内同步跑一个只读子代理，返回带统计信息的摘要 ToolResult。"""
-    if agent_type and agent_type != "explore":
-        return tools.ToolResult(False, f"[error] 未知子代理类型: {agent_type}（目前只有 explore）")
+    """在主循环内同步跑一个只读子代理，返回带统计信息的结论 ToolResult。"""
+    if agent_type not in ("", "explore", "review"):
+        return tools.ToolResult(False, f"[error] 未知子代理类型: {agent_type}（可选 explore / review）")
 
+    agent_type = agent_type or "explore"
     cfg = parent.config
     budget = cfg.subagent_max_tokens_chars
+    system = (
+        REVIEW_SYSTEM if agent_type == "review" else SUBAGENT_SYSTEM
+    ).format(workspace=cfg.workspace, budget=budget)
+    if agent_type == "review":
+        # 审查者需要知道主代理改了什么：变更清单自动附在审查要求后面
+        description = description + _changes_digest(parent)
     sub_cfg: Config = replace(
         cfg,
         read_only=True,
@@ -80,7 +119,7 @@ def run_subagent(
         Approver(auto=True, console=_NullConsole()),
         _NullConsole(),
         policy=sub_policy,
-        system_prompt=SUBAGENT_SYSTEM.format(workspace=cfg.workspace, budget=budget),
+        system_prompt=system,
         tool_filter=EXPLORE_TOOLS,
         hooks_enabled=False,
     )
@@ -88,8 +127,8 @@ def run_subagent(
     turns = sub_session.turn
     tokens = sub_session.usage.get("total_tokens", 0)
 
-    # 统计行 + 摘要：统计在前，主界面工具结果预览能直接看到开销
-    head = f"[子代理 explore · {turns} 轮 · {tokens / 1000:.1f}k tokens]"
+    # 统计行 + 结论：统计在前，主界面工具结果预览能直接看到开销
+    head = f"[子代理 {agent_type} · {turns} 轮 · {tokens / 1000:.1f}k tokens]"
     body = summary[:budget] if summary else "（子代理没有产出结论）"
     return tools.ToolResult(
         True,

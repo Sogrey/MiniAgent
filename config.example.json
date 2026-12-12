@@ -31,5 +31,13 @@
     "**/.netrc"
   ],
 
-  "session_root": ".mini-agent/sessions"
+  "session_root": ".mini-agent/sessions",
+
+  "_子代理": "task 工具派只读子代理，主上下文只收摘要",
+  "subagent_enabled": true,
+  "subagent_max_turns": 15,
+  "subagent_max_tokens_chars": 4000,
+
+  "_默认钩子": "零配置验证回路。auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭。检测到 tests/ 会注入 Stop 全量测试钩子（失败拦截，修完才允许停），有 ruff 配置时改写 .py 后即时 lint",
+  "default_hooks": "auto"
 }

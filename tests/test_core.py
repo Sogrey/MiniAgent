@@ -852,6 +852,62 @@ class SubagentTests(unittest.TestCase):
         self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
         self.assertEqual(len(tools.schemas()), 12)  # 11 老工具 + task
 
+    def test_unknown_agent_type_rejected(self):
+        from miniagent import subagent as sa
+
+        loop = self._loop([{"text": "x"}])
+        result = sa.run_subagent(loop, "描述", agent_type="general")
+        self.assertFalse(result.ok)
+        self.assertIn("未知子代理类型", result.content)
+
+    def test_review_agent_type_runs_and_gets_changes_digest(self):
+        """review 子代理：输入自动附加本会话改动清单，跑完返回审查者结论。"""
+        # 主代理先写文件（产生检查点记录），再派 review
+        llm = FakeLLM([
+            {"tool": ("write_file", {"path": "svc.py", "content": "VALUE = 1\n"})},
+            {"tool": ("task", {"description": "审查 svc.py 的改动是否安全", "agent_type": "review"})},
+            # 子代理（审查者）读改动文件
+            {"tool": ("read_file", {"path": "svc.py"})},
+            # 审查结论
+            {"text": "APPROVE\nsvc.py 仅含常量定义，无风险。"},
+            {"text": "审查通过，已交付。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        answer = loop.run("改值并自查")
+        self.assertIn("审查通过", answer)
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        # review 路径的统计行
+        self.assertTrue(any("[子代理 review" in t for t in tool_texts), tool_texts)
+        # 子会话里的用户消息应包含改动文件清单注入
+        subs = list((self.env.session.dir / "subagents").glob("*/messages.json"))
+        self.assertTrue(subs)
+        import json as _json
+
+        sub_msgs = _json.loads(subs[0].read_text(encoding="utf-8"))
+        user_texts = [m["content"] for m in sub_msgs if m.get("role") == "user"]
+        self.assertTrue(any("svc.py" in t and "改动过的文件" in t for t in user_texts), user_texts)
+        # 审查者白名单同 explore：其结论在 task 结果里（APPROVE + 理由）
+        self.assertTrue(any("APPROVE" in t and "无权" not in t.split("APPROVE")[0][:50] for t in tool_texts), tool_texts)
+
+    def test_review_agent_same_readonly_whitelist(self):
+        """review 子代理同样是只读：write_file 被拒。"""
+        llm = FakeLLM([
+            {"tool": ("write_file", {"path": "a.py", "content": "x=1\n"})},
+            {"tool": ("task", {"description": "审 a.py", "agent_type": "review"})},
+            {"tool": ("write_file", {"path": "hacked2.txt", "content": "x"})},  # 审查者试图写 → 拒
+            {"text": "APPROVE\n无风险。"},
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("审查测试")
+        self.assertFalse((self.env.workspace / "hacked2.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

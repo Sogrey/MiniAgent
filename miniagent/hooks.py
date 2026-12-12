@@ -25,17 +25,26 @@
 退出码语义（对齐 Claude Code）：
   0   放行，stdout/stderr 只进 transcript 留痕
   1   放行，stderr 回灌给模型（提示类钩子：lint 警告、TODO 提醒）
-  2   拦截（PreToolUse 时该调用不执行；原因回灌给模型）
+  2   拦截（PreToolUse 时该调用不执行；Stop 时模型不能停，带着原因继续修；原因回灌）
   其他 等同 1，另外在终端黄字提示钩子异常，但不打断主循环
 
-安全边界：钩子超时 30s；崩溃按 1 处理；无 hooks 配置时零开销。
+默认钩子（零配置验证回路，config.default_hooks 控制，默认 auto）：
+  工作区有 tests/test_*.py 且未配置用户钩子时，自动注入 Stop 钩子
+  在模型宣布完成前跑全量测试（pytest 可用则 pytest，否则 unittest），
+  失败转 exit 2 拦截停止、回灌失败摘要迫使模型继续修；
+  有 ruff 配置且可执行时，注入 PostToolUse 钩子在每次改写 .py 后即时 lint。
+  auto = 用户配置了任何钩子就不注入；on = 强制追加；off = 关闭。
+
+安全边界：钩子超时 30s；崩溃按 1 处理；off 或无特征时零开销。
 """
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +61,7 @@ class Hook:
     event: str
     command: str
     matcher: str = "*"
+    source: str = "user"  # user = settings.json；default = 自动注入
 
 
 @dataclass
@@ -110,6 +120,41 @@ def matches(hook: Hook, event: str, tool: str | None = None) -> bool:
     return fnmatch.fnmatch(tool, hook.matcher)
 
 
+def detect_default_hooks(workspace: Path) -> list[Hook]:
+    """按项目特征拼默认钩子（零配置验证回路）。无特征返回空列表。
+
+    - tests/ 下有 test_*.py：Stop 跑全量测试，失败转拦截（模型修完才允许停）
+      pytest 可导入走 pytest，否则标准库 unittest（零依赖保底）
+    - ruff 配置存在且命令可用：PostToolUse 在改写 .py 后即时 lint（exit 1 回灌）
+    """
+    import sys
+
+    hooks: list[Hook] = []
+    py = f'"{sys.executable}" -m'  # 子进程用当前解释器：避免 PATH 上的 python 与本进程环境不一致
+    tests_dir = workspace / "tests"
+    if tests_dir.is_dir() and any(tests_dir.glob("test_*.py")):
+        if importlib.util.find_spec("pytest") is not None:
+            runner = "pytest -q"
+        else:
+            runner = "unittest discover -s tests -q"
+        # 测试失败（非零退出）时转 exit 2：Stop 拦截 + 回灌失败摘要，模型被迫继续修
+        hooks.append(Hook(event="Stop", command=f"{py} {runner} || exit 2", source="default"))
+
+    has_ruff_cfg = (workspace / "ruff.toml").is_file() or (workspace / ".ruff.toml").is_file()
+    if not has_ruff_cfg:
+        pyproject = workspace / "pyproject.toml"
+        if pyproject.is_file():
+            has_ruff_cfg = "[tool.ruff" in pyproject.read_text(encoding="utf-8", errors="replace")
+    ruff_bin = shutil.which("ruff") if has_ruff_cfg else None
+    if ruff_bin:
+        for tool_name in ("edit_file", "write_file"):
+            hooks.append(Hook(
+                event="PostToolUse", matcher=tool_name,
+                command=f'"{ruff_bin}" check --quiet "{{path}}"', source="default",
+            ))
+    return hooks
+
+
 def build_command(template: str, tool: str = "", args: dict | None = None,
                   session_id: str = "", cwd: str = "") -> str:
     """把命令模板里的 {xxx} 替换为上下文值；未知占位符清空。"""
@@ -162,11 +207,18 @@ def run_hook(hook: Hook, cwd: Path, tool: str = "", args: dict | None = None,
 
 
 class HookRunner:
-    """按事件聚合钩子，给 loop 一个统一入口。无配置时零开销（不读文件）。"""
+    """按事件聚合钩子，给 loop 一个统一入口。无配置且无特征时零开销（不读文件）。
 
-    def __init__(self, workspace: Path) -> None:
+    default_hooks：auto = 用户配置任何钩子则不注入默认；on = 强制追加；off = 关闭。
+    """
+
+    def __init__(self, workspace: Path, default_hooks: str = "auto") -> None:
         self.workspace = workspace.resolve()
         self.hooks: list[Hook] = load_hooks(workspace)
+        mode = str(default_hooks or "auto").lower()
+        if mode in ("auto", "on"):
+            if mode == "on" or not self.hooks:
+                self.hooks = detect_default_hooks(workspace) + self.hooks
 
     @property
     def enabled(self) -> bool:
@@ -186,4 +238,6 @@ class HookRunner:
         return results
 
     def summary(self) -> str:
-        return ", ".join(f"{h.event}{'(' + h.matcher + ')' if h.event in TOOL_EVENTS else ''}: {h.command}" for h in self.hooks)
+        parts = [f"{h.event}{'(' + h.matcher + ')' if h.event in TOOL_EVENTS else ''}: {h.command}"
+                 + (" （默认）" if h.source == "default" else "") for h in self.hooks]
+        return ", ".join(parts)

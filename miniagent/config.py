@@ -55,6 +55,8 @@ class Config:
     # 权限
     auto_approve: bool = False
     read_only: bool = False
+    # 默认钩子（零配置验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭
+    default_hooks: str = "auto"
     deny_globs: list[str] = field(
         default_factory=lambda: [
             "**/.env",
@@ -129,6 +131,9 @@ class Config:
         cfg.subagent_max_turns = int(cfg.subagent_max_turns)
         cfg.subagent_max_tokens_chars = int(cfg.subagent_max_tokens_chars)
         cfg.subagent_enabled = bool(cfg.subagent_enabled)
+        cfg.default_hooks = str(cfg.default_hooks or "auto").lower()
+        if cfg.default_hooks not in ("auto", "on", "off"):
+            raise SystemExit(f"default_hooks 取值只能是 auto/on/off，当前: {cfg.default_hooks}")
         if not isinstance(cfg.session_root, Path):
             cfg.session_root = Path(str(cfg.session_root))
         if not cfg.session_root.is_absolute():
