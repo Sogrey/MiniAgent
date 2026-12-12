@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 import tempfile
@@ -405,6 +406,172 @@ class DefaultStopHookLoopTests(unittest.TestCase):
         self.assertTrue(any(e.get("exit_code") == 2 for e in stop_hook_runs))
         # 被拦截时 loop.messages.pop 过吗？不——Stop 拦截不 pop，只追加指示；最终回答仍是最后一条
         self.assertIn("已修改", "".join(str(m.get("content")) for m in loop.messages if m.get("role") == "tool"))
+
+
+class TypeCheckHooksTests(unittest.TestCase):
+    """类型检查默认钩子（v0.6.0）：探测矩阵、命令形态、输出流重定向。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _hooks(self):
+        with unittest.mock.patch("importlib.util.find_spec", return_value=object()), \
+             unittest.mock.patch("shutil.which", return_value=None):
+            return hk.detect_type_check_hooks(self.ws)
+
+    def test_no_config_no_hooks_even_with_mypy_available(self):
+        (self.ws / "app.py").write_text("x: int = 'a'\n", encoding="utf-8")
+        # 无 mypy 配置：即使 mypy 可用也不注入（零开销铁律）
+        with unittest.mock.patch("importlib.util.find_spec", return_value=object()):
+            self.assertEqual(hk.detect_type_check_hooks(self.ws), [])
+        self.assertEqual(self._hooks(), [])
+
+    def test_mypy_ini_injects_three_hooks(self):
+        (self.ws / "mypy.ini").write_text("[mypy]\n", encoding="utf-8")
+        hooks = self._hooks()
+        self.assertEqual(len(hooks), 3)
+        posts = [h for h in hooks if h.event == "PostToolUse"]
+        stop = next(h for h in hooks if h.event == "Stop")
+        self.assertEqual({h.matcher for h in posts}, {"edit_file", "write_file"})
+        self.assertTrue(all("--follow-imports=silent" in h.command for h in posts))
+        self.assertTrue(all('1>&2' in h.command for h in posts))  # stdout→stderr 回灌关键
+        self.assertIn("1>&2 || exit 2", stop.command)  # 门禁：拦截必须带诊断
+
+    def test_pyproject_and_setup_cfg_mypy_sections_detect(self):
+        (self.ws / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+        self.assertEqual(len(self._hooks()), 3)
+        (self.ws / "pyproject.toml").unlink()
+        (self.ws / "setup.cfg").write_text("[mypy]\n", encoding="utf-8")
+        self.assertEqual(len(self._hooks()), 3)
+
+    def test_config_without_tool_unavailable_injects_nothing(self):
+        (self.ws / "mypy.ini").write_text("[mypy]\n", encoding="utf-8")
+        with unittest.mock.patch("importlib.util.find_spec", return_value=None), \
+             unittest.mock.patch("shutil.which", return_value=None):
+            self.assertEqual(hk.detect_type_check_hooks(self.ws), [])  # 配置在但 mypy 不可用：不注入
+
+    def test_pyright_fallback_and_mypy_priority(self):
+        (self.ws / "pyrightconfig.json").write_text("{}\n", encoding="utf-8")
+        with unittest.mock.patch("importlib.util.find_spec", return_value=None), \
+             unittest.mock.patch("shutil.which", return_value="C:/bin/pyright.cmd"):
+            hooks = hk.detect_type_check_hooks(self.ws)
+        self.assertEqual(len(hooks), 3)
+        self.assertTrue(all("pyright" in h.command for h in hooks))
+        # mypy 配置与 pyright 并存：mypy 优先
+        (self.ws / "mypy.ini").write_text("[mypy]\n", encoding="utf-8")
+        with unittest.mock.patch("importlib.util.find_spec", return_value=object()), \
+             unittest.mock.patch("shutil.which", return_value=None):
+            hooks = hk.detect_type_check_hooks(self.ws)
+        self.assertTrue(all("mypy" in h.command for h in hooks))
+        self.assertEqual(3, len(hooks))
+
+    @unittest.skipUnless(importlib.util.find_spec("mypy") is not None, "本机未装 mypy")
+    def test_real_mypy_posttooluse_feedback_flow(self):
+        """真跑一次：诊断必须出现在 stderr（1>&2 生效），否则门禁拦了也不报。"""
+        (self.ws / "mypy.ini").write_text("[mypy]\n", encoding="utf-8")
+        (self.ws / "app.py").write_text(
+            "def add(a: int, b: int) -> int:\n    return a + b\n\n\nx: str = add(1, 2)\n",
+            encoding="utf-8")
+        hooks = hk.detect_type_check_hooks(self.ws)
+        post = next(h for h in hooks if h.event == "PostToolUse")
+        outcome = hk.run_hook(post, self.ws, tool="edit_file", args={"path": "app.py"})
+        self.assertEqual(outcome.exit_code, 1)
+        self.assertFalse(outcome.block)
+        self.assertIn("app.py", outcome.feedback)  # feedback 取 stderr，必须含诊断
+        # 修好后放行
+        (self.ws / "app.py").write_text(
+            "def add(a: int, b: int) -> int:\n    return a + b\n\n\nx: int = add(1, 2)\n",
+            encoding="utf-8")
+        outcome2 = hk.run_hook(post, self.ws, tool="edit_file", args={"path": "app.py"})
+        self.assertEqual(outcome2.exit_code, 0)
+
+
+class ReviewGateTests(unittest.TestCase):
+    """自动审查门禁（v0.6.0）：auto/on/off、阈值、拦一次放行、派过 review 免检。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name).resolve()
+        for i in range(3):
+            (self.ws / f"mod{i}.py").write_text(f"V{i} = {i}\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _loop(self, llm, **cfg_over):
+        cfg = Config.load(self.ws, {"stream": False, "default_hooks": "off"})
+        cfg.workspace = self.ws
+        cfg.session_root = self.ws / ".mini-agent" / "sessions"
+        cfg.auto_approve = True
+        for key, value in cfg_over.items():
+            setattr(cfg, key, value)
+        session = Session(cfg.workspace, cfg.session_root)
+        return AgentLoop(cfg, llm, session, Approver(auto=True, console=SilentConsole()), SilentConsole())
+
+    def _edit_script(self, n, tail):
+        # 先读后改（既有规则）；new 用 i*10+1 避免 i=0 时 old==new 被工具拒绝
+        steps = []
+        for i in range(n):
+            steps.append({"tool": ("read_file", {"path": f"mod{i}.py"})})
+        for i in range(n):
+            steps.append({"tool": ("edit_file", {"path": f"mod{i}.py",
+                                                "old_string": f"V{i} = {i}",
+                                                "new_string": f"V{i} = {i * 10 + 1}"})})
+        return steps + tail
+
+    def test_auto_gate_blocks_then_allows(self):
+        """auto：3 文件改动未审 → 首次停止被拦；无视提醒直接再停 → 放行（拦一次防死循环）。"""
+        llm = FakeLLM(self._edit_script(3, [{"text": "改完了。"}, {"text": "本次改动简单，无需审查。"}]))
+        loop = self._loop(llm)
+        answer = loop.run("把三个文件都改一遍")
+        self.assertEqual(answer, "本次改动简单，无需审查。")
+        gates = [m for m in loop.messages if m.get("role") == "user" and "[auto-review]" in str(m.get("content"))]
+        self.assertEqual(len(gates), 1)  # 只拦一次
+        self.assertIn("mod0.py", gates[0]["content"])
+        events = [json.loads(l) for l in loop.session.transcript.read_text(encoding="utf-8").splitlines() if l.strip()]
+        self.assertTrue(any(e.get("type") == "hook_stop_continue" and "[auto-review]" in e.get("hint", "")
+                            for e in events))
+
+    def test_below_threshold_no_gate(self):
+        llm = FakeLLM(self._edit_script(2, [{"text": "小改动完成。"}]))
+        loop = self._loop(llm)
+        answer = loop.run("改两个文件")
+        self.assertEqual(answer, "小改动完成。")
+        self.assertFalse(any("[auto-review]" in str(m.get("content")) for m in loop.messages))
+
+    def test_reviewed_session_skips_gate(self):
+        llm = FakeLLM(self._edit_script(3, [{"text": "改完了，已派 review。"}]))
+        loop = self._loop(llm)
+        loop.reviewed_this_session = True  # 等价于派过 task(review) 成功
+        answer = loop.run("改三个文件")
+        self.assertEqual(answer, "改完了，已派 review。")
+        self.assertFalse(any("[auto-review]" in str(m.get("content")) for m in loop.messages))
+
+    def test_off_never_blocks(self):
+        llm = FakeLLM(self._edit_script(3, [{"text": "不审查直接完成。"}]))
+        loop = self._loop(llm, auto_review="off")
+        answer = loop.run("改三个文件")
+        self.assertEqual(answer, "不审查直接完成。")
+        self.assertFalse(any("[auto-review]" in str(m.get("content")) for m in loop.messages))
+
+    def test_on_mode_single_file_change_gates(self):
+        llm = FakeLLM(self._edit_script(1, [{"text": "就改了一处。"}, {"text": "好的，补一个 review。"}]))
+        loop = self._loop(llm, auto_review="on")
+        answer = loop.run("改一个文件")
+        self.assertEqual(answer, "好的，补一个 review。")
+        self.assertTrue(any("[auto-review]" in str(m.get("content")) for m in loop.messages))
+
+    def test_threshold_configurable(self):
+        # threshold=2：改两个文件即拦（第一条"完成"被门禁拦回，第二条收尾）
+        llm = FakeLLM(self._edit_script(2, [{"text": "两个文件，改完了。"}, {"text": "不需要审查，改动很小。"}]))
+        loop = self._loop(llm, auto_review_files=2)
+        answer = loop.run("改两个文件")
+        self.assertEqual(answer, "不需要审查，改动很小。")
+        self.assertTrue(any("[auto-review]" in str(m.get("content")) for m in loop.messages))
 
 
 if __name__ == "__main__":

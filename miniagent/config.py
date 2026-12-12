@@ -63,6 +63,10 @@ class Config:
     read_only: bool = False
     # 默认钩子（零配置验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭
     default_hooks: str = "auto"
+    # 自动审查门禁（v0.6.0）：Stop 时改动文件 >= auto_review_files 且未派过
+    # task(review) 则拦一次提醒复核；auto = 特征命中才拦；on = 无条件拦一次；off = 关
+    auto_review: str = "auto"
+    auto_review_files: int = 3
     deny_globs: list[str] = field(
         default_factory=lambda: [
             "**/.env",
@@ -144,6 +148,10 @@ class Config:
         cfg.default_hooks = str(cfg.default_hooks or "auto").lower()
         if cfg.default_hooks not in ("auto", "on", "off"):
             raise SystemExit(f"default_hooks 取值只能是 auto/on/off，当前: {cfg.default_hooks}")
+        cfg.auto_review = str(cfg.auto_review or "auto").lower()
+        if cfg.auto_review not in ("auto", "on", "off"):
+            raise SystemExit(f"auto_review 取值只能是 auto/on/off，当前: {cfg.auto_review}")
+        cfg.auto_review_files = max(1, int(cfg.auto_review_files or 3))
         if not isinstance(cfg.session_root, Path):
             cfg.session_root = Path(str(cfg.session_root))
         if not cfg.session_root.is_absolute():
