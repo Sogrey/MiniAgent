@@ -520,7 +520,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     if last:
         console.info(
             theme.sgr(theme.GREY,
-                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？直接输入 --resume {last['id']} 接上（或退出后 miniagent --resume {last['id']}）")
+                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？聊天框输入 --resume {last['id']} 接上（确认后切换）；或退出后 miniagent --resume {last['id']} 直接恢复")
         )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))
@@ -542,7 +542,8 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         if not text:
             continue
 
-        # 把误敲进聊天框的启动参数就地消化（本地切换会话），不发给模型瞎忙
+        # 把误敲进聊天框的启动参数就地消化（本地切换会话），不发给模型瞎忙。
+        # 与 CLI 启动参数 --resume 不同：这里是聊天框里的"猜测意图"，先二次确认。
         intercepted = commands.parse_cli_style_input(text)
         if intercepted is not None:
             _, ref = intercepted
@@ -552,11 +553,18 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                     raise FileNotFoundError(ref)
             except FileNotFoundError:
                 console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}（用 /sessions 查看列表）"))
-            else:
-                log_session_end()
-                console.info(theme.sgr(theme.GREY, f"\n—— 接上会话 {sid} ——\n"))
-                return None, sid
-            continue
+                continue
+            # 二次确认（防误触手滑：切换会收尾当前会话）
+            summary = next((row["summary"] for row in list_sessions(cfg.session_root) if row["id"] == sid), "")
+            show = f"（{summary}）" if summary else ""
+            console.info(theme.sgr(theme.GREY, f"将接上会话 {sid}{show}，当前会话会被收尾。"))
+            confirm = input("确认切换？[y]是 / [n]否：").strip().lower()
+            if confirm not in ("y", "yes", ""):
+                console.info("已取消，继续当前会话。")
+                continue
+            log_session_end()
+            console.info(theme.sgr(theme.GREY, f"\n—— 接上会话 {sid} ——\n"))
+            return None, sid
 
         if text.startswith("/"):
             outcome = handle_command(text)

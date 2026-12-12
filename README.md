@@ -184,7 +184,8 @@ description: 部署到指定环境
 ### 会话管理
 
 - `/sessions` 列出历史会话（时间 + 首条消息摘要，新→旧）
-- 恢复：`miniagent --resume <序号或ID>`（序号即 /sessions 列表编号）
+- 恢复：`miniagent --resume <序号或ID>`（序号即 /sessions 列表编号）；聊天框里直接输
+  `--resume <ID>` 同效——就地拦截、二次确认后切换会话，不会发给模型
 - 分叉：`/fork <序号或ID>` 复制快照，从中间另开一条探索路线，互不污染
 
 ## 已实现的机制
