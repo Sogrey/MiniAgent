@@ -179,7 +179,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 lines.append(f"  {mark}  {theme.sgr(theme.GREY, row['mtime'])}  {theme.sgr(theme.GREY, row['id'])}")
                 lines.append(f"        {summary}")
             lines.append("")
-            lines.append(theme.sgr(theme.GREY, "  切换：/switch <序号或ID>；分叉：/fork <序号或ID> [go]；恢复（重启式）：miniagent --resume <序号或ID>"))
+            lines.append(theme.sgr(theme.GREY, "  切换：/switch <序号或ID>（聊天框直接 --resume <ID> 同效）；分叉：/fork <序号或ID> [go]"))
             console.info("\n".join(lines))
             return True
 
@@ -520,7 +520,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     if last:
         console.info(
             theme.sgr(theme.GREY,
-                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？可用 --resume {last['id']} 继续")
+                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？直接输入 --resume {last['id']} 接上（或退出后 miniagent --resume {last['id']}）")
         )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))
@@ -541,6 +541,23 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         text = line.strip()
         if not text:
             continue
+
+        # 把误敲进聊天框的启动参数就地消化（本地切换会话），不发给模型瞎忙
+        intercepted = commands.parse_cli_style_input(text)
+        if intercepted is not None:
+            _, ref = intercepted
+            try:
+                sid = latest(cfg.session_root) if ref == "latest" else resolve_session(cfg.session_root, ref)
+                if not sid or not (cfg.session_root / sid).is_dir():
+                    raise FileNotFoundError(ref)
+            except FileNotFoundError:
+                console.info(theme.sgr(theme.YELLOW, f"找不到会话: {ref}（用 /sessions 查看列表）"))
+            else:
+                log_session_end()
+                console.info(theme.sgr(theme.GREY, f"\n—— 接上会话 {sid} ——\n"))
+                return None, sid
+            continue
+
         if text.startswith("/"):
             outcome = handle_command(text)
             if outcome == "quit":
