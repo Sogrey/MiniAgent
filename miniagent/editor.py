@@ -103,12 +103,13 @@ class _State:
     """一次 read() 的可变状态。渲染与按键逻辑都在这里，便于离线测试。"""
 
     def __init__(self, prompt: str, prompt_plain: str, completer: Completer | None,
-                 history: list[str], write, cols: int, hint: str = "") -> None:
+                 history: list[str], write, cols: int, hint: str = "", hint_right: str = "") -> None:
         self.completer = completer
         self.history = history
         self.write = write
         self.cols = max(30, cols)
         self.hint = hint
+        self.hint_right = hint_right.strip()
 
         # 输入框几何：总宽 box_w，内部文本宽 text_w
         self.box_w = max(24, min(self.cols - 2, 108))
@@ -171,11 +172,33 @@ class _State:
         for index, row in enumerate(rows):
             lines.append(self._content_line(row, index == 0))
         lines.append(self._bottom())
-        if with_hint and self.hint:
-            lines.append(HINT_PREFIX + theme.sgr(theme.GREY, theme.truncate(self.hint, self.box_w - 4)))
+        if with_hint and (self.hint or self.hint_right):
+            lines.append(self._hint_line())
 
         cursor_row, cursor_col = positions[min(self.cursor, len(positions) - 1)]
         return lines, 1 + cursor_row, 6 + cursor_col
+
+    def _hint_line(self) -> str:
+        """提示行：左操作提示 + 右工作区路径，右端贴齐输入框宽度。
+
+        空间分配：路径封顶（半行且给提示语至少留 14 列），超长中间省略；
+        提示语拿剩余宽度，不够就尾截断（样板文字让位于路径信息）。
+        """
+        total_w = self.box_w - 2  # 提示行最大宽度（含 2 列前缀）
+        budget = total_w - 3  # 中缝 1 列：左 + 右共享
+        right = self.hint_right
+        rw = 0
+        if right:
+            cap = max(8, min(budget - 14, max(24, total_w // 2)))
+            right = theme.shorten(right, cap)
+            rw = theme.display_width(right)
+        left_room = max(0, budget - rw) if right else total_w - 2
+        left = theme.truncate(self.hint, left_room) if self.hint else ""
+        line = HINT_PREFIX + theme.sgr(theme.GREY, left)
+        if right:
+            pad = max(1, total_w - 2 - theme.display_width(left) - rw)
+            line += " " * pad + theme.sgr(theme.GREY, right)
+        return line
 
     def redraw(self, with_hint: bool = True) -> None:
         lines, crow, ccol = self._render(with_hint)
@@ -373,8 +396,11 @@ class LineEditor:
 
     # ---------- 对外 ----------
 
-    def read(self, hint: str = "", plain_prompt: str = "你 ❯ ") -> str | None:
-        """读一条消息。回车发送，Ctrl+回车换行。返回 None 表示 EOF（Ctrl-D）。"""
+    def read(self, hint: str = "", plain_prompt: str = "你 ❯ ", hint_right: str = "") -> str | None:
+        """读一条消息。回车发送，Ctrl+回车换行。返回 None 表示 EOF（Ctrl-D）。
+
+        hint_right：提示行右侧附加文本（当前工作区路径），过长自动中间省略。
+        """
         if not self._interactive():
             try:
                 return input(plain_prompt)
@@ -390,6 +416,7 @@ class LineEditor:
             write=self._write,
             cols=theme.terminal_width(cap=200),
             hint=hint,
+            hint_right=hint_right,
         )
         self._write("\n")  # 与上一段输出隔一行；只写一次，重绘不再重复
         state.redraw()

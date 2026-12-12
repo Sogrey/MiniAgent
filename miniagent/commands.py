@@ -34,6 +34,7 @@ COMMANDS: list[Command] = [
     Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
     Command("/skills", "/skills", "查看可用技能（模型可 skill_read 按需加载方法论）"),
     Command("/skill", "/skill <名字> [任务]", "指定技能执行任务：先加载它再按方法论做"),
+    Command("/mcp", "/mcp [服务器] [任务]", "查看 MCP 服务器；指定服务器则优先用它的工具执行"),
     Command("/sessions", "/sessions", "列出历史会话（配合 --resume 恢复）"),
     Command("/fork", "/fork <序号或ID> [go]", "分叉历史会话另开路线；go 分叉后立即转入"),
     Command("/switch", "/switch <序号或ID>", "切换到历史会话（当前会话如常保存）"),
@@ -100,6 +101,19 @@ class SlashCompleter(Completer):
                 if s.name.lower().startswith(arg.lower())
             ]
             return skill_matches[:16], len(head) - len(arg)
+        # /mcp 专用补全：敲了 "/mcp fs<Tab>" → 补全服务器名（settings.json 层，
+        # 插件注入的服务器不在补全里，属可接受的展示缺口）
+        if head.startswith("/mcp ") and self.workspace is not None:
+            from .mcp import load_mcp_config
+
+            arg = head[len("/mcp "):]
+            mcp_matches = []
+            for name, spec in load_mcp_config(self.workspace).items():
+                if not name.lower().startswith(arg.lower()):
+                    continue
+                detail = spec.get("url") if spec.get("transport") == "http" else spec.get("command", "")
+                mcp_matches.append((head[: len(head) - len(arg)] + name + " ", detail))
+            return mcp_matches[:16], len(head) - len(arg)
         if self.workspace is not None and matches is not None:
             # 文件命令只在还没命中内置时才追加，内置优先
             for fc in _file_commands(self.workspace):

@@ -1,8 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.1**（2026-12-12，收官巩固：内置技能引导库 skill-creator / mcp-setup
-> + MCP 配置驼峰兼容；前序 v0.6.0 验证回路补完）
-> 代码规模：实现 ~5,800 行 + 测试 ~3,200 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，208 个离线用例全绿
+> 基准版本：**v0.6.2**（2026-12-13，可用性打磨：/mcp 命令 + 提示行工作区路径）
+> 代码规模：实现 ~5,900 行 + 测试 ~3,300 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，216 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -160,6 +159,22 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.6.2（2026-12-13）**
+
+- /mcp 斜杠命令（生态接入可用性补位）：无参列出全部已配置服务器——连接上的
+  带●与能力计数（N 工具 / N 提示词 / N 资源），启动失败的带○与原因；
+  `/mcp <服务器> [任务]` 指定服务器作为本次任务主力（build_mcp_prompt 展开
+  限定名清单，超 12 个截断显示总数，资源一并计入）；`/mcp de<Tab>` 补全
+  服务器名（settings.json 层；插件注入的服务器不在补全但列表/执行可用）；
+  未连接时给出失败原因；未配置引导 /skill mcp-setup。MCPManager 补齐
+  start_all 状态快照（started_config / start_failures）与 status()
+- 输入框提示行两段式（终端交互可用性）：左侧操作提示 + 右侧工作区路径，
+  右端与输入框宽度对齐；theme.shorten() 按显示宽度中间省略（保头保尾、
+  CJK 安全）；路径封顶半行且给操作提示至少留 14 列，窄终端样板文字让位于
+  路径信息，极窄 24 列优雅退化；不传路径保持旧行为（read hint_right= 透传）
+- MCP clientInfo.version 补同步（0.6.1 → 0.6.2）；测试 208 → 216
+  （/mcp 命令注册/提示词/status/补全四组 + shorten/提示行三组）
 
 **v0.6.1（2026-12-12）**
 
@@ -373,7 +388,7 @@ miniagent/
 
 ## 质量基线
 
-- 208 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
+- 216 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
 - 评测集 32 题（`python -m evals.run`，真实 API；探索型 5 + 专项 11，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
@@ -384,3 +399,5 @@ miniagent/
 
 - 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.4.0，tag 记录至 `v0.3.2` → 待补 v0.4.0）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
+
+> AI生成

@@ -1,9 +1,9 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.6.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.2-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-208%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-216%20passing-brightgreen.svg)](#测试)
 
 一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
 Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
@@ -91,6 +91,8 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；Tab 补全命令。
 /cost     token 用量        /todo     查看任务清单
 /config   当前配置          /model    查看或切换模型
 /plan     只读/计划模式      /auto     自动批准开关
+/skills   技能列表          /skill    指定技能执行任务
+/mcp      服务器列表        /mcp srv  指定服务器做事
 /think    思考链展开/折叠    /exit     退出（Ctrl-D）
 ```
 
@@ -144,6 +146,10 @@ StreamableHTTP——响应 JSON/SSE 双格式解析，鉴权头透传、Mcp-Sess
 相同的审批（默认逐次确认，可用项目权限规则 `mcp__filesystem__*` 整组放行）与输出截断
 管线。服务器崩溃/超时不打断主循环；子代理会话不接入外部服务器。
 
+`/mcp` 查看全部已配置服务器（连接上的带工具/提示词/资源计数，失败的带原因）；
+`/mcp <服务器> [任务]` 指定该服务器作为本次任务的主力（如 `/mcp demo 回显一句你好`）；
+`/mcp de<Tab>` 补全服务器名；未配置时提示 `/skill mcp-setup` 引导接入。
+
 ### Plugins：把团队工作流打包成一个目录
 
 一个插件 = 既有四块积木的容器，拷进来即整体生效（`.mini-agent/plugins/<名>/` 或 `--plugin <路径>`）：
@@ -192,7 +198,7 @@ description: 部署到指定环境
 | **文件命令** | `.mini-agent/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
 | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
-| 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片 |
+| 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐） |
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
@@ -201,7 +207,7 @@ description: 部署到指定环境
 | **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 | **Skills** | `.mini-agent/skills/<名字>/SKILL.md` 注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看 |
-| **MCP** | stdio 客户端：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP |
+| **MCP** | stdio + StreamableHTTP 双传输：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP；`/mcp` 查看与指定使用（未配置时引导接入 /skill mcp-setup） |
 
 ## 测试
 
@@ -209,9 +215,11 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-208 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子/自动审查门禁/子代理与审查者隔离/Skills 与
-/skill/MCP 全能力/Plugins 五积木，评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
-模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
+216 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
+/自动审查门禁/子代理与审查者隔离/Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
+评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译、
+提示行左右布局与中间省略），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
 
@@ -243,6 +251,19 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.2（2026-12-13）
+
+- `/mcp` 斜杠命令：无参列出全部已配置服务器（连接上的带工具/提示词/资源计数，
+  启动失败的带原因与○标记）；`/mcp <服务器> [任务]` 指定该服务器作为本次任务
+  主力（build_mcp_prompt 展开工具清单，超 12 个截断显示总数；资源一并计入）；
+  `/mcp de<Tab>` 补全服务器名（settings.json 层，description 展示 command/url）；
+  未连接服务器给出失败原因而非只报错；未配置时引导 /skill mcp-setup。
+  MCPManager 新增 status()（start_all 快照 started_config / start_failures）
+- 输入框提示行右侧显示当前工作区路径：theme.shorten() 按显示宽度中间省略
+  （保头保尾、CJK 安全）；路径封顶半行且给操作提示至少留 14 列，右端与输入框
+  对齐；窄终端样板文字让位于路径信息，极窄 24 列优雅退化；不传路径保持旧行为
+- MCP clientInfo.version 补同步（0.6.1 → 0.6.2）；测试 208 → 216
 
 ### 0.6.1（2026-12-12）
 
@@ -482,3 +503,5 @@ prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
 - [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
 - [docs/radar.md](docs/radar.md) — 能力雷达：八维评分基准（2026-12-12），优化优先级依据
+
+> AI生成
