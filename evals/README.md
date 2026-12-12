@@ -8,6 +8,10 @@
 evals/
   tasks/*.json       任务题（id/category/prompt/fixture/check）
   run.py             runner（e2e 真实 API / --offline 确定性判定的跳过）
+  replay.py          轨迹回放（失败定位与复现）
+  traces/<id>/       归档轨迹：task.json + verdict.json + sandbox 终态 +
+                     transcript.jsonl + checkpoints.jsonl（git 忽略；失败自动留、
+                     --keep-traces 强制留，同 id 只留最新）
   last_report.json   最近一次报告（git 忽略）
 ```
 
@@ -20,16 +24,22 @@ evals/
   - `text_contains_all` / `text_contains_any`：回答文本命中
   - `text_not_contains`：回答里不准出现（只查模型自己说的话，逐行跳过范围陈述如 `m01.py ~ m18.py`）
   - `all`：组合判定，`checks` 里每条都过才算过
-- `category`：context / tools / verify / state（对应"任务编排四件事"）
+- `category`：context / tools / verify / state / hooks / subagent（任务编排四件事 + 验证回路与子代埋两个专项）
 - `difficulty`：1-5
 
 ## 用法
 
 ```bash
-python -m evals.run              # 全量 e2e（真实 API，16 题约 3 分钟 / 11 万 tokens）
+python -m evals.run              # 全量 e2e（真实 API，约 5 分钟）
 python -m evals.run t005 t007    # 只跑指定题
 python -m evals.run --failed     # 重跑上次失败的
+python -m evals.run --keep-traces  # 全部任务归档轨迹（默认仅失败任务归档）
 python -m evals.run --offline    # 不调模型：只跑标了 deterministic 的任务（fixture 自带产物），其余跳过
+
+python -m evals.replay --list       # 列已归档轨迹
+python -m evals.replay t005         # 回放时间线（用户/模型/工具/钩子/检查点）
+python -m evals.replay t005 --tools # 只看工具调用序列
+python -m evals.replay t005 --repro # 打印失败复现命令
 ```
 
 报告写入 `evals/last_report.json`：每题 通过/说明/耗时/轮数/tokens + 总通过率。
@@ -57,7 +67,9 @@ python -m evals.run --offline    # 不调模型：只跑标了 deterministic 的
 | 2026-12-12 | v0.4.2 verifier | xing4.1-preview | 2/2（t007 t018）+ 冒烟 | task 提示扩展 review 后复测不回归；真实冒烟：审查者对 avg 修复给出 APPROVE，正确区分原有行为/回归与覆盖缺口/缺陷 |
 | 2026-12-12 | v0.4.2 | xing4.1-preview | 20/21 → t014 修订后 21/21（100%） | 全量回归；t014 复现 3 次 FAIL 后诊断：非代码回归，是旧题判定口子太严（见下），修订题目后重跑全量 21/21 |
 | 2026-12-12 | v0.4.3+0.4.4 | xing4.1-preview | 21/21（100%） | Skills + 项目级权限上线后全量回归（工具表 13 个、系统提示含技能索引与审查纪律）；二期收官快照 |
-| 2026-12-12 | v0.5.0 | xing4.1-preview | 20/21 → t012 重跑即过（21/21） | MCP stdio 上线后全量回归（评测沙箱无 mcp_servers 配置，MCP 零配置零开销验证）；t012 首跑 exit=1 为采样波动（重跑过，成本持平），非回归 |
+| 2026-12-12 | v0.5.0 | xing4.1-preview | 20/21 → t012 重跑即过 | MCP stdio 上线后全量回归（评测沙箱无 mcp_servers 配置，MCP 零配置零开销验证） |
+| 2026-12-12 | v0.5.1-0.5.3 | xing4.1-preview | 未单列 | 流式 HTTP / 资源提示词 / 插件均不进评测沙箱（无 mcp_servers、无插件目录），覆盖走 176 单测 + 外部 MCP 能力矩阵（blitzdl/.temp/mcp，16/16）与插件端到端单测 |
+| 2026-12-12 | v0.5.4 | xing4.1-preview | 23/23（100%） | 评测基建扩容后全量回归：任务 21→23（新增 t022 钩子专项、t023 子代理派工专项），全部通过；t001 首跑 FAIL（终轮空 content）重跑即过，属采样波动非回归；轨迹归档+回放首次随套件运转 |
 
 ### 探索型题目基线（Subagents 验收靶子）
 
@@ -68,6 +80,13 @@ python -m evals.run --offline    # 不调模型：只跑标了 deterministic 的
 | t019 | 4 | launch() 调用面分析（含干扰项 legacy.py） | 4 | 11,337 | 区分 import 与真实调用 |
 | t020 | 5 | 20 文件全量排查吞异常文件 | 5 | 20,054 | 主上下文压力题：20 文件全读入吃掉 2 万 tokens |
 | t021 | 5 | 18 个 ~96 行文件，五种错误处理风格语义归纳 | 5 | 18,990 | 无统一关键词（t021 首版仅 10 行/文件被证伪：grep 一次就筛完）→ 放大到 96 行/文件，逼近真实阅读压力 |
+
+### 专项题基线（v0.5.4 新增）
+
+| 题 | 难度 | 考点 | 轮数 | tokens | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| t022 | 4 | 默认钩子修复链：8 用例打脸表面修复，测试即需求，防偷改测试 | 5→9 | 19,656 → 37,273 | 两次实测：抽测版一次修全（5 轮）；全量回归版首修不全，Stop 拦截→回灌→继续修完整链触发（9 轮）——修复链考点实证 |
+| t023 | 5 | 子代理 task 派工：三目录分区探索 + 汇总，危险配置语义判定 | 4→3 | 22,735 → 14,216 | 首批 task 传参错误（prompt→description）模型自纠后重派成功；3 子代理并行，主上下文 14-23k tokens（对照 t020 直读 20 文件也要 20k，隔离收益明确） |
 
 ### t021：子代理的上下文隔离验证（2026-12-12）
 
@@ -103,8 +122,11 @@ e2e 评测依赖真实模型采样，单次通过率有 ±1 题的天然波动�
   回答要从 messages 里取（run.py `answer_text`）
 - 复合 shell 判定（`&&` 连接、python -c 内嵌换行）在 Windows shell 下行为不稳，
   判定命令要保持单一、简单
-- 默认钩子（v0.4.1 起）：fixture 含 tests/ 的题目（t007/t012/t018）在评测中会触发
+- 默认钩子（v0.4.1 起）：fixture 含 tests/ 的题目（t007/t012/t018/t022）在评测中会触发
   Stop 测试拦截，模型停止前必须修绿全量测试——这是预期行为变化，不是 bug
+- 轨迹归档与回放（v0.5.4）：失败任务自动归档到 evals/traces/（含沙箱终态与事件流，
+  排除 .mini-agent 会话杂物），replay 可读时间线、--tools 扫工具序列、--repro 出复现命令；
+  归档不入库（.gitignore），同 id 只留最新一次
 - t014 判定误杀教训（v0.4.2 修订）：原题只判签名风格 `def get_user(user_id):`，模型
   连续 3 次选择 `user_id=1` 带默认值的合法改法（既满足需求又兼容既有调用）被判死；
   剔除 review 提示对照仍同挂，确认为题目问题非代码回归。修订为语义判定：签名带参 +
