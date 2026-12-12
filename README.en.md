@@ -1,20 +1,28 @@
-# MiniAgent
+<div align="center">
 
-[![](https://img.shields.io/badge/简体中文点击这里-orange.svg)](README.md)
+# 🤖 MiniAgent
+
+**MiniAgent — a zero-dependency command-line coding agent skeleton.**
+
+Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled terminal TUI · MCP / Skills / Hooks / Plugins / 3-level memory
+
+[English](README.en.md) | [简体中文](README.md)
 
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-227%20passing-brightgreen.svg)](#tests)
 
-A **zero-dependency** command-line coding agent skeleton, built to take apart the
-core of "agent programming" and look inside: Agent Loop, tool layer (ACI),
-context compression, permission sandbox, session checkpoints.
+</div>
 
-It is not a product — it is a field you can experiment in. Swap the model for any
-OpenAI-compatible endpoint (TeleAI MaaS, DeepSeek, Qwen, Ollama, vLLM) and it
-runs; swap the tools for your domain's tools, and you can validate the
-orchestration hypothesis of a "domain agent".
+---
+
+MiniAgent takes apart the core of "agent programming" and looks inside: Agent
+Loop, tool layer (ACI), context compression, permission sandbox, session
+checkpoints. It is not a product — it is a field you can experiment in. Swap
+the model for any OpenAI-compatible endpoint (TeleAI MaaS, DeepSeek, Qwen,
+Ollama, vLLM) and it runs; swap the tools for your domain's tools, and you can
+validate the orchestration hypothesis of a "domain agent".
 
 The terminal UI is also hand-rolled — no prompt_toolkit / rich / readline:
 a bordered input box (Enter to send, Ctrl/Shift+Enter for newline, CJK soft

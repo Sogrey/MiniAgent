@@ -1,18 +1,26 @@
-# MiniAgent
+<div align="center">
 
-[![](https://img.shields.io/badge/English-read_here-blue.svg)](README.en.md)
+# 🤖 MiniAgent
+
+**MiniAgent — 一个零第三方依赖的命令行编程智能体骨架。**
+
+Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TUI · MCP / Skills / Hooks / Plugins / 三级记忆
+
+[English](README.en.md) | [简体中文](README.md)
 
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-227%20passing-brightgreen.svg)](#测试)
 
-一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
-Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
+</div>
 
-它不是产品，而是一块可以改的实验田：把模型换成任意 OpenAI 兼容端点（天翼 MaaS、
-DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成你所在领域的工具，就能验证
-「领域 Agent」的编排假设。
+---
+
+MiniAgent 把「Agent 编程」的内核拆开看：Agent Loop、工具层（ACI）、上下文压缩、
+权限沙箱、会话检查点。它不是产品，而是一块可以改的实验田：把模型换成任意
+OpenAI 兼容端点（天翼 MaaS、DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成
+你所在领域的工具，就能验证「领域 Agent」的编排假设。
 
 终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（回车发送、
 Ctrl/Shift+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
