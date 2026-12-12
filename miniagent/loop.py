@@ -38,6 +38,10 @@ SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的�
 - 改文件用 edit_file 做精确替换；只有新建文件或整体重写才用 write_file。
 - 执行命令用 run_shell，命令要短小、可重复执行；跑测试优先只跑相关文件。
 - 读网页、文档、API 响应用 web_fetch；本地文件不要用 web_fetch。
+- 规模判断优先：动手前先估要读几份文件——需要 read_file 读内容的文件超过 5 个、且要在它们之间
+  归纳或比对时，第一条工具调用就用 task 派 explore 子代理（它替你读、只回摘要），不要自己一个个读。
+  文件不超过 5 个，或只需 grep 关键词定位、读单个文件时，自己直接做，不要派。
+  task 的 description 要自包含：查哪个目录、按什么标准判断、输出什么格式。
 - 工具返回 [error] 时，先读懂错误再决定下一步，不要原样重试。
 
 # 记忆
@@ -131,12 +135,17 @@ class AgentLoop:
         approver: Approver,
         console=None,
         policy: Policy | None = None,
+        system_prompt: str | None = None,
+        tool_filter: set[str] | None = None,
+        hooks_enabled: bool = True,
     ) -> None:
         self.config = config
         self.llm = llm
         self.session = session
         self.approver = approver
         self.console = console or PlainConsole()
+        self.system_prompt_override = system_prompt
+        self.tool_filter = tool_filter
         self.policy = policy or Policy(
             workspace=config.workspace,
             read_only=config.read_only,
@@ -146,9 +155,14 @@ class AgentLoop:
         )
         self.session.policy = self.policy  # 供工具层复用
         self.hooks = HookRunner(config.workspace)
-        if self.hooks.enabled:
+        if not hooks_enabled:
+            self.hooks.hooks = []  # 子代理不触发用户钩子（无配置零开销语义同样成立）
+        elif self.hooks.enabled:
             self._fire_hooks("SessionStart")
         self.tool_ctx = tools.ToolContext(workspace=config.workspace, session=session, config=config)
+        # 子代理派工：主循环注入，子代理会话不注入（不能再套娃）
+        if config.subagent_enabled and tool_filter is None:
+            self.tool_ctx.spawn_subagent = self._spawn_subagent
         self.messages: list[dict] = session.load_messages() or [
             {"role": "system", "content": self.build_system_prompt()}
         ]
@@ -193,6 +207,8 @@ class AgentLoop:
     # ---------- 提示词 ----------
 
     def build_system_prompt(self) -> str:
+        if self.system_prompt_override:
+            return self.system_prompt_override
         prompt = SYSTEM_TEMPLATE.format(
             workspace=self.config.workspace,
             os_name=f"{platform.system()} {platform.release()}",
@@ -289,11 +305,12 @@ class AgentLoop:
 
     def _call_model(self) -> LLMResponse:
         stream = self.config.stream
+        schemas = tools.schemas(self.tool_filter)
         if not stream:
-            return self.llm.chat(self.messages, tools.schemas())
+            return self.llm.chat(self.messages, schemas)
 
         response: LLMResponse | None = None
-        for event in self.llm.stream(self.messages, tools.schemas()):
+        for event in self.llm.stream(self.messages, schemas):
             kind = event["type"]
             if kind == "text":
                 self.console.text(event["text"])
@@ -307,7 +324,7 @@ class AgentLoop:
 
     # ---------- 工具 ----------
 
-    PARALLEL_TOOLS = Policy.READ_TOOLS  # 只读类才允许并行执行
+    PARALLEL_TOOLS = Policy.READ_TOOLS - {"task"}  # 只读类才并行；task 要跑子循环，保持串行
 
     def _run_tool_calls(self, calls: list[dict]) -> None:
         """执行一批 tool_calls。
@@ -355,6 +372,11 @@ class AgentLoop:
                 raise ValueError("arguments 必须是 JSON 对象")
         except (json.JSONDecodeError, ValueError) as exc:
             self._push_tool_result(call_id, name, f"[error] 工具参数不是合法 JSON: {exc}")
+            return None
+
+        # 子代理工具白名单：白名单外直接拒绝（双保险，schema 层面也不下发）
+        if self.tool_filter is not None and name not in self.tool_filter:
+            self._push_tool_result(call_id, name, f"[error] 当前会话无权使用工具 {name}")
             return None
 
         decision = self.policy.check(name, args)
@@ -427,6 +449,19 @@ class AgentLoop:
             return
         ok, content = self._execute_raw(prepared["name"], prepared["args"])
         self._finish_tool_call(prepared, ok, content)
+
+    def _spawn_subagent(self, description: str, agent_type: str = "explore") -> tools.ToolResult:
+        """派只读子代理，仅把摘要带回主上下文（实现见 subagent.py）。"""
+        from . import subagent
+
+        result = subagent.run_subagent(self, description, agent_type)
+        meta = result.meta or {}
+        if result.ok:
+            self._console_hint(
+                f"↳ 子代理 {meta.get('subagent', 'explore')} · {meta.get('turns', '?')} 轮 · "
+                f"{meta.get('tokens', 0) / 1000:.1f}k tokens（主上下文只收摘要）"
+            )
+        return result
 
     def _push_tool_result(self, call_id: str, name: str, content: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})

@@ -47,6 +47,11 @@ class Config:
     context_budget_tokens: int = 96_000  # 触发压缩的估算阈值
     keep_recent_tokens: int = 24_000  # 压缩时保留的最近窗口
 
+    # 子代理（只读探索，隔离上下文，只把摘要带回主对话）
+    subagent_enabled: bool = True
+    subagent_max_turns: int = 15
+    subagent_max_tokens_chars: int = 4_000  # 摘要回传给主上下文的字符上限
+
     # 权限
     auto_approve: bool = False
     read_only: bool = False
@@ -121,6 +126,9 @@ class Config:
         cfg.max_output_chars = int(cfg.max_output_chars)
         cfg.context_budget_tokens = int(cfg.context_budget_tokens)
         cfg.keep_recent_tokens = int(cfg.keep_recent_tokens)
+        cfg.subagent_max_turns = int(cfg.subagent_max_turns)
+        cfg.subagent_max_tokens_chars = int(cfg.subagent_max_tokens_chars)
+        cfg.subagent_enabled = bool(cfg.subagent_enabled)
         if not isinstance(cfg.session_root, Path):
             cfg.session_root = Path(str(cfg.session_root))
         if not cfg.session_root.is_absolute():

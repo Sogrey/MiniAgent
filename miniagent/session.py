@@ -65,7 +65,7 @@ class Session:
         path = path.resolve()
         seq = 1
         if self.checkpoint_log.is_file():
-            seq = sum(1 for _ in self.checkpoint_log.open(encoding="utf-8")) + 1
+            seq = sum(1 for line in self.checkpoint_log.read_text(encoding="utf-8").splitlines() if line.strip()) + 1
         existed = path.exists()
         backup = ""
         if existed:

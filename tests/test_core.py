@@ -763,5 +763,95 @@ class LoopTests(unittest.TestCase):
         self.assertNotIn("共 10 行", text)  # 结果预览不进日志
 
 
+class SubagentTests(unittest.TestCase):
+    """子代理：只读、上下文隔离、只回摘要。"""
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _loop(self, script):
+        llm = FakeLLM(script)
+        return AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+
+    def test_task_tool_registered_and_read_class(self):
+        """task 工具已注册，且属读类（无审批门槛）。"""
+        names = [s["function"]["name"] for s in tools.schemas()]
+        self.assertIn("task", names)
+        decision = self.env.policy.check("task", {"description": "看看"})
+        self.assertTrue(decision.allowed)
+        self.assertFalse(decision.requires_approval)
+
+    def test_subagent_is_readonly_and_filtered(self):
+        """子代理尝试 write_file 被拒（白名单外），主上下文只拿到摘要、文件不存在。"""
+        llm = FakeLLM([
+            # 主代理第 1 步：派子代理
+            {"tool": ("task", {"description": "看看 foo.py"})},
+            # 子代理第 1 步：试图写文件（应被白名单挡下）
+            {"tool": ("write_file", {"path": "hacked.txt", "content": "x"})},
+            # 子代理第 2 步：给出摘要
+            {"text": "子代理摘要：foo.py 里只有常量。"},
+            # 主代理第 2 步：收尾
+            {"text": "完成，结论见摘要。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        answer = loop.run("帮我了解 foo.py")
+        self.assertFalse((self.env.workspace / "hacked.txt").exists(), "子代理不应能写文件")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("[子代理" in t and "子代理摘要：foo.py 里只有常量" in t for t in tool_texts))
+        self.assertIn("完成", answer)
+
+    def test_subagent_cannot_spawn_again(self):
+        """子代理里再调 task：白名单外直接报错，不套娃。"""
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "外层任务"})},
+            {"tool": ("task", {"description": "内层套娃"})},  # 子代理里调用 → 应被拒
+            {"text": "子代理摘要：无法派生。"},
+            {"text": "收尾。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("套娃测试")
+        # 子会话目录里的 messages.json 应记录"无权使用工具 task"的回灌
+        subs = list((self.env.session.dir / "subagents").glob("*/messages.json"))
+        self.assertTrue(subs)
+        text = "".join(p.read_text(encoding="utf-8") for p in subs)
+        self.assertIn("无权使用工具 task", text)
+
+    def test_subagent_respects_max_turns(self):
+        """子代理轮数预算独立生效：卡在工具循环里也会按上限退出。"""
+        self.env.cfg.subagent_max_turns = 2
+        (self.env.workspace / "loop.py").write_text("x = 1\n", encoding="utf-8")
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "一直读"})},
+            {"tool": ("read_file", {"path": "loop.py"})},
+            {"tool": ("read_file", {"path": "loop.py"})},
+            {"tool": ("read_file", {"path": "loop.py"})},  # 超过 2 轮也不会被消费到
+            {"text": "收尾。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("压力测试")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("[子代理 explore · 2 轮" in t for t in tool_texts), tool_texts)
+
+    def test_schemas_filter(self):
+        schemas = tools.schemas({"read_file", "grep"})
+        self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
+        self.assertEqual(len(tools.schemas()), 12)  # 11 老工具 + task
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
