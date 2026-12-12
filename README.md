@@ -1,6 +1,6 @@
 # MiniAgent
 
-[![version](https://img.shields.io/badge/version-0.4.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.4.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-108%20passing-brightgreen.svg)](#测试)
@@ -76,6 +76,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | `subagent_enabled` | true | 允许主代理用 `task` 派只读子代理 |
 | `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
 | `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
+| `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
@@ -151,6 +152,7 @@ description: 部署到指定环境
 | 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
+| **默认钩子** | 零配置验证回路：tests/ 下有测试时自动注入 Stop 钩子，模型宣布完成前跑全量测试（pytest 可用则 pytest，否则标准库 unittest），失败转拦截迫使继续修；有 ruff 配置且命令可用时，改写 .py 后即时 lint。`default_hooks` 三档控制，用户配置优先 |
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
 | **子代理** | `task(description)` 派只读 explore 子代理：白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；主上下文只收摘要（实测 19.0k → 6.5k tokens） |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
@@ -161,7 +163,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-121 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/子代理隔离，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
+132 个用例全部离线运行（内核含策略/工具/压缩/记忆/钩子/默认钩子/子代理隔离，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全、思考状态、工具树形合并、回车/换行键码翻译），
 不需要 API Key。非 TTY 环境（管道、CI）自动退回
 `input()`，`--no-color` 或 `NO_COLOR` 可关闭全部颜色。
@@ -190,6 +192,17 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.4.1（2026-12-12）
+
+- 默认钩子（零配置验证回路）：`config.default_hooks` 三档（auto/on/off，默认 auto）。auto 下检测到
+  `tests/test_*.py` 且用户未配置钩子时，自动注入 Stop 测试钩子——模型宣布完成前跑全量测试
+  （pytest 可用则 `pytest -q`，否则标准库 `unittest discover`），测试失败转 exit 2 拦截停止、
+  回灌失败摘要迫使模型继续修（"改完才能走"）；有 ruff 配置且命令可用时，改写 .py 后即时 lint。
+  测试命令用 `sys.executable` 子进程，避免 PATH 上的 python 与本进程环境不一致；
+  用户 settings.json 里任何钩子配置都优先于默认注入
+- 验证回路的端到端闭环：单测新增 Stop 拦截→回灌→模型修复→再停止的真实 subprocess 用例
+- 测试 121 → 132（默认钩子 10 例 + Stop 闭环 1 例）；t007/t012 复测 PASS、成本持平
 
 ### 0.4.0（2026-12-12）
 
