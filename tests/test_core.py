@@ -325,7 +325,7 @@ class ConfigTests(unittest.TestCase):
 
 
 class InitCommandTests(unittest.TestCase):
-    """--init 首启引导：交互写用户级配置，覆盖前二次确认。"""
+    """--init 首启引导：交互写用户级配置；已有配置不阻塞向导（进门无确认）。"""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -345,20 +345,30 @@ class InitCommandTests(unittest.TestCase):
         path = self.home / ".mini-agent" / "config.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "teleai")
-        self.assertEqual(data["providers"]["teleai"], {
+        entries = {e["id"]: e for e in data["providers"]}  # 落盘为数组（每条带 id）
+        self.assertEqual(entries["teleai"], {
+            "id": "teleai",
             "base_url": "https://api-maas.teleai.com.cn/v1",
             "api_key": "sk-test",
             "model": "Xing4.1-Preview",
         })
 
-    def test_init_keeps_existing_when_declined(self):
+    def test_init_existing_file_no_entry_confirm(self):
+        """进门不再有确认：已有配置文件直接进厂商菜单（第五轮反馈删旧确认），
+        且合并写入时保留其他顶层设置。"""
         path = self.home / ".mini-agent" / "config.json"
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({"model": "keep-me"}), encoding="utf-8")
-        with patch("builtins.input", return_value="n"), redirect_stdout(io.StringIO()):
+        path.write_text(json.dumps({"max_turns": 8}), encoding="utf-8")
+        with patch("builtins.input", side_effect=["1", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="sk-test"), \
+             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+             redirect_stdout(io.StringIO()) as out:
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"model": "keep-me"})
+        self.assertNotIn("[y]继续", out.getvalue())  # 旧进门确认不再出现
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["provider"], "teleai")
+        self.assertEqual(data["max_turns"], 8)  # 其他顶层设置保留
 
     def test_init_blank_key_stays_out_of_file(self):
         with patch("builtins.input", side_effect=["9", "", ""]), \
@@ -368,7 +378,8 @@ class InitCommandTests(unittest.TestCase):
             code = cli.init_config(home=self.home)  # 菜单选 9（Ollama 本地）：Key 留空不落盘
         self.assertEqual(code, 0)
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
-        self.assertNotIn("api_key", data["providers"]["ollama"])
+        entries = {e["id"]: e for e in data["providers"]}
+        self.assertNotIn("api_key", entries["ollama"])
         self.assertEqual(data["provider"], "ollama")
 
 

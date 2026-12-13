@@ -28,7 +28,7 @@ COMMANDS: list[Command] = [
     Command("/todo", "/todo", "查看 Agent 维护的任务清单"),
     Command("/config", "/config", "查看当前配置"),
     Command("/model", "/model [名称|list]", "查看或切换模型；list 拉取端点模型清单"),
-    Command("/provider", "/provider [id]", "查看厂商预设；指定 id 切换当前厂商（本会话）"),
+    Command("/provider", "/provider [id]", "交互选择厂商：未配置现场配置后直接用，已配置选完默认模型即切换；指定 id 直接切换（本会话）"),
     Command("/plan", "/plan", "切换只读/计划模式（只看不改）"),
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
     Command("/think", "/think [on|off]", "思考链：直显（浅灰，默认）或静默（仅摘要行）"),

@@ -21,7 +21,15 @@ from dataclasses import dataclass
 
 
 class ProviderError(RuntimeError):
-    """模型列表拉取失败（网络/鉴权/响应格式），消息可直接展示给用户。"""
+    """端点请求失败（网络/鉴权/响应格式），消息可直接展示给用户。
+
+    code 携带 HTTP 状态码（鉴权 401/403 时 CLI 据此要求重新输入 Key）；
+    非网络错误为 None。
+    """
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -181,11 +189,14 @@ def fetch_models(base_url: str, api_key: str = "", timeout: float = 15.0) -> lis
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
-            detail = exc.read().decode("utf-8", "replace")[:800]
+            detail = exc.read().decode("utf-8", "replace").replace("\n", " ")[:300]
         except Exception:  # noqa: BLE001 - 诊断信息拿不到也不影响报错
             detail = ""
         hint = "（鉴权失败，检查 API Key）" if exc.code in (401, 403) else ""
-        raise ProviderError(f"HTTP {exc.code} {exc.reason}{hint}\n{detail}".strip()) from exc
+        raise ProviderError(
+            f"HTTP {exc.code} {exc.reason}{hint}" + (f"：{detail}" if detail else ""),
+            code=exc.code,
+        ) from exc
     except (urllib.error.URLError, socket.timeout) as exc:
         raise ProviderError(f"连接失败：{exc}（检查 base_url / 网络 / 代理）") from exc
     try:
@@ -221,6 +232,32 @@ def model_choices(models: list[str], preset_models: tuple[str, ...], limit: int 
     return source[:limit]
 
 
+def providers_to_map(value) -> dict:
+    """providers 字段归一成 {id: block}（内存表示，全代码统一用 dict）。
+
+    落盘格式是数组（每条带 id）；旧对象形式（`providers.<id>： {...}`）
+    兼容读取，下次 --init 更新时会自动迁移成数组。坏条目跳过，不阻塞启动。
+    """
+    if isinstance(value, dict):
+        return {str(k): dict(v) for k, v in value.items() if isinstance(v, dict)}
+    if isinstance(value, list):
+        out: dict[str, dict] = {}
+        for entry in value:
+            if not isinstance(entry, dict):
+                continue
+            pid = str(entry.get("id") or "").strip()
+            if not pid:
+                continue
+            out[pid] = {k: v for k, v in entry.items() if k != "id"}
+        return out
+    return {}
+
+
+def providers_to_list(mapping: dict) -> list:
+    """落監格式：数组，每条带 id（dict 保序，先配置的在前）。"""
+    return [{"id": pid, **block} for pid, block in mapping.items()]
+
+
 def merge_provider_block(
     existing: dict,
     provider_id: str,
@@ -230,11 +267,12 @@ def merge_provider_block(
 ) -> dict:
     """把一个厂商块合并进已有配置（--init 落盘前的纯函数，便于单测）。
 
-    - 保留其他厂商块与其他顶层设置；
+    - 落盘 providers 为数组（每条带 id）；旧对象形式输入自动迁移；
+    - 保留其他厂商条目与其他顶层设置；
     - 移除顶层 base_url / model / api_key：避免旧式顶层字段压住 provider 选择；
     - 空键不落盘（key 走环境变量）。
     """
-    providers = {k: dict(v) for k, v in (existing.get("providers") or {}).items() if isinstance(v, dict)}
+    providers = providers_to_map(existing.get("providers"))
     block = dict(providers.get(provider_id) or {})
     if base_url:
         block["base_url"] = base_url
@@ -249,7 +287,7 @@ def merge_provider_block(
     for legacy in ("base_url", "model", "api_key"):
         out.pop(legacy, None)
     out["provider"] = provider_id
-    out["providers"] = providers
+    out["providers"] = providers_to_list(providers)
     return out
 
 

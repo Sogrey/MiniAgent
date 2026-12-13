@@ -3,5 +3,5 @@ from .config import Config
 from .loop import AgentLoop
 from .session import Session
 
-__version__ = "0.6.6"
+__version__ = "0.6.7"
 __all__ = ["Config", "AgentLoop", "Session", "__version__"]

@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.6-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-277%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-336%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -54,7 +54,9 @@ pip install git+https://github.com/Sogrey/MiniAgent
 ### 首次配置（三选一）
 
 ```bash
-miniagent --init   # 交互向导：选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key → 从端点拉取模型清单选模型
+miniagent --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key（明文回显，
+                   # 401 鉴权失败自动要求重输，不会带病继续）→ 验证并列出该 Key 下可用模型，
+                   # ↑↓ 单选默认模型（对话中可再 /model 随时切换）
                    # 写入用户级 ~/.mini-agent/config.json，之后任意目录可用；可反复运行配置多家厂商
 ```
 
@@ -143,20 +145,21 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `ollama` | Ollama（本地） | `http://localhost:11434/v1` | 无需 Key |
 | `custom` | 自定义（任意 OpenAI 兼容端点） | 自填 | — |
 
-配置结构（`config.example.json` 同款）：
+配置结构（`config.example.json` 同款）——多厂商预留为数组（每条带 `id`），对话同一时刻只走 `provider` 指定的那一家：
 
 ```json
 {
   "provider": "teleai",
-  "providers": {
-    "teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
-    "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
-  }
+  "providers": [
+    {"id": "teleai", "base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
+    {"id": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
+  ]
 }
 ```
 
-- 多厂商预留：`providers` 下可存多家，`provider` 选当前生效的；`--init` 可反复运行配置不同厂商，旧的保留
-- 取值优先级：环境变量 > 顶层 `base_url` / `model` / `api_key`（显式覆盖） > `providers.<id>` 块 > 预设默认值
+- `providers` 是数组：一条一个厂商（`--init` 往里追加并保留其他厂商）；旧对象形式
+  `{"teleai": {…}}` 仍可读入，下次 `--init` 更新时自动迁移成数组
+- 取值优先级：环境变量 > 顶层 `base_url` / `model` / `api_key`（显式覆盖） > `providers` 中 `id` 匹配的条目 > 预设默认值
 - 厂商专属环境变量（如 `TELEAI_API_KEY`）按厂商自动识别，一家一个变量互不干扰
 - 会话内 `/provider` 查看与切换厂商、`/model list` 拉取端点真实模型清单（GET `/models`）、`/model <ID>` 切换模型
 
@@ -287,7 +290,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（选厂商 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型；key 解析顺序 块 > 厂商专属 env > 通用 env |
+| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型；key 解析顺序 块 > 厂商专属 env > 通用 env |
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
@@ -347,9 +350,37 @@ miniagent/
   highlight.py 代码块语法高亮
   editor.py    输入框（边框、原始键事件、补全菜单、历史、软折行）
   commands.py  斜杠命令表与补全
+   menu.py     终端单选菜单（↑↓/回车/Esc/视口滚动；非终端退回编号输入）
 ```
 
 ## 更新日志
+
+### 0.6.7（2026-12-13 · 真机反馈五轮 · 向导定型与厂商切换交互）
+
+- **终端单选菜单**（新增 `menu.py`）：--init 厂商/模型选择支持 ↑↓ 移动、回车确认、
+  Esc 取消、直接键入序号/自定义 id；非终端自动退回编号输入；修重绘漂移
+  （上移序列被换行压回）与超宽行截断
+- **向导定型**：Key 改明文回显（便于确认是否粘错）；提示只报该厂商唯一环境变量名；
+  **401/403 鉴权失败强制本步重输 Key**，不再带着坏 Key 跳到选模型；模型步骤改为
+  「选择默认模型（该 Key 下可用）」，`（设为默认）`尾标随光标移动；删进门确认
+  （已有配置直接进厂商菜单）
+- **providers 落盘改为数组**（每条带 id，多厂商预留）；旧对象形式兼容读取，
+  --init 更新时自动迁移
+- **已配置厂商路径**：菜单标【已配置】/【已配置 · 当前生效】；选已配置厂商先问
+  「直接使用旧配置？」——是则验证一次（GET /models，通过即切 provider 开始对话，
+  坏 Key 给转重配出口），否则与新厂商同一套重配流程
+- **Key 环境变量兑底修复**：输入 `-` 清除/留空后，验证一步真的用环境变量
+  （厂商专属 env > 通用 env，值不落盘）；环境变量已配置时提示标出「已检测到」
+- **`/provider` 无参交互式切换**：↑↓ 菜单选厂商——已配置拉清单选默认模型即切换
+  （坏 Key 转现场重配，网络失败沿用默认模型），未配置现场配置后直接用；
+  结果写用户级配置并本会话生效
+- **`--config` 启动前验证配置有效性**：拉一次 GET /models——缺 Key/401/403 拒绝
+  启动并给修复指引，网络类失败警告放行，本地端点免 Key，默认模型不在清单给
+  /model 提示
+- **长列表视口滚动**：模型菜单只渲染窗口内 8 项，光标移出窗口自动滚动
+  （上下「… 还有 N 项」提示，选中项始终可见）；帧高恒定防残影（列表超高时
+  旧帧残墨重影的根因修复）
+- 测试 277 → 336（menu 43 例 + providers +16 + core/hooks 等同步）
 
 ### 0.6.6（2026-12-13 · 打包 A 阶段 + 模型厂商配置）
 

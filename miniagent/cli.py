@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import os
 import sys
@@ -15,6 +14,7 @@ from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
+from .menu import select_from_list
 from .providers import (
     PROVIDERS,
     ProviderError,
@@ -23,6 +23,7 @@ from .providers import (
     get_provider,
     merge_provider_block,
     model_choices,
+    providers_to_map,
 )
 from .session import Session, fork_session, latest, list_sessions, recent_other
 from .tui import Console
@@ -52,15 +53,31 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _prompt_api_key(keep: bool = False) -> str:
-    """读 Key：真终端不回显；管道/CI 退回普通 input（getpass 在管道下会卡控制台）。
+def _key_env_hint(provider_id: str) -> str:
+    """该厂商对应的唯一环境变量名（每家一个，不一次性列三个兑底变量）。
 
-    keep=True 表示已有保存的 Key，回车保留；输入 - 表示清除（回到环境变量）。
+    预设厂商用它自己的专属变量；自定义厂商兑底 MINIAGENT_API_KEY。
+    实际解析仍兼容 OPENAI_API_KEY（providers.resolve_provider_defaults），
+    这里只是提示文案选主名。
     """
-    tip = "回车保留已保存的 Key，输入 - 清除" if keep else "留空则走环境变量"
-    if sys.stdin is not None and sys.stdin.isatty():
-        return getpass.getpass(f"API Key（{tip}，输入不回显）：").strip()
-    return input(f"API Key（{tip}）：").strip()
+    preset = get_provider(provider_id)
+    return preset.env_key if preset and preset.env_key else "MINIAGENT_API_KEY"
+
+
+def _prompt_api_key(keep: str = "", env_hint: str = "MINIAGENT_API_KEY", env_detected: bool = False) -> str:
+    """读 Key（明文回显）。
+
+    2026-12-13 真机反馈：getpass 不回显没必要——Key 只在本机终端/文件里，
+    风险可控，回显反而便于确认是否粘错（鉴权失败重输的场景刚需）。
+    env_detected：已检测到环境变量有值时在提示里标出来（2026-12-13 反馈：
+    「- 清除改走环境变量」用户不知道环境变量到底有没有配）。
+    返回：非空 = 新 Key；"-" = 清除改走环境变量；空 = 保留已存（keep 非空）
+    或读环境变量 env_hint。
+    """
+    note = f"（已检测到 {env_hint}）" if env_detected else ""
+    if keep:
+        return input(f"API Key [{keep}]（回车保留 / - 清除改走环境变量 {env_hint}{note} / 新值覆盖）：").strip()
+    return input(f"API Key（留空则用环境变量 {env_hint}{note}）：").strip()
 
 
 def _choose_provider(current: str, configured: dict, raw: str) -> str:
@@ -75,108 +92,325 @@ def _choose_provider(current: str, configured: dict, raw: str) -> str:
     return raw  # 新自定义 id：登记为 custom provider 块
 
 
-def init_config(provider_hint: str | None = None, home: Path | None = None) -> int:
-    """首次配置：选厂商 → 填端点与 key → 拉取模型清单 → 写用户级 config.json。
+def _verify_provider(pid: str, base: str, key: str) -> bool:
+    """用已有配置连一次 /models：能通 = 旧配置仍有效（不改动任何文件）。"""
+    print(f"[init] 验证已有配置：{base}/models …")
+    try:
+        models = fetch_models(base, key, timeout=10)
+    except ProviderError as exc:
+        print(f"[init] 验证失败：{exc}")
+        return False
+    print(f"[init] 验证通过：「{pid}」配置有效，该 Key 下可用模型 {len(models)} 个。")
+    return True
 
-    配置结构是 provider + providers 多厂商预留：再次运行 --init 配置另一个厂商，
-    旧的厂商块保留，provider 指向本次选择的厂商。home 仅供测试注入。
-    更新已有文件按惯例二次确认（回车默认确认）。
+
+def _wizard_collect_endpoint_and_model(pid: str, block: dict, tag: str = "init") -> tuple[str, str, str] | None:
+    """向导主段（--init 与 /provider 现场配置共用）：base_url → Key → 默认模型。
+
+    - Key 验证与拉模型一体：401/403 在本步重输（ProviderError 带 code）；
+      -/留空时验证兑环境变量（解析顺序与运行时同序，值不落盘）；
+    - 网络类失败不卡死：退预设建议 + 手填；
+    - 返回 (base, key, model)；必填为空或模型菜单取消返回 None；
+      EOF/Ctrl-C 上抛，由调用方兜底（tag 用于提示前缀，/provider 复用时不串台）。
     """
-    path = user_config_path(home)
-    print(f"[init] 用户级配置：{path}")
-    existing: dict = {}
-    if path.is_file():
-        try:
-            ans = input("配置已存在，更新？（保留其他厂商与设置）[y]是 / [n]否：").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print("\n[init] 已取消，未改动。")
-            return 1
-        if ans not in ("y", "yes", ""):
-            print("[init] 保留原配置，未改动。")
-            return 0
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            existing = payload if isinstance(payload, dict) else {}
-        except (OSError, json.JSONDecodeError):
-            existing = {}
-
-    configured = {k: v for k, v in (existing.get("providers") or {}).items() if isinstance(v, dict)}
-    current = str(existing.get("provider") or "").strip()
-    pid = (provider_hint or "").strip()
-    if pid:
-        if get_provider(pid) is None and pid not in configured:
-            print(f"[init] 未知厂商 {pid}，按自定义 Provider 处理")
-    else:
-        default_pid = current or default_provider_id()
-        print("\n厂商列表（回车 = 默认；可输入预设 id 或新的自定义 id）：")
-        for i, preset in enumerate(PROVIDERS, 1):
-            mark = "●" if preset.id == default_pid else "○"
-            state = theme.sgr(theme.GREY, "（已配置）") if preset.id in configured else ""
-            print(f"  {mark} {i:>2}. {preset.name}{state}")
-            print(f"        {preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}")
-        try:
-            pid = _choose_provider(current, configured, input(f"选择厂商 [回车 = {default_pid}]："))
-        except (EOFError, KeyboardInterrupt):
-            print("\n[init] 已取消，未写入。")
-            return 1
-
     preset = get_provider(pid)
-    block = configured.get(pid) or {}
     default_base = str(block.get("base_url") or (preset.base_url if preset else "")).strip()
     saved_key = str(block.get("api_key") or "").strip()
     default_model = str(block.get("model") or (preset.models[0] if preset and preset.models else "")).strip()
-
-    try:
-        base = input(f"API 端点 base_url [{default_base or '必填'}]: ").strip() or default_base
-        if not base:
-            print("[init] base_url 必填，已取消。")
-            return 1
-        raw_key = _prompt_api_key(keep=bool(saved_key))
+    base = input(f"API 端点 base_url [{default_base or '必填'}]: ").strip() or default_base
+    if not base:
+        print(f"[{tag}] base_url 必填，已取消。")
+        return None
+    models: list[str] = []
+    while True:
+        env_name = _key_env_hint(pid)
+        # 环境变量兑底与运行时解析同序（块 > 厂商专属 env > 通用 env）：
+        # 2026-12-13 真机反馈：输入 - 清除/留空后，验证一步必须真的用上环境变量，
+        # 否则拿空 Key 连云端必 401，「改走环境变量」的承诺没兑现
+        env_value = (os.environ.get(env_name) or os.environ.get("MINIAGENT_API_KEY")
+                     or os.environ.get("OPENAI_API_KEY") or "").strip()
+        raw_key = _prompt_api_key(keep=saved_key, env_hint=env_name, env_detected=bool(env_value))
         if raw_key == "-":
             key = ""
         elif raw_key:
             key = raw_key
         else:
             key = saved_key
-        models: list[str] = []
-        print(f"[init] 正在拉取 {base}/models …")
+        # 验证用 verify_key（可兑环境变量）；落盘仍用 key（空 = 不落盘，运行时再解析）
+        verify_key = key
+        if not verify_key and env_value:
+            verify_key = env_value
+            print(f"[{tag}] 未输入 Key：用环境变量 {env_name} 验证")
+        print(f"[{tag}] 正在连接 {base}/models 验证 Key 并获取可用模型清单 …")
         try:
-            models = fetch_models(base, key, timeout=10)
-            print(f"[init] 端点返回 {len(models)} 个模型")
+            models = fetch_models(base, verify_key, timeout=10)
+            print(f"[{tag}] 验证通过：该 Key 下可用模型 {len(models)} 个")
+            break
         except ProviderError as exc:
-            print(f"[init] 拉取失败（可手填模型 ID）：{exc}")
+            if exc.code in (401, 403):
+                # 鉴权失败：Key 无效/无权限，必须重新配置，不允许带着坏 Key 继续往下走
+                print(f"[{tag}] 鉴权失败（HTTP {exc.code}）：Key 无效或无权限，请重新输入。")
+                print(f"[{tag}] （也可确认 Key 是否属于该厂商、base_url 是否写错；Ctrl-C 退出本次配置）")
+                continue
+            # 非鉴权失败（网络/超时等）：不阻塞配置，退回预设建议 + 手填
+            print(f"[{tag}] 拉取失败：{exc}")
+            print(f"[{tag}] 跳过验证，改用预设建议（稍后可用 /model list 重新拉取）")
+            models = []
+            break
 
-        choices = model_choices(models, preset.models if preset else ())
-        model = ""
-        if choices:
-            for i, name in enumerate(choices, 1):
-                mark = " ●" if name == default_model else "  "
-                print(f"  {i:>3}.{mark} {name}")
-            fallback = default_model or choices[0]
-            raw_model = input(f"模型序号或 ID [回车 = {fallback}]: ").strip()
-            if raw_model.isdigit() and 1 <= int(raw_model) <= len(choices):
-                model = choices[int(raw_model) - 1]
+    choices = model_choices(models, preset.models if preset else ())
+    model = ""
+    if choices:
+        if default_model and default_model not in choices:
+            # 当前配置的默认模型不在清单里：提到首位，光标停它上面，回车即保留
+            choices = [default_model] + choices
+        cursor = choices.index(default_model) if default_model in choices else 0
+        title = "选择默认模型（该 Key 下可用）" if models else "模型清单拉取失败——以下为预设建议"
+        result = select_from_list(title, choices, None, default=cursor, selected_suffix="（设为默认）", max_view=8)
+        if result is None:
+            print(f"\n[{tag}] 已取消，未写入。")
+            return None
+        model = choices[result] if isinstance(result, int) else result
+    else:
+        model = input(f"模型 ID [{default_model or '必填'}]: ").strip() or default_model
+    if not model:
+        print(f"[{tag}] 模型 ID 必填，已取消。")
+        return None
+    print(f"[{tag}] 默认模型：{model}；对话中可用 /model <ID> 随时切换，/model list 重新拉取清单。")
+    return base, key, model
+
+
+def init_config(provider_hint: str | None = None, home: Path | None = None) -> int:
+    """首次配置：选厂商 → [已配置→ 直接用/verify 或 重新配置] → 填端点与 key →
+    验证并拉取模型清单 → 选默认模型 → 写用户级 config.json。
+
+    已配置厂商的特殊路径：选「直接使用旧配置」就只验证一次不改文件，验证通过
+    provider 指过去即可开始对话；选「重新配置」走与新厂商完全相同的流程（覆盖该块）。
+    provider + providers 数组多厂商预留；home 仅供测试注入。
+    """  # noqa: D417
+    path = user_config_path(home)
+    print(f"[init] 用户级配置：{path}")
+    existing: dict = {}
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            existing = payload if isinstance(payload, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            # 坏文件不阻塞向导：按空配置走，写入时覆盖（用户可先备份）
+            print("[init] 注意：现有配置无法解析（按空配置继续，写入时将覆盖）。")
+
+    # 兼容旧对象形式读入；merge_provider_block 落盘时一律迁移成数组（每条带 id）
+    configured = providers_to_map(existing.get("providers"))
+    current = str(existing.get("provider") or "").strip()
+    pid = (provider_hint or "").strip()
+    if pid:
+        if get_provider(pid) is None and pid not in configured:
+            print(f"[init] 未知厂商 {pid}，按自定义 Provider 处理")
+    else:
+        # ↑↓ 单选菜单（真终端）；非终端自动退回编号输入
+        default_pid = current or default_provider_id()
+        preset_index = next((i for i, p in enumerate(PROVIDERS) if p.id == default_pid), 0)
+        items: list[str] = []
+        details: list[str] = []
+        for preset in PROVIDERS:
+            if preset.id in configured:
+                state = "【已配置】" if preset.id != current else "【已配置 · 当前生效】"
             else:
-                model = raw_model or fallback
-        else:
-            model = input(f"模型 ID [{default_model or '必填'}]: ").strip() or default_model
-        if not model:
-            print("[init] 模型 ID 必填，已取消。")
+                state = ""
+            items.append(f"{preset.name}{state}")
+            env_note = f" · 环境变量 {preset.env_key}" if preset.env_key else ""
+            details.append(
+                f"{preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}{env_note}"
+            )
+        print()
+        try:
+            result = select_from_list("选择厂商", items, details, default=preset_index)
+        except (EOFError, KeyboardInterrupt):
+            print("\n[init] 已取消，未写入。")
             return 1
+        if result is None:
+            print("\n[init] 已取消，未写入。")
+            return 1
+        pid = PROVIDERS[result].id if isinstance(result, int) else _choose_provider(current, configured, result)
+
+    preset = get_provider(pid)
+    block = configured.get(pid) or {}
+
+    if block and not provider_hint:
+        # 已配置厂商分叉：直接用旧配置（验证一次，不改文件） or 重新配置（同一套新增流程）
+        try:
+            ans = input(f"「{pid}」已配置（{block.get('model') or '模型自填'} @ {block.get('base_url') or '?'}）。"
+                        "直接使用旧配置？[y]是（验证后开始对话） / [n]重新配置：").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\n[init] 已取消，未改动。")
+            return 1
+        if ans in ("y", "yes", ""):
+            old_base = str(block.get("base_url") or "").strip()
+            old_key = str(block.get("api_key") or "").strip()
+            if not old_key:
+                preset_env = get_provider(pid)
+                old_key = str(os.environ.get(preset_env.env_key) if preset_env and preset_env.env_key else "") \
+                    or str(os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+            if _verify_provider(pid, old_base, old_key) and str(block.get("model") or "").strip():
+                # 验证通过且模型在：只把 provider 切过去，端点/Key/模型原样
+                merged = dict(existing)
+                merged["provider"] = pid
+                written = save_user_config(merged, home)
+                print(f"[init] 已写入 {written}（未改动「{pid}」的端点与 Key）")
+                print(f"[init] 当前厂商：{pid} · {block.get('model')} @ {old_base}")
+                others = [str(e.get("id")) for e in merged.get("providers", []) if isinstance(e, dict) and e.get("id") != pid]
+                if others:
+                    print(f"[init] 其他厂商配置：{'、'.join(sorted(others))}（/provider 可切换）")
+                print("[init] 在项目目录运行 miniagent 即可用该配置开始对话。")
+                return 0
+            # 验证未通过或缺默认模型：问是否转重新配置
+            reason = "验证未通过" if str(block.get("model") or "").strip() else "缺默认模型"
+            retry = input(f"「{pid}」旧配置{reason}。重新配置？[y]是 / [n]退出：").strip().lower()
+            if retry not in ("y", "yes", ""):
+                print("[init] 未改动，退出。")
+                return 1
+        # 重新配置：默认值为旧配置，回车沿用、输入新值即覆盖——与新增厂商同一流程
+        print(f"[init] 重新配置「{pid}」：回车沿用旧值，输入新值即覆盖。")
+
+    try:
+        outcome = _wizard_collect_endpoint_and_model(pid, block)
     except (EOFError, KeyboardInterrupt):
         print("\n[init] 已取消，未写入。")
         return 1
+    if outcome is None:
+        return 1
+    base, key, model = outcome
 
     merged = merge_provider_block(existing, pid, base, key, model)
     written = save_user_config(merged, home)
     print(f"[init] 已写入 {written}")
     print(f"[init] 当前厂商：{pid}（{preset.name if preset else '自定义'}）· {model} @ {base}")
-    others = [k for k in merged.get("providers", {}) if k != pid]
+    # merged["providers"] 是数组（每条带 id）；其他厂商保留提示按 id 列
+    others = [str(e.get("id")) for e in merged.get("providers", []) if isinstance(e, dict) and e.get("id") != pid]
     if others:
-        print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}")
+        print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}（/provider 可切换）")
     if not key and not (os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY")):
-        print("[init] 注意：未配置 Key，运行前请设置环境变量（或该厂商专属变量），或重新运行 --init。")
+        print(f"[init] 注意：未配置 Key，运行前请设置环境变量（{_key_env_hint(pid)}），或重新运行 --init。")
     print("[init] 优先级：环境变量 > 工作区 config.json > 用户级；临时切换用 --provider / -m，会话内 /provider、/model。")
+    return 0
+
+
+def _load_user_config(home: Path | None = None) -> dict:
+    """读用户级 config.json；缺失/损坏按空配置处理（与 --init 坏文件策略一致）。"""
+    try:
+        payload = json.loads(user_config_path(home).read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _provider_switch_interactive(cfg: Config, home: Path | None = None) -> int:
+    """无参 /provider：交互式厂商切换（2026-12-13 真机反馈：要能像 --init 一样选）。
+
+    菜单选厂商（↑↓，同 --init）→
+    已配置：拉清单验证旧 Key 并选默认模型（坏 Key 给转现场重配出口，
+    网络失败但有默认模型则直接沿用切换）；
+    未配置：现场配置（端点/Key/模型，与 --init 同一套向导）。
+    结果写用户级 config.json（保留其他厂商与顶层设置）并在本会话立即生效
+    （cfg 已切换，调用方负责同步 llm）。返回 0 成功；1 取消/失败。
+    """
+    current = cfg.provider or ""
+    ids: list[str] = [p.id for p in PROVIDERS]
+    ids += [pid for pid in cfg.providers if get_provider(pid) is None]  # 已配置自定义厂商排预设后面
+    items: list[str] = []
+    details: list[str] = []
+    for pid in ids:
+        preset = get_provider(pid)
+        block = cfg.providers.get(pid) or {}
+        if pid == current:
+            state = "【当前生效】"
+        elif block:
+            state = "【已配置】"
+        elif preset and preset.env_key and os.environ.get(preset.env_key):
+            state = "【环境变量】"
+        else:
+            state = ""
+        base = str(block.get("base_url") or (preset.base_url if preset else "") or "自定义端点")
+        models_txt = "、".join(preset.models) if preset and preset.models else str(block.get("model") or "模型自填")
+        env_note = f" · 环境变量 {preset.env_key}" if preset and preset.env_key else ""
+        items.append(f"{preset.name if preset else pid}{state}")
+        details.append(f"{base} · {models_txt}{env_note}")
+    print()
+    try:
+        result = select_from_list("选择厂商", items, details, default=ids.index(current) if current in ids else 0)
+    except KeyboardInterrupt:
+        print("\n[provider] 已取消，未改动。")
+        return 1
+    if result is None:
+        print("\n[provider] 已取消，未改动。")
+        return 1
+    pid = ids[result] if isinstance(result, int) else str(result).strip()
+
+    block = dict(cfg.providers.get(pid) or {})
+    stored_key = str(block.get("api_key") or "").strip()
+    base = key = model = ""
+    need_wizard = not block
+    if block:
+        # 已配置：拉清单验证旧 Key → 选默认模型 → 切换
+        base = str(block.get("base_url") or "").strip()
+        env_name = _key_env_hint(pid)
+        env_value = (os.environ.get(env_name) or os.environ.get("MINIAGENT_API_KEY")
+                     or os.environ.get("OPENAI_API_KEY") or "").strip()
+        key = stored_key or env_value  # 验证可兑环境变量；落盘只认 stored_key
+        print(f"[provider] 正在连接 {base}/models 验证旧配置并拉取可用模型清单 …")
+        models: list[str] = []
+        try:
+            models = fetch_models(base, key, timeout=10)
+        except ProviderError as exc:
+            if exc.code in (401, 403):
+                print(f"[provider] 旧配置鉴权失败（HTTP {exc.code}）：Key 无效或无权限。")
+            else:
+                print(f"[provider] 拉取失败：{exc}")
+                if str(block.get("model") or "").strip():
+                    # 有默认模型：不卡死，直接沿用切换
+                    print("[provider] 沿用已配置的默认模型切换（/model list 稍后可重拉）。")
+                    model = str(block.get("model")).strip()
+            if not model:
+                ans = input("转现场重新配置？[y]是 / [n]取消：").strip().lower()
+                if ans not in ("y", "yes", ""):
+                    print("[provider] 已取消，未改动。")
+                    return 1
+                need_wizard = True
+        else:
+            if models:
+                choices = list(dict.fromkeys(models))
+                cur = str(block.get("model") or "")
+                cursor = choices.index(cur) if cur in choices else 0
+                sel = select_from_list("选择默认模型（该 Key 下可用）", choices, None,
+                                       default=cursor, selected_suffix="（设为默认）", max_view=8)
+                if sel is None:
+                    print("\n[provider] 已取消，未改动。")
+                    return 1
+                model = choices[sel] if isinstance(sel, int) else str(sel)
+            else:
+                model = input(f"模型 ID [{str(block.get('model') or '必填')}]: ").strip() or str(block.get("model") or "")
+                if not model:
+                    print("[provider] 模型 ID 必填，已取消。")
+                    return 1
+    if need_wizard:
+        # 未配置/转重配：与 --init 同一套向导（默认值取旧块，提示用 [provider] 前缀）
+        try:
+            outcome = _wizard_collect_endpoint_and_model(pid, block, tag="provider")
+        except (EOFError, KeyboardInterrupt):
+            print("\n[provider] 已取消，未改动。")
+            return 1
+        if outcome is None:
+            return 1
+        base, key, model = outcome
+        stored_key = key  # 向导返回的 key 语义即落盘语义（空 = 走环境变量，不写文件）
+
+    # 落盘用户级配置（保留其他厂商与顶层设置）；已配置路径不把环境变量值写进文件
+    merged = merge_provider_block(_load_user_config(home), pid, base, stored_key, model)
+    written = save_user_config(merged, home)
+    cfg.providers[pid] = dict(providers_to_map(merged.get("providers"))[pid])
+    display = cfg.select_provider(pid)
+    print(f"[provider] 已写入 {written}")
+    print(f"[provider] 已切换厂商：{display} · {cfg.model} @ {cfg.base_url}（本会话生效，用户级配置已保存）")
     return 0
 
 
@@ -218,6 +452,37 @@ def _print_models(cfg: Config) -> int:
     if not models:
         print("[models] 端点返回空列表")
     print("[models] 临时切换：miniagent -m <ID>；会话内切换：/model <ID>")
+    return 0
+
+
+def _validate_config(cfg: Config) -> int:
+    """--config 显式指定时：开对话前先验证配置有效性（第八轮真机反馈）。
+
+    拉一次 GET /models：端点可达 + Key 有效顺带验证，模型清单回显。
+    - 缺 Key（远端端点）：拒绝启动，给可行动修复指引（与 require_api_key 同语义）；
+    - 401/403：Key 无效，拒绝启动；
+    - 网络/超时等非鉴权失败：不阻塞启动（可能是有意离线/本地调试），警告后放行；
+    返回 0 放行；1 拒绝启动。
+    """
+    local = "localhost" in cfg.base_url or "127.0.0.1" in cfg.base_url
+    env_hint = _key_env_hint(cfg.provider or "")
+    if not cfg.api_key and not local:
+        print(f"[config] 验证失败：该配置没有 API Key（厂商：{cfg.provider or '顶层字段'}），拒绝以无效配置启动。")
+        print(f"[config] 修复任选：设环境变量 {env_hint}；或 miniagent --init 重配；或在配置文件对应块里填 api_key")
+        return 1
+    print(f"[config] 验证配置：{cfg.base_url}/models …")
+    try:
+        models = fetch_models(cfg.base_url, cfg.api_key, timeout=10)
+    except ProviderError as exc:
+        if exc.code in (401, 403):
+            print(f"[config] 验证失败（HTTP {exc.code}）：Key 无效或无权限，拒绝以该配置启动。")
+            print(f"[config] 修复：miniagent --init 重配，或换 --config / --provider / 环境变量 {env_hint}")
+            return 1
+        print(f"[config] 端点暂不可达：{exc}")
+        print("[config] 不阻塞启动（可能是有意离线/本地调试）；对话首调用仍会报错。")
+        return 0
+    note = "" if not models or cfg.model in models else "（不在端点清单里，建议先 /model <ID> 切换）"
+    print(f"[config] 验证通过：{len(models)} 个模型可用 · 默认模型 {cfg.model}{note}")
     return 0
 
 
@@ -285,6 +550,12 @@ def main(argv: list[str] | None = None) -> int:
             cfg.select_provider(args.provider)
         except ValueError as exc:
             raise SystemExit(f"[config] {exc}") from exc
+
+    # --config 显式指定：开对话前先验证配置有效性（第八轮真机反馈：
+    # 不然端点不通/Key 无效要到第一次对话才炸出来）；--list-models 本身就是验证，跳过
+    if args.config and not args.list_models:
+        if _validate_config(cfg) != 0:
+            return 1
 
     # --list-models：只拉清单，不进 REPL、不建会话
     if args.list_models:
@@ -598,33 +869,12 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         if command.name == "/provider":
             arg = rest.strip().lower()
             if not arg:
-                custom_ids = [pid for pid in cfg.providers if get_provider(pid) is None]
-                lines = [theme.sgr(theme.BOLD, f"厂商（预设 {len(PROVIDERS)} 个 + 自定义 {len(custom_ids)} 个）"), ""]
-                shown: list[tuple[str, str, str, str]] = []
-                for preset in PROVIDERS:
-                    block = cfg.providers.get(preset.id)
-                    if cfg.provider == preset.id:
-                        state = theme.sgr(theme.GREEN, "● 当前")
-                    elif block:
-                        state = "已配置"
-                    elif preset.env_key and os.environ.get(preset.env_key):
-                        state = "环境变量"
-                    else:
-                        state = ""
-                    shown.append((preset.name, preset.base_url or "自定义端点", "、".join(preset.models) or "模型自填", state))
-                for pid in custom_ids:
-                    block = cfg.providers.get(pid) or {}
-                    state = theme.sgr(theme.GREEN, "● 当前") if cfg.provider == pid else "已配置"
-                    shown.append((pid, str(block.get("base_url") or "?"), str(block.get("model") or "模型自填"), state))
-                for name_, base_, models_, state_ in shown:
-                    line = f"  {theme.sgr(theme.CYAN, name_)}"
-                    if state_:
-                        line += "  " + state_
-                    lines.append(line)
-                    lines.append(theme.sgr(theme.GREY, f"        {base_} · {models_}"))
-                lines.append("")
-                lines.append(theme.sgr(theme.GREY, "  切换：/provider <id>（本会话生效）；配置 Key：miniagent --init；拉模型：/model list"))
-                console.info("\n".join(lines))
+                # 2026-12-13 真机反馈：无参不再只列清单——进交互菜单，
+                # 未配置现场配置后直接用，已配置选完默认模型即切换（Esc 取消）
+                if _provider_switch_interactive(cfg) == 0:
+                    llm.base_url = cfg.base_url.rstrip("/")
+                    llm.api_key = cfg.api_key
+                    llm.model = cfg.model
                 return True
             try:
                 display = cfg.select_provider(arg)

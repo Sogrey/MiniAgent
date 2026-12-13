@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .providers import get_provider, resolve_provider_defaults
+from .providers import get_provider, providers_to_map, resolve_provider_defaults
 
 CONFIG_REL = Path("config.json")
 CONFIG_LEGACY = Path(".agent/config.json")
@@ -196,10 +196,12 @@ class Config:
 
         data.setdefault("api_key", _env("OPENAI_API_KEY"))
 
-        # 厂商选择（v0.6.6）：顶层显式字段优先；缺失项由 providers.<id> / 预设补齐
+        # 厂商选择（v0.6.6）：顶层显式字段优先；缺失项由 providers.<id> / 预设补齐。
+        # providers 归一在解析前完成：数组（落盘主格式）与旧对象形式统一成 map
         provider_override = (overrides or {}).get("provider")
         provider_id = str(provider_override or data.get("provider") or "").strip()
-        blocks = data.get("providers") if isinstance(data.get("providers"), dict) else {}
+        blocks = providers_to_map(data.get("providers"))
+        data["providers"] = blocks
         if provider_id:
             block = blocks.get(provider_id)
             preset = get_provider(provider_id)
@@ -224,10 +226,8 @@ class Config:
         if unknown:
             print(f"[config] 提示：以下配置项不被识别，已忽略 {', '.join(unknown)}")
         cfg.provider = str(cfg.provider or "").strip()
-        if not isinstance(cfg.providers, dict):
-            cfg.providers = {}
-        else:
-            cfg.providers = {str(k): v for k, v in cfg.providers.items() if isinstance(v, dict)}
+        # providers 归一成 {id: block}（内存统一 dict；落盘数组带 id，旧对象形式兼容读取）
+        cfg.providers = providers_to_map(cfg.providers)
         cfg.workspace = workspace
         cfg.temperature = float(cfg.temperature)
         cfg.max_turns = int(cfg.max_turns)
