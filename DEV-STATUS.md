@@ -26,7 +26,9 @@
 
 ### 分支与提交
 
-- **dev 是日常分支，main 只收发版合并**；工作完成后 push dev，main 合并仅发生在发版时
+- **dev 是日常分支，main 只收发版合并**；**本地提交 dev 后随手 `git push origin dev`**
+  ——不等发版、不等用户催，远端 dev 必须随时与本地一致（2026-12-13 定：
+  此前推送时机不固定，dev 一度有十几笔只躺本地，看起来"提交不全"）
 - **Conventional Commits**：`feat(scope)` / `fix(scope)` / `test(scope)` / `docs` / `refactor` 等
 - **语义分组提交**：实现一笔、测试一笔、文档一笔（同一功能拆开提交，不混装）；
   参考近期节奏：`feat(mcp): /mcp 斜杠命令…` + `test(mcp): …四组用例`
@@ -43,6 +45,7 @@
 4. 全量测试跑绿再动版本号
 5. `git commit -m "docs: vX.Y.Z 发版 —— <一句话>"` + `git tag vX.Y.Z`（dev 上打）
 6. `git checkout main && git merge dev && git push origin main --tags && git checkout dev && git push origin dev`
+   ——**main --tags 与 dev 必须同一次推齐，两边一个都不许漏**（远端 dev 落后就是事故）
 7. 发版后真机冒烟（python -m miniagent 跑一圈核心路径）
 8. **纯文档改动不发版**：只有 docs/README 变更时攒着，随下个功能版一起走
 
