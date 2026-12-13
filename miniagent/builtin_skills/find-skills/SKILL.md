@@ -9,8 +9,9 @@ description: 在本地与其他 Agent 已装技能、开放技能目录（skills
 [skills.sh](https://skills.sh)（Vercel Labs 的 `skills` CLI）已是开放技能目录。本技能负责
 "找得到、看得懂、报得清、等你选、引得进"。
 
-**全流程的确认预算**：shell 一次（检索）+ write_file 一次（落盘），其余步骤全部走
-免审批的 read 类工具（list_files / read_file / web_fetch）。设计目标：用户最多被打断两次。
+**全流程的确认预算**：shell 两次（用户级盘点 + 线上检索）+ write_file 一次（落盘），
+其余步骤全部走免审批的 read 类工具（list_files / read_file / web_fetch）。
+设计目标：用户最多被打断三次；想全免确认看第五节的 allow 示例。
 
 **铁律：查找阶段只查找，不安装**。`skills add`、`skills use`、写入技能目录，
 只发生在用户确认选择之后——装不装、装哪个，由用户在候选表里点名，不由你决定。
@@ -21,10 +22,26 @@ description: 在本地与其他 Agent 已装技能、开放技能目录（skills
    直接核对索引，不要为它去列目录。
 2. **工作区技能**：`list_files .mini-agent/skills/`——目录不存在是**正常情况**
    （= 没有工作区技能），直接进下一步，不要当成错误停顿，也不要新建该目录。
-3. **其他 Agent 已装的技能**（可直接复用，避免重复引入）：依次
-   `list_files .claude/skills/`、`.cursor/skills/`、`.agents/skills/`、`.codex/skills/`。
-   命中的把 SKILL.md 读出来，后面汇总时标"本地已有"。用户级目录（如 `~/.claude/skills`）
-   在工作区外，需要额外审批——默认跳过，除非用户主动要求。
+3. **其他 Agent 已装的技能**（可直接复用，避免重复引入），项目级与用户级都要查：
+   - 项目级（list_files 免审批）：依次 `.claude/skills/`、`.cursor/skills/`、
+     `.agents/skills/`、`.codex/skills/`——目录不存在是正常情况，直接进下一个
+   - 用户级（工作区外，用一条 shell 一次盘点，只占一次审批）：
+     `~/.claude/skills`、`~/.cursor/skills`、`~/.agents/skills`、`~/.codex/skills`、
+     `~/.mini-agent/skills`
+
+     PowerShell：
+     ```
+     Get-ChildItem -Directory ~\.claude\skills,~\.cursor\skills,~\.agents\skills,~\.codex\skills,~\.mini-agent\skills -ErrorAction SilentlyContinue
+     ```
+
+     bash/macOS：
+     ```
+     ls -d ~/.claude/skills ~/.cursor/skills ~/.agents/skills ~/.codex/skills ~/.mini-agent/skills 2>/dev/null
+     ```
+
+     这条被拒就跳过用户级继续，不要逐个目录再申请
+   - 命中的把 SKILL.md 读出来（用户级的用绝对路径读），汇总时标
+     "本地已有（项目级/用户级），可直接用"
 
 ## 二、查线上（唯一一次 shell）
 
@@ -37,10 +54,13 @@ npx -y skills find <关键词> --owner <组织>
   一次放行少打断
 - 输出每条是 `<owner/repo@skill> <安装量> installs` + 详情页链接
   `https://skills.sh/<owner>/<repo>/<skill>`
-- Windows 报 `npx.ps1 cannot be loaded`（执行策略拦截）→ 换
-  `npx.cmd -y skills find <关键词>`；再不行就**放弃 shell**，web_fetch 打开
-  `https://skills.sh` 用站内搜索。**不要**跑 node -v / npm -v 之类环境探测，
-  直接上目标命令，报错按这条预案换姿势，不试第三种
+- Windows 报 `npx.ps1 cannot be loaded`（执行策略拦截）→ 依次换姿势：
+   `npx.cmd -y skills find <词>` → `cmd /c npx -y skills find <词>` →
+   `npm exec -y --package skills -- skills find <词>`；仍不行就**放弃 shell**，
+   web_fetch 打开 `https://skills.sh` 用站内搜索。**不要**跑 node -v / npm -v
+   之类环境探测，直接上目标命令，报错按这条预案换姿势，不试第四种
+- nvm 管的 Node 若连 npm 都不在 PATH：提示用户 `nvm use <版本>` 后再试，
+  不要替用户改执行策略或环境变量
 - 无关键词的 `npx skills find` 是交互式 fzf 界面，**不要在代理 shell 里跑**
 - **本阶段只允许 `find` 命令**：不跑 `skills add`、不跑 `skills use`、不下载不落盘，
   装不装、装哪个由用户在候选表里定
@@ -60,7 +80,7 @@ npx -y skills find <关键词> --owner <组织>
 
 - 每行**必须标来源**；本地已有的标"本地已有，可直接用"
 - 表格下方给一句推荐 + 理由，并明确告诉用户：**直接回序号即可**（如"装 2""用 3"），
-  回序号就按对应行安装，回名字按名字处理
+  范围可一并说（如"装 2，用户级"，默认项目级）；回序号就按对应行安装，回名字按名字处理
 - 评估只看四项：来源（官方/知名组织优先）、采用度（安装量是弱信号，零安装更谨慎）、
   安全审计（详情页一次看全；**不要用 `--bypass-audit` 跳过**）、适配度
   （是否依赖 Claude Code 专属工具/脚本/密钥，要不要改写）
@@ -70,6 +90,13 @@ npx -y skills find <关键词> --owner <组织>
 ## 四、安装用户选中的技能（仅在用户确认后进入）
 
 用户明确点名后才执行本节；用户说「都不装 / 先不装」即到此为止。
+
+0. **先确认安装范围**（用户不表态就用默认，别再追问）：
+   - 项目级（默认）：`.mini-agent/skills/<名>/`，随当前工作区走，团队可共享
+   - 用户级：`~/.mini-agent/skills/<名>/`，所有项目都能用；写入工作区外，
+     会多一次审批
+   用户回序号时可以一起说（如「装 2，用户级」）；选了用户级就明确告知：
+   其他项目新会话也能直接用。
 
 1. **直取原文（先试，web_fetch 免审批）**，路径顺序猜：
    `https://raw.githubusercontent.com/<owner>/<repo>/main/skills/<名>/SKILL.md` →
@@ -81,7 +108,8 @@ npx -y skills find <关键词> --owner <组织>
 2. **确需全文**（要技能自带的脚本/多文件）：在 `.temp/skills-import/` 临时目录里
    `npx -y skills add <owner/repo> --skill <名> -y --copy --no-gitignore`，
    读 `.agents/skills/<名>/SKILL.md`；clone 失败（`Connection was reset`）就停手回 1。
-3. **改写落盘** `.mini-agent/skills/<名>/SKILL.md`：
+3. **改写落盘**：项目级写到 `.mini-agent/skills/<名>/SKILL.md`，
+   用户级写到 `~/.mini-agent/skills/<名>/SKILL.md`：
    - frontmatter 只留 `name`（kebab-case）+ `description`，**description 必须单行**
      （本项目解析器逐行取键值，折行会丢内容），写成"何时用"句式带触发词
    - 工具名映射：Bash/Shell → `run_shell`；Read → `read_file`；Write/Edit →
@@ -107,7 +135,8 @@ npx -y skills find <关键词> --owner <组织>
       "allow": [
         "run_shell *npx -y skills find*",
         "run_shell *npx.cmd -y skills find*",
-        "write_file .mini-agent/skills/**"
+        "write_file .mini-agent/skills/**",
+        "write_file ~/.mini-agent/skills/**"
       ]
     }
   }
