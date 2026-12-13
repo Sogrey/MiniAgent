@@ -21,6 +21,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .providers import get_provider, resolve_provider_defaults
+
 CONFIG_REL = Path("config.json")
 CONFIG_LEGACY = Path(".agent/config.json")
 # 用户级：与用户级技能同根（~/.mini-agent/），避免两个近义目录并存
@@ -76,6 +78,9 @@ class Config:
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini"
     api_key: str = ""
+    # 厂商预留（v0.6.6）：provider = 当前生效的厂商 id；providers = 多厂商配置块
+    provider: str = ""
+    providers: dict = field(default_factory=dict)
     temperature: float = 0.1
     timeout: int = 120
 
@@ -190,6 +195,26 @@ class Config:
                 data[key] = value
 
         data.setdefault("api_key", _env("OPENAI_API_KEY"))
+
+        # 厂商选择（v0.6.6）：顶层显式字段优先；缺失项由 providers.<id> / 预设补齐
+        provider_override = (overrides or {}).get("provider")
+        provider_id = str(provider_override or data.get("provider") or "").strip()
+        blocks = data.get("providers") if isinstance(data.get("providers"), dict) else {}
+        if provider_id:
+            block = blocks.get(provider_id)
+            preset = get_provider(provider_id)
+            if block is not None or preset is not None:
+                defaults = resolve_provider_defaults(provider_id, block, os.environ)
+                for key in ("base_url", "api_key", "model"):
+                    if not str(data.get(key) or "").strip():
+                        data[key] = defaults[key]
+            else:
+                # CLI --provider 会自己做登记/校验（含临时自定义厂商），这里不重复警告
+                if not provider_override:
+                    print(f"[config] 提示：provider '{provider_id}' 未在 providers 中定义，回退顶层 base_url/model")
+                provider_id = ""
+        data["provider"] = provider_id
+
         data.update({k: v for k, v in (overrides or {}).items() if v is not None})
 
         known = cls.__dataclass_fields__
@@ -198,6 +223,11 @@ class Config:
         unknown = sorted(k for k in data if k not in known and not k.startswith("_"))
         if unknown:
             print(f"[config] 提示：以下配置项不被识别，已忽略 {', '.join(unknown)}")
+        cfg.provider = str(cfg.provider or "").strip()
+        if not isinstance(cfg.providers, dict):
+            cfg.providers = {}
+        else:
+            cfg.providers = {str(k): v for k, v in cfg.providers.items() if isinstance(v, dict)}
         cfg.workspace = workspace
         cfg.temperature = float(cfg.temperature)
         cfg.max_turns = int(cfg.max_turns)
@@ -230,15 +260,45 @@ class Config:
         cfg.config_files = files
         return cfg
 
+    def select_provider(self, provider_id: str) -> str:
+        """切换当前厂商（CLI --provider / /provider）：覆盖端点、模型与 key。
+
+        返回厂商展示名；未知厂商抛 ValueError，由 CLI 层转成可读报错。
+        key 按 块 → 厂商专属环境变量 → 通用环境变量 解析；解析不到时，
+        同厂商/同端点沿用现有 key（顶层字段或 env 来的），跨厂商才清空——
+        避免拿上一家的 key 去打新端点。
+        """
+        pid = (provider_id or "").strip()
+        preset = get_provider(pid)
+        block = self.providers.get(pid)
+        if block is None and preset is None:
+            raise ValueError(f"未知厂商 '{provider_id}'（/provider 查看预设，或在 providers 里自定义）")
+        defaults = resolve_provider_defaults(pid, block, os.environ)
+        if not defaults["base_url"]:
+            raise ValueError(f"厂商 '{pid}' 缺少 base_url（自定义厂商必须配置端点）")
+        same_target = pid == self.provider or defaults["base_url"].rstrip("/") == self.base_url.rstrip("/")
+        self.provider = pid
+        self.base_url = defaults["base_url"]
+        self.model = defaults["model"] or self.model
+        if defaults["api_key"]:
+            self.api_key = defaults["api_key"]
+        elif not same_target:
+            self.api_key = ""
+        return preset.name if preset else pid
+
     def require_api_key(self) -> str:
         if self.api_key:
             return self.api_key
         # 本地推理通常不校验 key，给一个占位符以免客户端报错
         if "localhost" in self.base_url or "127.0.0.1" in self.base_url:
             return "local"
+        preset = get_provider(self.provider)
+        hint = self.key_env_hint
+        if preset and preset.env_key and preset.env_key not in hint:
+            hint = f"{preset.env_key} / {hint}"
         raise SystemExit(
             "缺少 API Key。任选其一即可：\n"
-            f"  1) 环境变量：{self.key_env_hint}\n"
+            f"  1) 环境变量：{hint}\n"
             f"  2) 首次配置：miniagent --init（写入用户级 {user_config_path()}，之后任意目录可用）\n"
             "  3) 项目配置：复制 config.example.json 为 config.json 并填入 api_key（已被 git 忽略）"
         )
