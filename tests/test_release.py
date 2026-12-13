@@ -86,7 +86,8 @@ class ReleaseGitGuardTests(unittest.TestCase):
     """需要真实 git 的守卫：工作区脏 → bump/tag 前置拒绝。"""
 
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
+        # ignore_cleanup_errors：Windows 下 .git 只读对象偶发锁住清理（GC 噪音，不影响判定）
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = _make_root(Path(self.tmp.name))
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "-C", str(self.root), "add", "-A"], check=True)
