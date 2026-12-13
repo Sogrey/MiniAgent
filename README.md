@@ -8,7 +8,7 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.9-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.10-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-384%20passing-brightgreen.svg)](#测试)
@@ -354,6 +354,19 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.10（2026-12-13 · CI 修复：假 LLM 测试的 pyc 同秒陷阱）
+
+- **修 Linux CI 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽（IndexError）**：
+  CPython 的 pyc 失效检查只用秒级 mtime + size——用例内毫秒级循环里 edit_file
+  同秒改写且 old/new 长度不变（"1, 2"→"1, 1"）时，第二次 Stop 钩子 discover
+  读到陈旧 pyc、测试仍失败被再拦一次，FakeLLM 脚本越界。CI 快机器上整个循环
+  压在 1 秒内稳定复现；Windows 子进程启动慢跨秒所以本地一直全绿（发版前 384 例
+  全绿的盲区）。用例注入 PYTHONDONTWRITEBYTECODE=1 隔离（本地对照实验三步确证）
+- 两处 FakeLLM（test_hooks/test_core）脚本耗尽改为带步数与最后一条消息的
+  AssertionError，多跑一轮时可直接定位
+- test_phase1 的 HTTPServer 补 server_close()（消 unclosed socket ResourceWarning）
+- 测试数不变：384
 
 ### 0.6.9（2026-12-13 · 发版工具链打磨 + 评测回放扩充）
 

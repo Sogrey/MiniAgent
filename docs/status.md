@@ -1,6 +1,6 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.9**（2026-12-13，发版工具链打磨（badge 自动化/runner 实测/行数表生成/绿标记缓存/--no-ff）+ 评测回放扩充（报告分离/fixture 通过才落盘/fixtures 1→7 题））
+> 基准版本：**v0.6.10**（2026-12-13，CI 修复（假 LLM 测试的 pyc 同秒陷阱：同秒同长度改写后陈旧 pyc 被读，注入 PYTHONDONTWRITEBYTECODE 隔离））
 > 代码规模：实现 ~8,500 行 + 测试 ~5,100 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，384 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
@@ -117,6 +117,16 @@ miniagent/
 `test_evals.py` 24 / `test_phase1.py` 16 / `test_editor_screen.py` 9，共 384 用例。
 
 ## 已交付（按版本）
+
+**v0.6.10（2026-12-13 · CI 修复）**
+
+- **修 Linux CI 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽**：pyc 失效检查只用秒级
+  mtime + size——用例内毫秒级循环里 edit_file 同秒改写且长度不变时，第二次 Stop 钩子
+  discover 读陈旧 pyc 仍失败被再拦，FakeLLM 越界 IndexError；CI 快机器稳定复现，
+  Windows 慢启动跨秒一直全绿（本地盲区）。用例注入 PYTHONDONTWRITEBYTECODE=1 隔离
+- 两处 FakeLLM 耗尽改为带步数与最后消息的 AssertionError（可诊断）
+- test_phase1 HTTPServer 补 server_close()（消 ResourceWarning 噪音）
+- 测试数不变：384
 
 **v0.6.9（2026-12-13 · 发版工具链打磨 + 评测回放扩充）**
 
@@ -534,7 +544,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.9`，tag 至 `v0.6.9`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.10`，tag 至 `v0.6.10`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成
