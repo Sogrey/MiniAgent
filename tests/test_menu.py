@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -82,6 +83,29 @@ class MenuLoopTests(unittest.TestCase):
         _, out = self._select([("down", ""), ("enter", "")])
         self.assertIn("\x1b[", out)  # VT 重绘序列存在（上移 + 清行）
         self.assertIn("▶", out)  # 光标标记
+
+    def test_redraw_cursor_up_not_followed_by_newline(self):
+        """重绘漂移回归：上移序列后必须紧跟 \\r 清行，不能被 join 进去跟一个换行。
+
+        真机反馈：每按一次方向键「选择厂商」多一行——上移后被换行压回一行，
+        每帧净上移少一行，块整体向下漂移。此用例钉死修复。
+        """
+        _, out = self._select([("down", ""), ("enter", "")])
+        # 3 项 × 2 行 + 提示 + 底部提示 = 8 行
+        self.assertIn("\x1b[8A\r\x1b[K", out)
+        self.assertNotIn("\x1b[8A\n", out)
+
+    def test_long_lines_truncated_to_terminal_width(self):
+        """超宽行截断：折行会让块高超出 2n+2，重绘同样漂移。"""
+        from miniagent import theme
+
+        items = ["很长的厂商名" * 20]
+        details = ["https://example.com/" + "x" * 150]
+        result, out = self._select([("enter", "")], items=items, details=details)
+        self.assertEqual(result, 0)
+        width = theme.terminal_width()
+        for line in out.splitlines():
+            self.assertLessEqual(theme.display_width(line), width, f"行超宽会折行漂移: {line[:40]}…")
 
     def test_empty_items_returns_none(self):
         self.assertIsNone(select_from_list("空", [], reader=_events()))
@@ -199,3 +223,74 @@ class InitMenuIntegrationTests(unittest.TestCase):
             data = json.loads((home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
             self.assertEqual(data["provider"], "teleai")
             self.assertEqual(data["providers"]["teleai"]["model"], "Xing4.1-Preview")
+
+
+class InitMenuAnnotationTests(unittest.TestCase):
+    """真机反馈二连：厂商列表标注已配置与环境变量名；选已配置厂商时说明覆盖语义。"""
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+        self.path = self.home / ".mini-agent" / "config.json"
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps({
+            "provider": "deepseek",
+            "providers": {
+                "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"},
+            },
+        }), encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _init(self, inputs, key="sk-new"):
+        from miniagent import cli
+
+        out = io.StringIO()
+        with patch("builtins.input", side_effect=inputs), \
+             patch("miniagent.cli._prompt_api_key", return_value=key), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             redirect_stdout(out):
+            code = cli.init_config(home=self.home)
+        return code, out.getvalue()
+
+    def test_menu_marks_configured_and_env_names(self):
+        code, out = self._init(["y", "1", "", ""])  # 选 1（天翼AI，未配置）
+        self.assertEqual(code, 0)
+        self.assertIn("已配置 · 回车沿用旧值", out)  # deepseek 行有已配置标注
+        self.assertIn("环境变量 TELEAI_API_KEY", out)  # 菜单详情直接给变量名
+        self.assertIn("环境变量 DEEPSEEK_API_KEY", out)
+
+    def test_rechoosing_configured_provider_states_update_semantics(self):
+        code, out = self._init(["y", "2", "", ""])  # 选 2（deepseek，已配置）→ 更新
+        self.assertEqual(code, 0)
+        self.assertIn("已有配置，本次为更新", out)
+        self.assertIn("回车沿用旧值，输入新值即覆盖", out)
+
+    def test_key_prompt_names_env_vars(self):
+        calls = {}
+
+        def fake_input(prompt=""):
+            calls["prompt"] = prompt
+            return ""
+
+        import types
+
+        from miniagent import cli
+
+        # 强制走非 TTY 的 input 退路（测试环境的 stdin 可能是真控制台，getpass 会卡住等输入）
+        fake_stdin = types.SimpleNamespace(isatty=lambda: False)
+        with patch("miniagent.cli.sys.stdin", fake_stdin), \
+             patch("builtins.input", side_effect=fake_input):
+            cli._prompt_api_key(keep=False, env_hint="TELEAI_API_KEY / MINIAGENT_API_KEY")
+        self.assertIn("TELEAI_API_KEY", calls["prompt"])
+
+    def test_key_env_hint_dedupes(self):
+        from miniagent import cli
+
+        self.assertEqual(cli._key_env_hint("teleai"), "TELEAI_API_KEY / MINIAGENT_API_KEY / OPENAI_API_KEY")
+        self.assertEqual(cli._key_env_hint("openai"), "OPENAI_API_KEY / MINIAGENT_API_KEY")  # 去重
+        self.assertEqual(cli._key_env_hint("my-custom"), "MINIAGENT_API_KEY / OPENAI_API_KEY")
