@@ -136,24 +136,24 @@ def _loop_tty(prompt: str, items: list[str], details: list[str], cursor: int, re
     """真终端交互循环：原地重绘，缓冲行支持键入序号 / 自定义 id / 退格。"""
     n = len(items)
     buffer = ""
+    # 每行截到终端宽度以内：换行折行会让块高不再等于 2n+2，重绘必然错位漂移
+    width = theme.terminal_width()
 
-    def render(first: bool) -> str:
-        parts = []
-        if not first:
-            parts.append(f"\x1b[{2 * n + 2}A")  # 回到本块第一行（提示 + 2n 行 + 底部提示）
-        parts.append("\r\x1b[K" + theme.sgr(theme.BOLD, prompt))
+    def block() -> list[str]:
+        parts = ["\r\x1b[K" + theme.sgr(theme.BOLD, theme.truncate(prompt, width))]
         for i, (title, detail) in enumerate(zip(items, details)):
-            mark = theme.sgr(theme.GREEN, "▶") if i == cursor else " "
-            line = f" {mark} {i + 1:>2}. {title}"
+            mark = "▶" if i == cursor else " "
+            line = theme.truncate(f" {mark} {i + 1:>2}. {title}", width)
             if i == cursor:
                 line = theme.sgr(theme.BOLD, line)
             parts.append("\r\x1b[K" + line)
-            parts.append("\r\x1b[K" + theme.sgr(theme.GREY, f"        {detail}") if detail else "\r\x1b[K")
-        tip = f"  {HINT}   输入：{buffer}" if buffer else f"  {HINT}"
+            plain_detail = theme.truncate(f"        {detail}", width) if detail else ""
+            parts.append("\r\x1b[K" + (theme.sgr(theme.GREY, plain_detail) if plain_detail else ""))
+        tip = theme.truncate(f"  {HINT}   输入：{buffer}" if buffer else f"  {HINT}", width)
         parts.append("\r\x1b[K" + theme.sgr(theme.GREY, tip))
-        return "\n".join(parts)
+        return parts
 
-    print(render(first=True), flush=True)
+    print("\n".join(block()), flush=True)
     events = iter(reader)
     while True:
         kind, ch = next(events)
@@ -182,4 +182,7 @@ def _loop_tty(prompt: str, items: list[str], details: list[str], cursor: int, re
             return cursor
         elif kind == "text":
             buffer += ch
-        print(render(first=False), flush=True)
+        # 上移序列必须单独发、不能拼进 join：跟在它后面的换行会把光标再压回一行，
+        # 每帧净上移少一行 → 「选择厂商」漂移重影（真机反馈踩坑，测试已钉死）
+        print(f"\x1b[{2 * n + 2}A", end="", flush=True)
+        print("\n".join(block()), flush=True)
