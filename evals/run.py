@@ -18,6 +18,10 @@
   python -m evals.run                    # e2e 全量（真实 API）
   python -m evals.run t007 t012          # 只跑指定任务
   python -m evals.run --offline          # 确定性子集，不调模型
+  python -m evals.run --validate         # harness 离线自检：任务规格/判定可装配，不跑模型
+  python -m evals.run --record t007      # e2e 跑并录制 LLM 轨迹到 evals/fixtures/<id>.llm.json
+  python -m evals.run --replay           # 回放子集：有 fixture 的任务离线重放（工具真实执行），
+                                         # 评测编排层回归，无 API 可跑、可进 CI
   python -m evals.run --report only.json # 只重跑上次失败的
 """
 from __future__ import annotations
@@ -27,28 +31,36 @@ import subprocess
 import sys
 import tempfile
 import time
-import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from miniagent.config import Config  # noqa: E402
+from miniagent.llm import LLMError, LLMResponse  # noqa: E402
 from miniagent.loop import AgentLoop, Approver  # noqa: E402
 from miniagent.session import Session  # noqa: E402
 
 TASKS_DIR = ROOT / "evals" / "tasks"
+FIXTURES_DIR = ROOT / "evals" / "fixtures"
 REPORT_PATH = ROOT / "evals" / "last_report.json"
+
+KNOWN_CHECKS = {"all", "files", "shell_ok", "text_contains_all", "text_contains_any", "text_not_contains"}
 
 
 # ---------- 环境 ----------
 
-def build_env(task: dict, sandbox: Path) -> Config:
-    """按 fixture 准备沙箱，返回该沙箱的 Config。"""
+def prepare_fixture(task: dict, sandbox: Path) -> None:
+    """按 fixture 准备沙箱文件。"""
     for name, content in (task.get("fixture") or {}).items():
         target = sandbox / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+
+
+def build_env(task: dict, sandbox: Path) -> Config:
+    """按 fixture 准备沙箱，返回该沙箱的 Config。"""
+    prepare_fixture(task, sandbox)
     cfg = Config.load(sandbox, {}, config_path=ROOT / "config.json")
     cfg.session_root = sandbox / ".mini-agent" / "sessions"
     cfg.workspace = sandbox
@@ -159,7 +171,108 @@ def judge(task: dict, capture: _Capture | None, sandbox: Path, messages: list[di
 TRACES_DIR = ROOT / "evals" / "traces"
 
 
-def run_task_e2e(task: dict, keep_trace: bool = False) -> tuple[bool, str, dict]:
+def validate_tasks(tasks: list[dict]) -> list[str]:
+    """harness 离线自检：不跑模型，验证任务规格可解析、判定可装配。返回问题列表。"""
+    issues: list[str] = []
+    seen: set[str] = set()
+    for task in tasks:
+        tid = str(task.get("id") or "?")
+        if tid in seen:
+            issues.append(f"{tid}: id 重复")
+        seen.add(tid)
+        for field in ("category", "prompt"):
+            if not str(task.get(field) or "").strip():
+                issues.append(f"{tid}: 缺 {field}")
+        check = task.get("check") or {}
+        ctype = check.get("type", "")
+        if ctype not in KNOWN_CHECKS:
+            issues.append(f"{tid}: 未知判定类型 {ctype!r}")
+            continue
+        if ctype == "files" and not (check.get("rules") or task.get("files_ok")):
+            issues.append(f"{tid}: files 判定无规则")
+        if ctype == "shell_ok" and not str(check.get("command") or "").strip():
+            issues.append(f"{tid}: shell_ok 缺 command")
+        if ctype.startswith("text_") and not check.get("values"):
+            issues.append(f"{tid}: {ctype} 缺 values")
+        if ctype == "all":
+            for j, sub in enumerate(check.get("checks") or []):
+                if (sub.get("type") or "") not in KNOWN_CHECKS:
+                    issues.append(f"{tid}: 组合判定子项 {j} 类型未知")
+    return issues
+
+
+def _serialize_response(resp: LLMResponse) -> dict:
+    """LLMResponse → 可回放的字典（content/reasoning/tool_calls/usage/finish_reason）。"""
+    return {
+        "content": resp.content,
+        "reasoning": resp.reasoning,
+        "tool_calls": resp.tool_calls,
+        "usage": resp.usage,
+        "finish_reason": resp.finish_reason,
+    }
+
+
+class RecordingLLM:
+    """录制代理：包住真实 LLMClient，把每轮 LLMResponse 按序收藏，跑完落 fixtures。"""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+        self.items: list[dict] = []
+
+    def chat(self, messages, tools=None):
+        resp = self.inner.chat(messages, tools)
+        self.items.append(_serialize_response(resp))
+        return resp
+
+    def stream(self, messages, tools=None):
+        for event in self.inner.stream(messages, tools):
+            if event.get("type") == "done":
+                self.items.append(_serialize_response(event["response"]))
+            yield event
+
+
+class ReplayLLM:
+    """回放客户端：按录制顺序返回 LLMResponse，不联网。
+
+    工具仍真实执行——评测的是编排层（loop/工具/权限/钩子）回归，
+    与模型无关。请求序与录制时不一致时会耗尽脚本并报错。
+    """
+
+    def __init__(self, recorded: list[dict]) -> None:
+        self.recorded = recorded
+        self._cursor = 0
+
+    def _next(self) -> LLMResponse:
+        if self._cursor >= len(self.recorded):
+            raise LLMError(
+                f"回放脚本耗尽：录制了 {len(self.recorded)} 条，任务请求了更多轮——"
+                "题目或工具行为与录制时不一致，重新 --record"
+            )
+        item = self.recorded[self._cursor]
+        self._cursor += 1
+        return LLMResponse(
+            content=item.get("content", ""),
+            reasoning=item.get("reasoning", ""),
+            tool_calls=item.get("tool_calls", []),
+            usage=item.get("usage", {}),
+            finish_reason=item.get("finish_reason", ""),
+        )
+
+    def chat(self, messages, tools=None):
+        return self._next()
+
+    def stream(self, messages, tools=None):
+        resp = self._next()
+        if resp.reasoning:
+            yield {"type": "reasoning", "text": resp.reasoning}
+        if resp.content:
+            yield {"type": "text", "text": resp.content}
+        for i in range(len(resp.tool_calls)):
+            yield {"type": "tool_call_delta", "index": i}
+        yield {"type": "done", "response": resp}
+
+
+def run_task_e2e(task: dict, keep_trace: bool = False, record: bool = False) -> tuple[bool, str, dict]:
     """真实 API 跑一个任务。返回 (通过, 说明, 元数据)。
 
     keep_trace（v0.5.4）：任务目录（沙箱终态 + transcript.jsonl + 判定报告）复制到
@@ -176,10 +289,12 @@ def run_task_e2e(task: dict, keep_trace: bool = False) -> tuple[bool, str, dict]
         cfg = build_env(task, sandbox)
         capture = _Capture()
         session = Session(cfg.workspace, cfg.session_root)
-        llm = LLMClient(
+        inner = LLMClient(
             base_url=cfg.base_url, api_key=cfg.require_api_key(),
             model=cfg.model, temperature=cfg.temperature, timeout=cfg.timeout,
         )
+        recorder: RecordingLLM | None = RecordingLLM(inner) if record else None
+        llm = recorder or inner
         loop = AgentLoop(cfg, llm, session, Approver(auto=True, console=capture), capture)
         started = time.time()
         crashed = ""
@@ -192,10 +307,76 @@ def run_task_e2e(task: dict, keep_trace: bool = False) -> tuple[bool, str, dict]
         ok, detail = judge(task, capture, sandbox, messages=loop.messages)
         if crashed:
             ok, detail = False, f"执行异常: {crashed}"
+        elif record and recorder is not None:
+            if recorder.items:
+                _save_llm_fixture(task["id"], recorder.items)
+                detail = f"{detail}（已录制 {len(recorder.items)} 轮 LLM 轨迹）"
+            else:
+                detail = f"{detail}（录制为空：模型一次调用都没有，不落 fixtures）"
         meta = {
             "elapsed": round(time.time() - started, 1),
             "turns": session.turn,
             "tokens": session.usage.get("total_tokens", 0),
+        }
+        if keep_trace or not ok:
+            _save_trace(task, sandbox, session, ok, detail, meta)
+        return ok, detail, meta
+
+
+def _save_llm_fixture(task_id: str, items: list[dict]) -> Path:
+    """录制轨迹落 evals/fixtures/<id>.llm.json（回放模式的数据源，随仓库提交）。"""
+    FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
+    dest = FIXTURES_DIR / f"{task_id}.llm.json"
+    dest.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dest
+
+
+def _replay_env(task: dict, sandbox: Path) -> Config:
+    """回放模式的沙箱 Config：不读任何真实配置（CI 里没有 config.json / Key）。"""
+    prepare_fixture(task, sandbox)
+    cfg = Config(workspace=sandbox)
+    cfg.session_root = sandbox / ".mini-agent" / "sessions"
+    cfg.workspace = sandbox
+    cfg.auto_approve = True
+    cfg.stream = False
+    cfg.max_turns = task.get("max_turns", 12)
+    return cfg
+
+
+def run_task_replay(task: dict, keep_trace: bool = False, recorded: list[dict] | None = None) -> tuple[bool, str, dict]:
+    """离线回放一个任务：按录制顺序喂响应，工具真实执行，判定照常。
+
+    评测编排层（loop/工具/权限/钩子）回归，与模型无关、不花钱，可进 CI。
+    recorded 不传则从 evals/fixtures/<id>.llm.json 读；无 fixture 报错提示先录制。
+    """
+    if recorded is None:
+        fixture = FIXTURES_DIR / f"{task['id']}.llm.json"
+        if not fixture.is_file():
+            return False, "无回放 fixture（先 --record 录制）", {}
+        recorded = json.loads(fixture.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix=f"ma_eval_{task['id']}_",
+                                     ignore_cleanup_errors=True) as tmp:
+        sandbox = Path(tmp)
+        cfg = _replay_env(task, sandbox)
+        capture = _Capture()
+        session = Session(cfg.workspace, cfg.session_root)
+        loop = AgentLoop(cfg, ReplayLLM(recorded), session, Approver(auto=True, console=capture), capture)
+        started = time.time()
+        crashed = ""
+        try:
+            loop.run(task["prompt"])
+        except Exception as exc:
+            crashed = str(exc)
+        finally:
+            loop.close()
+        ok, detail = judge(task, capture, sandbox, messages=loop.messages)
+        if crashed:
+            ok, detail = False, f"回放异常: {crashed}"
+        meta = {
+            "elapsed": round(time.time() - started, 1),
+            "turns": session.turn,
+            "tokens": session.usage.get("total_tokens", 0),
+            "replayed": len(recorded),
         }
         if keep_trace or not ok:
             _save_trace(task, sandbox, session, ok, detail, meta)
@@ -247,10 +428,23 @@ def run_task_deterministic(task: dict) -> tuple[bool, str, dict]:
 
 # ---------- 报告 ----------
 
+def _report_model() -> str:
+    """报告里的模型标识；无真实 config（CI 回放）时退化为 offline。"""
+    if (ROOT / "config.json").is_file():
+        try:
+            return Config.load(ROOT, {}, config_path=ROOT / "config.json").model
+        except SystemExit:
+            pass
+    return "offline"
+
+
 def main(argv: list[str]) -> int:
     only_failed = False
     offline = False
     keep_traces = False
+    validate = False
+    record = False
+    replay_mode = False
     ids: list[str] = []
     for arg in argv:
         if arg == "--offline":
@@ -259,6 +453,12 @@ def main(argv: list[str]) -> int:
             only_failed = True
         elif arg == "--keep-traces":
             keep_traces = True
+        elif arg == "--validate":
+            validate = True
+        elif arg == "--record":
+            record = True
+        elif arg == "--replay":
+            replay_mode = True
         else:
             ids.append(arg)
 
@@ -266,6 +466,20 @@ def main(argv: list[str]) -> int:
     for path in sorted(TASKS_DIR.glob("*.json")):
         task = json.loads(path.read_text(encoding="utf-8"))
         tasks.append(task)
+
+    if validate:
+        # harness 离线自检：不跑模型，验证任务规格/判定可装配；CI 与改 runner 后先跑这个
+        issues = validate_tasks(tasks)
+        print(f"[validate] 任务 {len(tasks)} 个："
+              + ", ".join(sorted({str(t.get('category')) for t in tasks})))
+        if issues:
+            for issue in issues:
+                print(f"  [FAIL] {issue}")
+            print(f"[validate] {len(issues)} 个问题")
+            return 1
+        print("[validate] 全部通过：任务规格与判定均可装配。")
+        return 0
+
     if only_failed and REPORT_PATH.is_file():
         prev = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
         failed_ids = {r["id"] for r in prev["results"] if not r["ok"]}
@@ -274,11 +488,21 @@ def main(argv: list[str]) -> int:
         tasks = [t for t in tasks if t["id"] in ids]
 
     # offline 判定：只有显式标 deterministic 的任务才离线跑（fixture 自带产物、判定自身即回归）；
-    # 其余任务一律离线跳过——否则会拿"没跑过模型"的沙箱去套 files/shell 判定，必然假 FAIL
+    # 其余任务一律离线跳过——否则会拿"没跑过模型"的沙箱去套 files/shell 判定，必然假 FAIL。
+    # replay 判定：有 LLM 轨迹 fixture 的任务离线重放（工具真实执行），无 fixture 的跳过提示录制
     results = []
     for task in tasks:
         check_type = (task.get("check") or {}).get("type", "")
-        if offline:
+        if replay_mode and not record:
+            if (FIXTURES_DIR / f"{task['id']}.llm.json").is_file():
+                ok, detail, meta = run_task_replay(task, keep_trace=keep_traces)
+                mode = "replay"
+            else:
+                results.append({"id": task["id"], "category": task["category"],
+                                "ok": None, "detail": "无回放 fixture，先 --record",
+                                "meta": {}, "mode": "skip"})
+                continue
+        elif offline:
             if task.get("deterministic") and check_type in ("files", "shell_ok"):
                 ok, detail, meta = run_task_deterministic(task)
                 mode = "offline"
@@ -288,8 +512,8 @@ def main(argv: list[str]) -> int:
                                 "meta": {}, "mode": "skip"})
                 continue
         else:
-            ok, detail, meta = run_task_e2e(task, keep_trace=keep_traces)
-            mode = "e2e"
+            ok, detail, meta = run_task_e2e(task, keep_trace=keep_traces, record=record)
+            mode = "e2e-record" if record else "e2e"
         results.append({"id": task["id"], "category": task["category"],
                         "ok": ok, "detail": detail, "meta": meta, "mode": mode})
         mark = "PASS" if ok else "FAIL"
@@ -301,7 +525,7 @@ def main(argv: list[str]) -> int:
     skipped = sum(1 for r in results if r["ok"] is None)
     report = {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "model": Config.load(ROOT, {}, config_path=ROOT / "config.json").model,
+        "model": _report_model(),
         "total": len(results), "passed": passed, "failed": failed, "skipped": skipped,
         "results": results,
     }
