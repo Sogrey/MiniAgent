@@ -277,8 +277,9 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）
 - [ ] **模型清单缓存与刷新**：/models 结果落盘（.mini-agent/models-cache.json），
       --list-models --refresh 强拉；预设建议与端点真实清单合并去重
-- [ ] **向导 TUI 化**：--init 的厂商菜单接入现有输入框补全菜单（↑↓ 选择而非编号），
-      与 OpenClaw onboard 体验对齐
+- [x] **向导 TUI 化**（2026-12-13 真机反馈修复）：--init 厂商/模型菜单支持 ↑↓ 单选
+      （`miniagent/menu.py`：原地重绘、回车确认、Esc 取消、可直接键入序号/自定义 id，
+      非终端自动退回编号输入）——对齐 OpenClaw onboard 体验
 - [ ] **--auth-choice 兼容**：接收并忽略 OpenClaw 的 --auth-choice custom-api-key，
       脚本可直接复用；providerAuthEnvVars 声明式鉴权探测
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换

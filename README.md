@@ -54,7 +54,7 @@ pip install git+https://github.com/Sogrey/MiniAgent
 ### 首次配置（三选一）
 
 ```bash
-miniagent --init   # 交互向导：选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key → 从端点拉取模型清单选模型
+miniagent --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key → 从端点拉取模型清单↑↓ 单选模型
                    # 写入用户级 ~/.mini-agent/config.json，之后任意目录可用；可反复运行配置多家厂商
 ```
 
@@ -287,7 +287,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（选厂商 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型；key 解析顺序 块 > 厂商专属 env > 通用 env |
+| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型；key 解析顺序 块 > 厂商专属 env > 通用 env |
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
@@ -347,6 +347,7 @@ miniagent/
   highlight.py 代码块语法高亮
   editor.py    输入框（边框、原始键事件、补全菜单、历史、软折行）
   commands.py  斜杠命令表与补全
+  menu.py     终端单选菜单（↑↓/回车/Esc；非终端退回编号输入）
 ```
 
 ## 更新日志

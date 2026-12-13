@@ -64,8 +64,8 @@ The installed command is `miniagent`; running from source with
 ### First-run configuration (pick one)
 
 ```bash
-miniagent --init   # interactive wizard: pick a provider (TeleAI / DeepSeek / … / custom) → paste key →
-                   # fetch the model list from the endpoint; writes user-level ~/.mini-agent/config.json;
+miniagent --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleAI / DeepSeek / … / custom) → paste key →
+                   # pick a model from the endpoint's list; writes user-level ~/.mini-agent/config.json;
                    # re-run to configure more providers (previous ones are kept)
 ```
 
@@ -383,6 +383,7 @@ miniagent/
   highlight.py Code-block syntax highlighting
   editor.py    Input box (borders, raw key events, completion menu, history, soft wrap)
   commands.py  Slash command table and completion
+  menu.py     Terminal single-select menu (↑/↓/Enter/Esc; falls back to numbered input when non-TTY)
 ```
 
 ## Changelog
