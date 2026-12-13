@@ -548,3 +548,72 @@ class ProviderSwitchInteractiveTests(unittest.TestCase):
         self.assertIn("已取消，未改动", out.getvalue())
         self.assertEqual(cfg.provider, "deepseek")
         self.assertFalse((self.home / ".mini-agent" / "config.json").exists())
+
+
+class ConfigValidationTests(unittest.TestCase):
+    """--config 显式指定：开对话前先验证配置有效性（第八轮真机反馈）。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+        self.ws = self.home / "ws"
+        self.ws.mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _cfg(self, **overrides) -> Config:
+        cfg = Config(workspace=self.ws)
+        cfg.provider = overrides.get("provider", "deepseek")
+        cfg.base_url = overrides.get("base_url", "https://api.deepseek.com/v1")
+        cfg.api_key = overrides.get("api_key", "sk-old")
+        cfg.model = overrides.get("model", "deepseek-chat")
+        return cfg
+
+    def test_valid_config_passes_and_echoes_models(self):
+        with patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._validate_config(self._cfg())
+        self.assertEqual(code, 0)
+        self.assertIn("验证通过：2 个模型可用", out.getvalue())
+
+    def test_missing_key_remote_refuses_without_network(self):
+        with patch("miniagent.cli.fetch_models") as fake, \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._validate_config(self._cfg(api_key=""))
+        self.assertEqual(code, 1)
+        self.assertIn("没有 API Key", out.getvalue())
+        self.assertIn("DEEPSEEK_API_KEY", out.getvalue())  # 修复指引给厂商专属变量名
+        fake.assert_not_called()  # 缺 Key 不用发网络请求
+
+    def test_auth_failure_refuses_startup(self):
+        with patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败）", code=401)), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._validate_config(self._cfg())
+        self.assertEqual(code, 1)
+        self.assertIn("拒绝以该配置启动", out.getvalue())
+        self.assertIn("HTTP 401", out.getvalue())
+
+    def test_network_failure_warns_but_allows(self):
+        """网络类失败不阻塞启动（可能是有意离线/本地调试），警告后放行。"""
+        with patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._validate_config(self._cfg())
+        self.assertEqual(code, 0)
+        self.assertIn("不阻塞启动", out.getvalue())
+
+    def test_local_endpoint_without_key_passes(self):
+        """本地端点（Ollama）不要求 Key，直接拉清单验证。"""
+        cfg = self._cfg(base_url="http://localhost:11434/v1", api_key="")
+        with patch("miniagent.cli.fetch_models", return_value=["qwen3-coder"]), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._validate_config(cfg)
+        self.assertEqual(code, 0)
+        self.assertIn("验证通过：1 个模型可用", out.getvalue())
+
+    def test_model_not_in_list_gets_hint(self):
+        with patch("miniagent.cli.fetch_models", return_value=["other-model"]), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._validate_config(self._cfg())
+        self.assertEqual(code, 0)
+        self.assertIn("默认模型 deepseek-chat（不在端点清单里", out.getvalue())
