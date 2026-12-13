@@ -40,8 +40,8 @@ class Console:
         self._spin = 0
         self._think_verbose = True  # 默认：思考正文浅灰直接显示；/think off 静默
         self._last_kind = ""
-        # 连续同工具调用折叠缓冲：[(name, desc, ok, summary), ...]
-        self._pending: list[tuple[str, str, bool, str]] = []
+        # 连续同工具调用折叠缓冲：[(name, desc, ok, summary|None)]，summary=None 表示结果未回填
+        self._pending: list[tuple[str, str, bool, str | None]] = []
         self._pending_kind = ""  # 缓冲里的工具名（空 = 无缓冲）
         try:
             self._tty = bool(sys.stdout.isatty())
@@ -137,18 +137,20 @@ class Console:
             self._flush_pending()
         self._pending_kind = name
         rest = desc[len(name):].strip() if desc.startswith(name) else desc.strip()
-        self._pending.append((name, rest, True, ""))
+        self._pending.append((name, rest, True, None))
         self._last_kind = "tool"
 
     def tool_result(self, ok: bool, summary: str) -> None:
         text = summary.strip()
         if text.startswith("#"):
             text = text.lstrip("#").strip()  # read_file 的标题行，去掉 "# " 更好读
-        # 回填最近一条待定项的结果；没有待定项（如被拦截未入缓冲）退回单行输出
+        # 按 FIFO 回填最早一条未回填项：并行调用是“全部 tool_call 先到、结果后到”，
+        # 逐条对号入座，之前只回填末条导致前面的记录只剩一个勾（真机踩坑）
         if self._pending and self._pending_kind:
-            name, rest, _, _ = self._pending[-1]
-            self._pending[-1] = (name, rest, ok, text)
-            return
+            for i, (name, rest, _ok, res) in enumerate(self._pending):
+                if res is None:
+                    self._pending[i] = (name, rest, ok, text)
+                    return
         body = theme.sgr(theme.DIM if ok else theme.RED, text)
         print("  " + theme.sgr(theme.GREY, "└") + " " + body)
         self._last_kind = "tool"
@@ -170,6 +172,7 @@ class Console:
         print(lead + "  " + head + ("  " + theme.sgr(theme.GREY, batch[0][1]) if total == 1 and batch[0][1] else "") + suffix, flush=True)
 
         for i, (name, rest, ok, summary) in enumerate(batch):
+            summary = summary or ""  # 未回填（流被中断）按空处理，别把 None 印出来
             last = i == total - 1
             branch = theme.sgr(theme.GREY, "└" if last else "├")
             ok_mark = theme.sgr(theme.GREEN if ok else theme.RED, "✓" if ok else "✗")
