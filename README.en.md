@@ -72,7 +72,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the
 > `config.example.json` is a secret-free sample; `config.json` holds real keys
 > and is excluded via `.gitignore`. Configs at the legacy path
 > `.agent/config.json` are still read (backward compatible). Session data lives
-> under `.agent/sessions/`.
+> under `.mini-agent/sessions/`.
 
 ### Configuration Reference
 
@@ -93,11 +93,15 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the
 | `auto_approve` | false | Auto-approve writes and routine commands (high-risk commands still confirmed one by one); `--yes` |
 | `read_only` | false | Read-only / plan mode, no writes or mutating commands; `--plan` |
 | `deny_globs` | see sample | Sensitive-path rules; matches are hard-denied for read and write |
-| `session_root` | .agent/sessions | Session data directory (relative paths resolve against the workspace) |
+| `session_root` | .mini-agent/sessions | Session data directory (relative paths resolve against the workspace) |
 | `subagent_enabled` | true | Allow the main agent to dispatch read-only subagents via `task` |
 | `subagent_max_turns` | 15 | The subagent's own turn budget (independent of the main loop) |
 | `subagent_max_tokens_chars` | 4000 | Char cap of the subagent summary fed back to the main context |
 | `default_hooks` | auto | Zero-config default hooks (verification loop): auto = don't inject if the user configured hooks; on = always append; off = disabled |
+| `auto_review` | auto | Automatic review gate: blocks once when changed files reach the threshold and no review subagent was dispatched (then lets it pass to avoid loops); on treats the threshold as 1; off disables |
+| `auto_review_files` | 3 | Changed-file threshold that triggers the review gate |
+| `mcp_enabled` | true | Master switch for MCP external servers (server list lives in workspace `.mini-agent/settings.json`) |
+| `mcp_call_timeout` | 60 | Per-call MCP timeout (seconds) |
 
 Fields starting with `_` are comments and ignored; other unknown fields are
 reported as ignored at startup.
@@ -233,7 +237,7 @@ auto-opened command menu lists file commands too.
 | Mechanism | Description |
 | --- | --- |
 | Agent Loop | Streaming output → tool_calls → execute → feed back → repeat until no more tool calls |
-| Tools | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** (12 total) |
+| Tools | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read** (13 total) |
 | Permissions | deny > ask > allow; hard denials, per-call confirmation for high risk, workspace path sandbox, sensitive-file rules, **project-level rules** (settings.json permissions, effective on clone) |
 | Context | Token estimation, head/tail truncation of tool output, compression by "indivisible units", orphan tool_call cleanup |
 | Memory | Three levels: in-window compression → session snapshots `--resume` → cross-conversation long-term memory (MEMORY.md + daily logs, auto-injected into new conversations, chit-chat rejected); logs flushed per turn (kill-safe), recording only task/action/result, no noise |

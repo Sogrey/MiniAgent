@@ -61,7 +61,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 ```
 
 > `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
-> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.agent/sessions/`。
+> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.mini-agent/sessions/`。
 
 ### 配置项一览
 
@@ -82,11 +82,15 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | `auto_approve` | false | 自动批准写入与普通命令（高风险命令仍逐次确认）；`--yes` |
 | `read_only` | false | 只读/计划模式，禁止写入与修改命令；`--plan` |
 | `deny_globs` | 见样例 | 敏感路径规则，命中的读取/写入直接硬拒绝 |
-| `session_root` | .agent/sessions | 会话数据目录（相对路径基于工作区） |
+| `session_root` | .mini-agent/sessions | 会话数据目录（相对路径基于工作区） |
 | `subagent_enabled` | true | 允许主代理用 `task` 派只读子代理 |
 | `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
 | `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
+| `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
+| `auto_review_files` | 3 | 触发审查门禁的改动文件数阈值 |
+| `mcp_enabled` | true | MCP 外部服务器总开关（服务器列表在工作区 `.mini-agent/settings.json`） |
+| `mcp_call_timeout` | 60 | 单次 MCP 调用超时（秒） |
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
@@ -203,7 +207,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task**（共 12 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
@@ -539,7 +543,7 @@ OS 级沙箱、prompt caching、辅助模型摘要。MCP 与 Plugins 已在 v0.5
 
 - [DEV-STATUS.md](DEV-STATUS.md) — 开发交接文档：当前状态、提交/发版规则、设计决策与踩坑（**新对话/协作者从这里开始**）
 - [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
-- [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
+- [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：六个平面 + 生态面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
 - [docs/radar.md](docs/radar.md) — 能力雷达：八维评分基准（2026-12-12），优化优先级依据
 

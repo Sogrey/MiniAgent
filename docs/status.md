@@ -1,76 +1,46 @@
 # MiniAgent 开发状态
 
 > 基准版本：**v0.6.4**（2026-12-13，实测反馈修复：聊天框 --resume 拦截 + 二次确认）
-> 代码规模：实现 ~6,000 行 + 测试 ~3,450 行 + 评测 ~680 行 / 32 题任务，零第三方依赖，227 个离线用例全绿
+> 代码规模：实现 ~6,800 行 + 测试 ~3,680 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，227 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
 ## 总体定位
 
 零依赖的命令行编程智能体骨架：把「Agent 编程」的内核（Loop、工具 ACI、上下文工程、
-权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 5,400 行标准库代码里，
+权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 6,800 行标准库代码里，
 用来理解、教学与二次开发。不是产品；模型可随意换任意 OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）。
 
-## 能力雷达（八维，2026-12-12 复评 · v0.5.0）
+## 能力雷达（八维，2026-12-12 复评 · v0.6.0）
 
-> 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。作为后续优化的基准参考：
-> 每个大版本（0.x.0）发布后复评一次，雷达图更新在 `evals/README.md` 基线表配套记录。
-> v0.4.x 系列：+上下文路由 0.5/+工具暴露 0.5/+状态隔离 1.5（子代理）、+验证回路 1.5
-> （默认钩子 + verifier）、+生态接入 1.0（Skills）、v0.4.4 项目级权限不加分（工具暴露已 9.0）。
-> v0.5.0 +生态接入 2.0（MCP stdio，真实社区 server 验证）；v0.5.1 +1.0（StreamableHTTP：
-> SSE 解析、会话回带、鉴权头透传，同套客户端双传输）；v0.5.2/03 资源/提示词/插件计入生态接入（7.5 已含）。
-> v0.5.4 +质量基建 0.5（轨迹归档回放 + 评测扩容到 23 题，专项实证验证回路）。
-> v0.5.5 质量基建二期 30 题达成且各维度评测覆盖补齐，维持 9.0；生态面（MCP/权限/
-> 技能/记忆）首进评测集，但能力本身前版已计入，不重复加分。
-> v0.6.0 +验证回路 0.5（类型检查钩子 mypy/pyright 双挂载 + auto-review 门禁），8.5 → 9.0。
+> 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。每个大版本（0.x.0）发布后复评一次；
+> 历次变化与复评记录见 [radar.md](radar.md)，当前基准数据如下：
+> v0.4.x 编排能力补齐（子代理 / 默认钩子 + verifier / Skills）→ v0.5.x 生态接入 2.0 → 7.5
+> （MCP stdio + HTTP + 资源/提示词、Plugins）→ v0.5.4 质量基建 +0.5 → v0.6.0 验证回路 8.5 → 9.0
+> （类型检查钩子 + auto-review 门禁）。
 
 ```
 维度          得分   对标   已达标                              失分点
 ────────────────────────────────────────────────────────────────────────────
 上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
-工具暴露       9.0    9.5   13 内置+MCP 动态注册/三层权限+项目级规则  无 MCP HTTP、未暴露资源/提示词
+工具暴露       9.0    9.5   13 内置+MCP 动态注册（tools/prompts/resources）/三层权限+项目级规则  未暴露图片类结果给模型
 验证回路       9.0    9.0   5 钩子/默认测试钩子/verifier 交叉审查/类型检查钩子/auto-review 门禁  审查门禁仅拦一次（防死循环的代价）
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   205 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
-生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
-────────────────────────────────────────────────────────────────────────────
-```
-维度          得分   对标   已达标                              失分点
-────────────────────────────────────────────────────────────────────────────
-上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
-工具暴露       9.0    9.5   13 内置+MCP 动态注册/三层权限+项目级规则  未暴露图片类结果给模型
-验证回路       9.0    9.0   5 钩子/默认测试钩子/verifier 交叉审查/类型检查钩子/auto-review 门禁  审查门禁仅拦一次（防死循环的代价）
-状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
-记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
-终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   192 单测 + 23 题评测集 + 轨迹归档回放  专项题仍只有 2 道、无对照实验跑批
-生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
-────────────────────────────────────────────────────────────────────────────
-```
-维度          得分   对标   已达标                              失分点
-────────────────────────────────────────────────────────────────────────────
-上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
-工具暴露       9.0    9.5   13 内置+MCP 动态注册/三层权限+项目级规则  无 MCP HTTP、未暴露资源/提示词
-验证回路       9.0    9.0   5 钩子/默认测试钩子/verifier 交叉审查/类型检查钩子/auto-review 门禁  审查门禁仅拦一次（防死循环的代价）
-状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
-记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
-终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       8.5    9.0   175 单测 + 21 题评测集 + 对照实验     评测题仍偏易、无轨迹回放
+质量基建       9.0    9.0   227 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
 
 **结论（优化优先级的依据）**：
 
-1. **生态接入 7.5 分，三期收官**：MCP（stdio+HTTP×tools/prompts/resources）、Skills、Plugins
-   全部落地并实测；仅余 WebSearch（设计上定为可配置端点，未排期）。下一阶段候选：质量基建
-   （轨迹回放/评测扩容）或宣布骨架功能完整、转入教学打磨。
-2. **验证回路 8.5**（默认钩子 + verifier 子代理双补）；剩余失分是类型级检查（mypy/pyright）与
-   "高风险改动自动派审查"（现为交付纪律提示，未强制）。
-3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；其中"默认不派工"不是缺陷，
-   实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的"上下文保护阀"。
+1. **验证回路 9.0 追平对标**：测试门禁、交叉审查、类型检查钩子、auto-review 门禁全部机制化，
+   t031/t032 评测实证门禁链路。
+2. **生态接入 7.5 仍是短板**：MCP（stdio+HTTP × tools/prompts/resources）、Skills、Plugins
+   全部落地并实测，仅余 WebSearch（设计定为可配置端点，未排期）。
+3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；「默认不派工」不是缺陷——
+   实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的「上下文保护阀」。
 4. 其余维度 8-8.5 已均衡；维护性打磨优先级低于补短板。
 
 ### 评分方法（复评时沿用）
@@ -109,33 +79,36 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.4.0 实测）
+## 模块与行数（v0.6.4 实测）
 
 ```
 miniagent/
-  loop.py         415 行  Agent Loop、系统提示词、审批、钩子接入、并行与派工   ← 编排心脏
-  tools.py        568 行  12 个工具 + JSON Schema
-  policy.py       186 行  权限决策、路径沙箱、危险命令分级
-  context.py      193 行  token 估算、截断、压缩、协议清理
-  session.py      309 行  JSONL 事件日志、快照、检查点、列表/fork
-  subagent.py      84 行  只读子代理（白名单工具、轮数预算、摘要回灌）
-  editor.py       546 行  输入框（边框、原始键事件、补全、历史、软折行）
-  cli.py          415 行  命令行与 REPL、斜杠命令分发
-  tui.py          224 行  终端输出层（banner、工具树形合并、思考直显、footer）
-  markdown.py     163 行  流式 Markdown 渲染
-  theme.py        184 行  颜色、CJK 宽字符、折行
-  highlight.py     96 行  代码块语法高亮（py/js/ts/json/bash）
-  commands.py      81 行  斜杠命令表与补全
-  config.py       131 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
-  llm.py          167 行  OpenAI 兼容客户端（SSE / tool_calls）
-  memory.py       239 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
-  hooks.py        159 行  生命周期钩子（5 事件、退出码语义、零开销）
-  filecommands.py  75 行  .mini-agent/commands 文件命令加载
-  builtin_skills/  随包内置技能（skill-creator / mcp-setup，工作区/插件同名可覆盖）
+  loop.py         624 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁   ← 编排心脏
+  tools.py        738 行  13 个工具 + JSON Schema
+  cli.py          588 行  命令行与 REPL、斜杠命令分发、--resume 就地拦截
+  editor.py       683 行  输入框（边框、原始键事件、补全、历史、软折行）
+  mcp.py          646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
+  session.py      348 行  JSONL 事件日志、快照、检查点、列表/fork
+  hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
+  memory.py       298 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
+  policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
+  plugins.py      269 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
+  tui.py          255 行  终端输出层（banner、工具树形合并、思考直显、footer）
+  theme.py        252 行  颜色、CJK 宽字符、折行、路径中间省略
+  context.py      232 行  token 估算、截断、压缩、协议清理
+  markdown.py     192 行  流式 Markdown 渲染
+  commands.py     191 行  斜杠命令表与补全（子序列模糊匹配）
+  llm.py          189 行  OpenAI 兼容客户端（SSE / tool_calls）
+  config.py       174 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
+  skills.py       146 行  技能渐进披露（内置兑底库 + 工作区索引 + skill_read）
+  subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
+  highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
+  filecommands.py  93 行  .mini-agent/commands 文件命令加载
+  builtin_skills/         随包内置技能（skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 36 / `test_tui.py` 34 / `test_hooks.py` 14 / `test_phase1.py` 16 /
-`test_editor_screen.py` 5，共 121 用例。
+测试：`test_core.py` 104 / `test_tui.py` 45 / `test_hooks.py` 37 / `test_phase1.py` 16 /
+`test_evals.py` 16 / `test_editor_screen.py` 9，共 227 用例。
 
 ## 已交付（按版本）
 
@@ -415,13 +388,15 @@ miniagent/
 
 ## 明确没有的（刻意不做，见 roadmap）
 
-子代理是只读探索型、不带审查职责（缺 verifier），Skills、MCP、worktree 并行、WebSearch、
-项目级权限规则文件、LSP/tree-sitter 索引、OS 级沙箱、prompt caching、辅助模型摘要。
+worktree 并行、中断续跑、WebSearch（定为可配置端点，未排期）、LSP/tree-sitter 代码索引、
+OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子代理仍是只读型（不写文件、
+不带 shell、不含补丁生成，review 只给结论与分级问题）。
 
 ## 质量基线
 
 - 227 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
-- 评测集 32 题（`python -m evals.run`，真实 API；探索型 5 + 专项 11，其中 7 题携带生态面 fixture）
+- 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
+  subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
@@ -429,7 +404,8 @@ miniagent/
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 v0.4.0，tag 记录至 `v0.3.2` → 待补 v0.4.0）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.4`，tag 至 `v0.6.4`；
+  dev 在发版后另有若干纯文档提交，随下个功能版一起并回 main）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成
