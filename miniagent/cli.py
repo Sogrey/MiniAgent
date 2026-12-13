@@ -166,7 +166,7 @@ def _wizard_collect_endpoint_and_model(pid: str, block: dict, tag: str = "init")
             choices = [default_model] + choices
         cursor = choices.index(default_model) if default_model in choices else 0
         title = "选择默认模型（该 Key 下可用）" if models else "模型清单拉取失败——以下为预设建议"
-        result = select_from_list(title, choices, None, default=cursor, selected_suffix="（设为默认）")
+        result = select_from_list(title, choices, None, default=cursor, selected_suffix="（设为默认）", max_view=8)
         if result is None:
             print(f"\n[{tag}] 已取消，未写入。")
             return None
@@ -382,7 +382,7 @@ def _provider_switch_interactive(cfg: Config, home: Path | None = None) -> int:
                 cur = str(block.get("model") or "")
                 cursor = choices.index(cur) if cur in choices else 0
                 sel = select_from_list("选择默认模型（该 Key 下可用）", choices, None,
-                                       default=cursor, selected_suffix="（设为默认）")
+                                       default=cursor, selected_suffix="（设为默认）", max_view=8)
                 if sel is None:
                     print("\n[provider] 已取消，未改动。")
                     return 1
