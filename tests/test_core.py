@@ -965,6 +965,7 @@ class SkillsTests(unittest.TestCase):
         self.assertIn("skills.sh", skill.description)
         self.assertNotIn("\n", skill.description)  # frontmatter 逐行取键值，折行会丢内容
         self.assertIn("npx -y skills find", skill.body)  # -y 跳过 npx 首次装包确认
+        self.assertIn("只查找，不安装", skill.body)  # 铁律：查找阶段禁 add/use，用户确认后才装
         self.assertIn(".claude/skills/", skill.body)  # 先盘点其他 Agent 已装技能
         self.assertIn("最多 10 条", skill.body)  # 候选表汇总后等用户选，不擅自引入
         self.assertIn(".mini-agent/skills/", skill.body)
