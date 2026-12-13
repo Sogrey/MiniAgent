@@ -346,7 +346,11 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       一致/与远端分叉/测试）→ `--bump X.Y.Z`（三处同步 + 全量测试 + 打印基线数字，失败回滚）
       → `--tag X.Y.Z`（前置检查：发版提交完成/测试绿/工作区干净）→ `--push X.Y.Z`
       （SOP 五步推送，每步失败即停，最后 git ls-remote 比对远端 SHA 验证推送成功）；
-      pytest 换成 unittest discover（项目测试框架），wheel 构建与 sha256 留 B 阶段上架时补
+      pytest 换成 unittest discover（项目测试框架），wheel 构建与 sha256 留 B 阶段上架时补；
+      v0.6.8 发版复盘六项优化（2026-12-13）：--bump 顺带同步 README 双语徽章、
+      基线数字改 runner 实测（静态计数被重名覆盖会偏）、status 模块行数表整块生成
+      （描述映射固化，根治手工搬运）、测试全绿指纹缓存（tag/push 复用，--force-tests
+      强制重跑）、--push merge 显式 --no-ff
 - [x] README 增「安装」段：`uv tool install git+https://github.com/Sogrey/MiniAgent`
       （过渡渠道，零账号成本）+ 权限模型/密钥只在本地/无遥测的信任说明 +
       `--yes` 自动批准风险提示（中英文双版）
