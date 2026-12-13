@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
 > 基准版本：**v0.6.4**（2026-12-13，实测反馈修复：聊天框 --resume 拦截 + 二次确认）
-> 代码规模：实现 ~6,800 行 + 测试 ~3,760 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，234 个离线用例全绿
+> 代码规模：实现 ~6,800 行 + 测试 ~3,810 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，236 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,7 +28,7 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   234 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   236 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -107,8 +107,8 @@ miniagent/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 106 / `test_tui.py` 50 / `test_hooks.py` 37 / `test_phase1.py` 16 /
-`test_evals.py` 16 / `test_editor_screen.py` 9，共 234 用例。
+测试：`test_core.py` 108 / `test_tui.py` 50 / `test_hooks.py` 37 / `test_phase1.py` 16 /
+`test_evals.py` 16 / `test_editor_screen.py` 9，共 236 用例。
 
 ## 打磨期改动（dev 未发版）
 
@@ -147,6 +147,18 @@ miniagent/
   ③ find-skills 候选表加序号列，用户可直接回「装 2」按序号选择。
   测试 229 → 234（工具树 FIFO 回填、表格对齐/列内折行/不读灰/无分隔行兜底、
   序号契约）；版本号未动，随下个功能版发布
+- **真机反馈修订（第三轮，三条）**：
+  ① 用户级技能目录（skills.py）：新增 `~/.mini-agent/skills/` 加载层，
+  合成顺序 内置 < 用户级 < 工作区 < 插件；Skill.origin 标来源，
+  /skills 列表给内置/用户级/插件打标；此前只有项目级目录，装到用户级
+  的技能其他项目根本加载不到；
+  ② find-skills 盘点补齐用户级——其他 Agent 的用户级技能目录
+  （~/.claude/skills 等）用一条 shell 一次盘点（被拒即跳过），不再默认跳过；
+  ③ 安装范围先问清：项目级（默认）/用户级（跨项目可用），回序号可一并说
+  （「装 2，用户级」）；npx 解析失败预案扩到 npx.cmd → cmd /c npx →
+  npm exec → web_fetch 站内搜索（nvm 环境提示用户 nvm use，不代改环境）。
+  测试 234 → 236（用户级加载与来源标、三级覆盖链、find-skills 用户级/安装范围契约）；
+  版本号未动，随下个功能版发布
 
 ## 已交付（按版本）
 
@@ -432,7 +444,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 质量基线
 
-- 234 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
+- 236 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
