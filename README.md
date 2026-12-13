@@ -36,32 +36,58 @@ Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与�
 
 ## 快速开始
 
-需要 Python 3.10+，无需安装依赖。
+需要 Python 3.10+，零第三方依赖。
+
+### 安装（PyPI 上架前的过渡渠道）
 
 ```bash
-git clone <repo> && cd mini-agent
-
-# 1) 配置模型（三选一）
-cp config.example.json config.json   # 然后填入 api_key（config.json 已被 git 忽略）
-export MINIAGENT_API_KEY=sk-xxx      # 或走环境变量（优先级高于文件）
-export MINIAGENT_BASE_URL=https://api.example.com/v1   # 默认 OpenAI
-export MINIAGENT_MODEL=qwen3-coder-plus
-
-# 2) 交互式
-python -m miniagent -C /path/to/repo
-
-# 配置默认在运行目录的 config.json，不在目标工作区时用 --config 指定
-python -m miniagent --config config.json -C /path/to/repo
-
-# 3) 一次性执行（适合 CI）
-python -m miniagent --config config.json -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
-
-# 4) 只读/计划模式：只看不改
-python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
+uv tool install git+https://github.com/Sogrey/MiniAgent
+# 没有 uv 时：
+pip install git+https://github.com/Sogrey/MiniAgent
 ```
 
+装好后命令是 `miniagent`；也可以从源码直接 `python -m miniagent` 运行。
+
+> PyPI 上架后国内网络可换镜像：
+> `pip install mini-agent -i https://pypi.tuna.tsinghua.edu.cn/simple`（包名以正式发布为准）。
+
+### 首次配置（三选一）
+
+```bash
+miniagent --init   # 交互式写用户级 ~/.mini-agent/config.json，之后任意目录可用
+```
+
+- 环境变量：`MINIAGENT_API_KEY` / `OPENAI_API_KEY`，优先级最高
+- 项目配置：`cp config.example.json config.json`，填入 api_key（config.json 已被 git 忽略）
+- 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.mini-agent/config.json` >
+  旧 `.agent/config.json`（仅在用户级与根配置都缺失时回退）；文件间按字段合并，
+  项目只写 `model` 也能继承全局密钥；`--config <路径>` 指定后只读该文件、不叠加
+
+### 运行
+
+```bash
+# 交互式（默认当前目录为工作区）
+miniagent
+miniagent -C /path/to/repo
+
+# 配置文件不在查找链里时显式指定
+miniagent --config config.json -C /path/to/repo
+
+# 一次性执行（适合 CI）
+miniagent -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
+
+# 只读/计划模式：只看不改
+miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
+```
+
+### 信任与安全
+
+- 密钥只存本机（config.json 或环境变量），无遥测、无中转；模型请求只发往你配置的 base_url
+- 所有工具在本机执行；写入与普通命令默认逐次确认，`.env` / `.ssh` 等敏感路径硬拒绝
+- `--yes` 跳过写入与普通命令的确认，建议只在受控仓库或 CI 使用；高风险命令仍逐次确认
+
 > `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
-> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.mini-agent/sessions/`。
+> 旧版放在 `.agent/config.json` 的配置仍会被读取（回退）。会话数据在 `.mini-agent/sessions/`。
 
 ### 配置项一览
 
@@ -69,7 +95,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | --- | --- | --- |
 | `base_url` | OpenAI 官方 | OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM） |
 | `model` | gpt-4o-mini | 模型名 |
-| `api_key` | 空 | 密钥；环境变量 `MINIAGENT_API_KEY` / `OPENAI_API_KEY` 优先级更高 |
+| `api_key` | 空 | 密钥；`--init` 写入用户级配置，环境变量 `MINIAGENT_API_KEY` / `OPENAI_API_KEY` 优先级更高 |
 | `temperature` | 0.1 | 采样温度 |
 | `timeout` | 120 | 单次请求超时（秒） |
 | `stream` | true | 流式输出；`--no-stream` 关闭 |
@@ -93,6 +119,9 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | `mcp_call_timeout` | 60 | 单次 MCP 调用超时（秒） |
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
+
+配置文件按字段合并：环境变量 > 工作区 `config.json` > 用户级 `~/.mini-agent/config.json` >
+旧 `.agent/config.json`（仅在用户级与根配置都缺失时读取）；`/config` 会显示本次实际读到的文件。
 
 交互命令：输入 `/` 自动弹出命令菜单（带描述，继续输入过滤，↑↓ 选择、Enter 采纳、
 Esc 关闭）；匹配不限首字母——`/cst` 能命中 `/cost`（子序列模糊匹配，前缀命中

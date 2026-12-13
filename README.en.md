@@ -45,33 +45,61 @@ is available.
 
 ## Quick Start
 
-Requires Python 3.10+, no dependencies to install.
+Requires Python 3.10+, no third-party dependencies.
+
+### Install (transition channel before PyPI)
 
 ```bash
-git clone <repo> && cd mini-agent
-
-# 1) Configure the model (pick one)
-cp config.example.json config.json   # then fill in api_key (config.json is git-ignored)
-export MINIAGENT_API_KEY=sk-xxx      # or use env vars (higher priority than the file)
-export MINIAGENT_BASE_URL=https://api.example.com/v1   # OpenAI by default
-export MINIAGENT_MODEL=qwen3-coder-plus
-
-# 2) Interactive
-python -m miniagent -C /path/to/repo
-
-# config.json is expected next to the run directory; use --config if it lives elsewhere
-python -m miniagent --config config.json -C /path/to/repo
-
-# 3) One-shot execution (for CI)
-python -m miniagent --config config.json -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
-
-# 4) Read-only / plan mode: look but don't touch
-python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the auth flow of this project"
+uv tool install git+https://github.com/Sogrey/MiniAgent
+# without uv:
+pip install git+https://github.com/Sogrey/MiniAgent
 ```
+
+The installed command is `miniagent`; running from source with
+`python -m miniagent` still works.
+
+> Once published on PyPI, networks in mainland China can use a mirror:
+> `pip install mini-agent -i https://pypi.tuna.tsinghua.edu.cn/simple` (final package name TBD).
+
+### First-run configuration (pick one)
+
+```bash
+miniagent --init   # interactive; writes user-level ~/.mini-agent/config.json, usable from any directory
+```
+
+- Env vars: `MINIAGENT_API_KEY` / `OPENAI_API_KEY` (highest priority)
+- Project config: `cp config.example.json config.json`, then fill in api_key (git-ignored)
+- Lookup chain: env vars > workspace `config.json` > user-level `~/.mini-agent/config.json` >
+  legacy `.agent/config.json` (fallback only when neither user-level nor root config exists).
+  Files merge per key, so a project can override just `model` and inherit a global key;
+  `--config <path>` reads only that file, no layering
+
+### Run
+
+```bash
+# Interactive (current directory is the workspace by default)
+miniagent
+miniagent -C /path/to/repo
+
+# Explicit config file outside the lookup chain
+miniagent --config config.json -C /path/to/repo
+
+# One-shot execution (for CI)
+miniagent -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
+
+# Read-only / plan mode: look but don't touch
+miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
+```
+
+### Trust & safety
+
+- Keys stay on your machine (config.json or env vars); no telemetry, no relay — requests go only to your base_url
+- All tools run locally; writes and routine commands are confirmed by default, sensitive paths (`.env`, `.ssh`, …) are hard-denied
+- `--yes` skips write/routine-command confirmations; use it only in controlled repos or CI (high-risk commands are still confirmed)
 
 > `config.example.json` is a secret-free sample; `config.json` holds real keys
 > and is excluded via `.gitignore`. Configs at the legacy path
-> `.agent/config.json` are still read (backward compatible). Session data lives
+> `.agent/config.json` are still read (fallback). Session data lives
 > under `.mini-agent/sessions/`.
 
 ### Configuration Reference
@@ -80,7 +108,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the
 | --- | --- | --- |
 | `base_url` | OpenAI official | OpenAI-compatible endpoint (TeleAI MaaS / DeepSeek / Qwen / Ollama / vLLM) |
 | `model` | gpt-4o-mini | Model name |
-| `api_key` | empty | Secret; env vars `MINIAGENT_API_KEY` / `OPENAI_API_KEY` take priority |
+| `api_key` | empty | Secret; `--init` writes the user-level config; env vars `MINIAGENT_API_KEY` / `OPENAI_API_KEY` take priority |
 | `temperature` | 0.1 | Sampling temperature |
 | `timeout` | 120 | Per-request timeout (seconds) |
 | `stream` | true | Streaming output; disable with `--no-stream` |
@@ -105,6 +133,10 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the
 
 Fields starting with `_` are comments and ignored; other unknown fields are
 reported as ignored at startup.
+
+Config files merge per key: env vars > workspace `config.json` > user-level
+`~/.mini-agent/config.json` > legacy `.agent/config.json` (read only when neither
+user-level nor root config exists); `/config` shows which files were actually loaded.
 
 Slash commands: typing `/` auto-opens the command menu (with descriptions,
 filters as you type, ↑↓ to select, Enter to accept, Esc to close); matching is

@@ -5,7 +5,7 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-13 · v0.6.5）
+## 一句话现状（2026-12-13 · v0.6.5 + 未发版攒批）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付（架构延伸 → 编排能力 → 生态接入 → 验证回路补完），v0.6.1-05
@@ -13,22 +13,31 @@
 （内置 find-skills、用户级技能目录、TUI 工具树/表格/执行期转圈三修）。
 242 离线用例全绿，32 题真实 API 评测全绿，main 与 dev 同步于 v0.6.5。
 
+**v0.6.5 之后 dev 上已攒未发版改动**（打包分发 A 阶段首批，本地攒批待发）：
+用户级配置查找链（`~/.mini-agent/config.json` 打底、工作区按字段覆盖）+ `--init`
+首启引导 + README 安装/信任段；测试 242 → 252。
+
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.5）
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
-- 跑起来：`python -m miniagent -C <工作区>`（config.json 配端点，config.example.json 是样例）
+- 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
+  （写用户级 `~/.mini-agent/config.json`，任意目录可启动）；项目配置仍是工作区
+  `config.json`，样例 `config.example.json`
 - 评测（需真实 API）：`python -m evals.run`
 
 ## 提交与发版规则（接手必读）
 
 ### 分支与提交
 
-- **dev 是日常分支，main 只收发版合并**；**本地提交 dev 后随手 `git push origin dev`**
-  ——不等发版、不等用户催，远端 dev 必须随时与本地一致（2026-12-13 定：
-  此前推送时机不固定，dev 一度有十几笔只躺本地，看起来"提交不全"）
+- **dev 是日常分支，main 只收发版合并**；**dev 提交先在本地攒批，不逐笔推送远端**
+  （2026-12-13 用户定：告别"提交即 push"，改为发版时统一推；远端 dev 暂时落后
+  是正常状态，不是事故）
+- **发版时一次推齐**：`git checkout main && git merge dev && git push origin main --tags
+  && git checkout dev && git push origin dev`——main、tags、dev 同批到位，不许漏
+- 用户明确要求中途推送时再推；否则默认"本地攒着，发版再说"
 - **Conventional Commits**：`feat(scope)` / `fix(scope)` / `test(scope)` / `docs` / `refactor` 等
 - **语义分组提交**：实现一笔、测试一笔、文档一笔（同一功能拆开提交，不混装）；
   参考近期节奏：`feat(mcp): /mcp 斜杠命令…` + `test(mcp): …四组用例`
@@ -45,7 +54,8 @@
 4. 全量测试跑绿再动版本号
 5. `git commit -m "docs: vX.Y.Z 发版 —— <一句话>"` + `git tag vX.Y.Z`（dev 上打）
 6. `git checkout main && git merge dev && git push origin main --tags && git checkout dev && git push origin dev`
-   ——**main --tags 与 dev 必须同一次推齐，两边一个都不许漏**（远端 dev 落后就是事故）
+   ——**main --tags 与 dev 必须同一次推齐，两边一个都不许漏**（本地攒的提交在此刻
+   才上远端；这是常规发版的唯一推送窗口）
 7. 发版后真机冒烟（python -m miniagent 跑一圈核心路径）
 8. **纯文档改动不发版**：只有 docs/README 变更时攒着，随下个功能版一起走
 
@@ -64,8 +74,13 @@
 | v0.6.4 | 聊天框 --resume 拦截 + 二次确认 | 真机反馈（模型空转 Bug） |
 | v0.6.5 | 内置 find-skills + 用户级技能目录 + TUI 三修（工具树 FIFO / 表格对齐 / 执行期转圈） | 真机反馈（四轮） |
 
-**打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交 →
-攒若干笔或用户要求时发版。v0.6.2-05 四版一天内完成，均为此模式。
+**未发版（dev 本地攒批）**：v0.6.5 之后已有三笔待发——
+`feat(config)` 用户级配置查找链 + `--init` 首启引导；`test(config)` 配置链 10 例
+（242 → 252）；`docs` 安装/信任段 + roadmap A 勾选 + 推送规则改写。
+发版时统一 bump 版本号（0.6.6 还是 0.7.0 待定）并同批推 main+dev。
+
+**打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交（本地）→
+攒若干笔或用户要求时发版、届时统一推送。v0.6.2-05 四版一天内完成，均为此模式。
 
 ## 重要设计决策（改动前先看，别推翻）
 
@@ -78,6 +93,9 @@
    写文案时要预设这种情况（/--resume 的四形态识别就是这么来的）
 6. 二次确认惯例：破坏性切换/回滚用 `input("确认…？[y]是 / [n]否：")`，
    回车默认确认；CLI 显式传参路径不需要确认
+7. **配置按字段合并、用户级打底**（打包 A 阶段）：用户级 `~/.mini-agent/config.json`
+   低于工作区 `config.json`，但高于旧 `.agent` 回退；`--config` 显式路径不叠加
+   （所见即所得）；用户级目录与用户级技能同根，别再造第二个近义目录
 
 ## 已知坑（踩过的，别再踩）
 
@@ -88,16 +106,18 @@
 - **_render 类方法插入位置**：在渲染函数中间插新方法会把尾部 return 挤成死代码
   （editor.py 踩过，TypeError 而非语法错误，测试当场抓住）
 - **pyproject.toml 改版本**用 PowerShell -replace 全量替换，别手编（BOM 会咬人）
+- **测试碰用户级配置**：`Config.load` 不传 `user_home` 会读真机 `~/.mini-agent/config.json`，
+  断言会被本机配置污染；单测一律注入临时 home（既有用例已固化）
 
 ## 当前待办快照
 
 - **无排期功能开发**——收官后的节奏是真机使用驱动；v0.6.5 已把四轮反馈
   （内置 find-skills / 用户级技能目录 / TUI 三修）全部固化，细节见
   docs/status.md 已交付 v0.6.5 段
-- 打包分发准备（roadmap 末尾 A/B/C 清单）：包名 `mini-agent`（双平台空闲）待苏朝恒拍板，
-  阻塞项是配置查找链要加 `~/.miniagent/config.json` 用户级层
+- **打包分发 A 阶段**：配置查找链 + `--init` + README 安装/信任段已完成（未发版）；
+  剩「发版检查单技能」一项。包名 `mini-agent`（双平台空闲）待苏朝恒拍板后进 B 阶段
 - WebSearch 可配置端点：设计定稿（SearXNG / 天翼搜索），未排期
-- README.en.md 与中文版 0.6.5 已同步；后续发版只补当版段
+- README.en.md 已与中文版同步安装段；后续发版只补当版更新日志段
 
 ## 接手新对话的推荐开场
 

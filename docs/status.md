@@ -99,7 +99,7 @@ miniagent/
   markdown.py     250 行  流式 Markdown 渲染
   commands.py     191 行  斜杠命令表与补全（子序列模糊匹配）
   llm.py          189 行  OpenAI 兼容客户端（SSE / tool_calls）
-  config.py       174 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
+  config.py       214 行  配置加载（用户级/工作区按字段合并 + 旧路径回退 + --init 写盘 + 未知键提示）
   skills.py       153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
   subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
   highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
