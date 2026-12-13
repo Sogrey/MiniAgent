@@ -260,6 +260,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.7 | 2026-12-13 | 真机反馈五轮：终端单选菜单 menu.py（↑↓/回车/Esc/键入序号 + 视口滚动 + 帧高恒定防残影）；向导定型（Key 明文回显、401/403 本步重输、默认模型尾标随光标、providers 落盘数组化、删进门确认）；已配置厂商三路径（直接用验证/重配覆盖/坏 Key 退出）；Key 环境变量兑底修复（-/留空验证真用 env、值不落盘、提示标「已检测到」）；/provider 无参交互切换（未配置现场配置后直接用，已配置选默认模型即切换）；--config 启动前验证配置有效性（缺 Key/401 拒绝启动，网络失败放行）；测试 277 → 336 |
 | v0.6.8 | 2026-12-13 | 主备模型 fallbacks（429/5xx/402/404/网络不通按序降级，401/403/400 不降级，三形态配置，请求级非粘性）+ 辅助模型摘要（summary_model 压缩走便宜模型，失败退规则摘要，缓存命中统计进 /cost）+ 评测离线回归（--validate/--record/--replay + GitHub Actions 首个 workflow，无需 API Key）+ 记忆防膨胀（归一化去重/100 条滚动淘汰/日志 30 天清理//memory forget|dedupe）+ 中断续跑（Ctrl-C 回滚到轮前 + /retry）+ 发版半自动脚本 tools/release.py（打包 A 阶段收官）；测试 336 → 376 |
 | v0.6.9 | 2026-12-13 | 发版工具链打磨（v0.6.8 复盘六项：--bump 顺带同步双语徽章、基线数字改 runner 实测、status 行数表整块生成、测试全绿指纹缓存 + --force-tests、--push merge --no-ff、Ran tests? 单数正则；另 bump 失败回传输出尾部）+ 评测回放扩充（--replay 报告分离 last_report.replay.json、fixture 只在任务通过时落盘、离线 fixtures 1→7 题 tools/context/verify 回放 7/7）；测试 376 → 384 |
+| v0.6.10 | 2026-12-13 | CI 修复：Linux 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽（pyc 秒级 mtime + size 失效检查的陷阱——假 LLM 毫秒级循环内同秒同长度改写，第二次 Stop discover 读陈旧 pyc 仍失败被再拦；CI 快机器稳定复现，Windows 慢启动跨秒一直全绿）；用例注入 PYTHONDONTWRITEBYTECODE=1 隔离 + FakeLLM 耗尽可诊断报错 + HTTPServer 补 server_close()；测试数不变 384 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 

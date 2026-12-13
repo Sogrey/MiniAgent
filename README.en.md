@@ -8,7 +8,7 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.9-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.10-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-384%20passing-brightgreen.svg)](#tests)
@@ -392,6 +392,23 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.10 (2026-12-13 · CI fix: pyc same-second staleness trap in the fake-LLM test)
+
+- **Fix the DefaultStopHookLoopTests fake-LLM script exhaustion (IndexError) on Linux CI**:
+  CPython validates pyc freshness using second-granularity mtime + size only — inside the
+  test's millisecond-fast loop, an edit_file rewrite in the same second with identical length
+  ("1, 2" → "1, 1") leaves the stale pyc valid, so the second Stop-hook discover run re-reads
+  the old bytecode, the test "fails" again, Stop blocks again, and the scripted LLM runs out.
+  On fast CI machines the whole loop fits in one second and fails deterministically; on Windows
+  slow subprocess startup crosses the second boundary, which is why local runs stayed green
+  (the blind spot behind 384 passing cases pre-release). The test now injects
+  PYTHONDONTWRITEBYTECODE=1 (confirmed by a three-step local repro experiment)
+- Both FakeLLMs (test_hooks/test_core) now raise an AssertionError with the step count and the
+  last message when the script runs out, instead of a bare IndexError
+- test_phase1's HTTPServer now calls server_close() (removes the unclosed-socket
+  ResourceWarning noise)
+- Test count unchanged: 384
 
 ### 0.6.9 (2026-12-13 · release tooling polish + replay expansion)
 

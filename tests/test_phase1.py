@@ -182,6 +182,7 @@ class WebFetchTests(unittest.TestCase):
             self.assertIn("本地", result.content)
         finally:
             server.shutdown()
+            server.server_close()  # 不关监听 socket 会挂 ResourceWarning（CI 输出噪音）
 
     def test_html_to_text(self):
         html = "<html><script>var x=1;</script><style>.a{}</style><body><h1>标题</h1><p>第一段</p><ul><li>甲</li><li>乙</li></ul></body></html>"
