@@ -477,6 +477,11 @@ class AgentLoop:
             and all(item["name"] in self.PARALLEL_TOOLS for item in runnable)
             and getattr(self.config, "parallel_tools", True)
         )
+        # 执行期可见性：Console 可选钩子（审批已过、真正开始执行时）；
+        # 非交互控制台没有 tool_exec 属性，getattr 兜底零开销
+        exec_hook = getattr(self.console, "tool_exec", None)
+        if exec_hook is not None:
+            exec_hook(runnable[0]["name"] if len(runnable) == 1 else f"{len(runnable)} 个工具")
         if parallel_ok:
             with ThreadPoolExecutor(max_workers=min(4, len(runnable))) as pool:
                 results = list(pool.map(lambda item: self._execute_raw(item["name"], item["args"]), runnable))
