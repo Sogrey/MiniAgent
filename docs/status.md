@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
 > 基准版本：**v0.6.4**（2026-12-13，实测反馈修复：聊天框 --resume 拦截 + 二次确认）
-> 代码规模：实现 ~6,800 行 + 测试 ~3,810 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，236 个离线用例全绿
+> 代码规模：实现 ~6,800 行 + 测试 ~3,880 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，242 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,7 +28,7 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   236 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   242 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -107,8 +107,8 @@ miniagent/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 108 / `test_tui.py` 50 / `test_hooks.py` 37 / `test_phase1.py` 16 /
-`test_evals.py` 16 / `test_editor_screen.py` 9，共 236 用例。
+测试：`test_core.py` 111 / `test_tui.py` 53 / `test_hooks.py` 37 / `test_phase1.py` 16 /
+`test_evals.py` 16 / `test_editor_screen.py` 9，共 242 用例。
 
 ## 打磨期改动（dev 未发版）
 
@@ -159,6 +159,18 @@ miniagent/
   npm exec → web_fetch 站内搜索（nvm 环境提示用户 nvm use，不代改环境）。
   测试 234 → 236（用户级加载与来源标、三级覆盖链、find-skills 用户级/安装范围契约）；
   版本号未动，随下个功能版发布
+- **真机反馈修订（第四轮，两条）**：
+  ① 执行期可见性（loop.py + tui.py）：耗时工具（npx 首装 + 检索动辄 20-60s）
+  执行期间长时间无输出像卡死——loop 新增可选 console.tool_exec 钩子
+  （审批过后、真正执行前触发；单工具传工具名，批量传「N 个工具」），
+  Console 在 TTY 下原地转圈计时（`执行中… X.Xs`，0.2s 一帧），
+  任何下一条输出先停转清行；非终端/管道/测试零输出，SilentConsole 无
+  该钩子 getattr 兜底不受影响；
+  ② find-skills 检索命令过滤 CLI 的 █ 艺术字横幅（find 子命令无 --quiet 开关，
+  部分终端显示成乱码还吃几十行上下文）：PowerShell `| Where-Object { $_ -notmatch '█' }`、
+  bash `| grep -v '█'`，忘过滤时提示模型忽略横幅行。
+  测试 236 → 242（tool_exec 钩子三态：单工具/批量/无钩子；转圈 TTY 运行与清行、
+  非 TTY 静默、任意输出先停转）；版本号未动，随下个功能版发布
 
 ## 已交付（按版本）
 
@@ -444,7 +456,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 质量基线
 
-- 236 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
+- 242 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）

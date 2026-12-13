@@ -11,7 +11,7 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-236%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-242%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -246,7 +246,7 @@ auto-opened command menu lists file commands too.
 | **Sessions** | `/sessions` list (summaries), `--resume <index-or-ID>`, chat-box `--resume` (confirmed switch), `/fork` snapshot fork |
 | Session internals | JSONL event log, message snapshots, `--resume`, file-level checkpoints and `/undo` |
 | Input box | Bordered card, Enter to send, Ctrl/Shift+Enter newline (raw key events on Windows), CJK soft wrap, Tab completion menu, ↑↓ history, freezes into user card on submit; hint line with operation tips on the left and the current workspace path on the right (middle-ellipsized when long, right-aligned to the box); **typing / auto-opens the command menu + subsequence fuzzy matching** (/cst hits /cost, prefix first) |
-| Rendering | Markdown headings/lists/quotes/code blocks/tables (block-buffered, column-aligned, cells wrap), code syntax highlighting (py/js/ts/json/bash), reasoning shown directly in light gray (default; `/think off` to silence), consecutive same-tool calls merged into a tree (`● Read × 3` + ├/└) |
+| Rendering | Markdown headings/lists/quotes/code blocks/tables (block-buffered, column-aligned, cells wrap), code syntax highlighting (py/js/ts/json/bash), reasoning shown directly in light gray (default; `/think off` to silence), consecutive same-tool calls merged into a tree (`● Read × 3` + ├/└), long-running tools spin in place with a timer (`执行中… X.Xs`, line cleared when the result lands; silent when not a terminal) |
 | Degradation guards | Malformed JSON params, tool exceptions, repeated calls, model call failures, hook crashes — none of them kill the process |
 | **Post-write sanity check** | After write/edit of .py files, a built-in compile syntax check runs and feeds back a [verify] hint on failure so the model fixes it next turn |
 | **Default hooks** | Zero-config verification loop: when tests/ exists, a Stop hook is auto-injected so the model runs the full suite before claiming done (pytest if available, else stdlib unittest); failures convert to a block that forces continued fixes. With a ruff config present, every .py rewrite gets an instant lint. Three levels via `default_hooks`; user configuration always wins |
@@ -262,7 +262,7 @@ auto-opened command menu lists file commands too.
 python -m unittest discover -s tests -v
 ```
 
-All 236 cases run offline (kernel covers policy incl. project-level permissions /
+All 242 cases run offline (kernel covers policy incl. project-level permissions /
 tools / compression / memory / hooks and default hooks / type-check hooks /
 auto-review gate / subagents and reviewer isolation / Skills and /skill / full
 MCP incl. the /mcp command / plugin building blocks; evals cover trace
