@@ -159,9 +159,6 @@ class ReleaseGitGuardTests(unittest.TestCase):
         self.assertEqual(code, 1)  # 版本不一致先挡住；即使一致也要求本地 tag 存在
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class ReleaseHelpersTests(unittest.TestCase):
     """badge 自动化 / 全绿指纹复用 / 行数表整块生成（v0.6.8 发版复盘优化）。"""
 
@@ -216,11 +213,30 @@ class ReleaseHelpersTests(unittest.TestCase):
         self.assertTrue(ok3)
         self.assertEqual(len(calls), 1)
 
+    def test_full_tests_failure_prints_output_tail(self):
+        """bump 失败时直接看到哪个用例炸了，不用再花一轮全量重跑去定位。"""
+        def fake_run(cmd, cwd=None):
+            return 1, "Ran 5 tests\nFAILED (failures=1)\nAssertionError: boom in test_x"
+        with patch.object(release_tools, "run", side_effect=fake_run), \
+                redirect_stdout(io.StringIO()) as buf:
+            ok, _ = release_tools.run_full_tests(self.root, "9.9.9")
+        self.assertFalse(ok)
+        self.assertIn("boom in test_x", buf.getvalue())
+
+    def test_fingerprint_covers_eval_fixtures(self):
+        """fixtures 是回放测试的直接输入，必须进指纹；报告/traces 不进。"""
+        fp1 = release_tools.code_fingerprint(self.root)
+        fx = self.root / "evals" / "fixtures"
+        fx.mkdir(parents=True)
+        (fx / "t001.llm.json").write_text("[]", encoding="utf-8")
+        self.assertNotEqual(fp1, release_tools.code_fingerprint(self.root))
+        # 同一内容稳定
+        self.assertEqual(release_tools.code_fingerprint(self.root), release_tools.code_fingerprint(self.root))
+
     def test_module_table_covers_known_and_flags_unknown(self):
         text = release_tools.module_table(self.root)
         self.assertIn("miniagent/", text)
         self.assertIn("__init__.py", text)
-        self.assertIn("（新模块：请补描述）", text) if False else None  # 两仓库模块均已登记，无提醒
         self.assertNotIn("新模块", text)
         # 真仓库：所有模块都应已登记（不出现「新模块」提醒）
         real = release_tools.module_table()

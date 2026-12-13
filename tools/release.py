@@ -228,6 +228,11 @@ def code_fingerprint(root: Path = ROOT) -> str:
             h.update(p.relative_to(root).as_posix().encode())
             h.update(p.read_bytes())
     h.update((root / "pyproject.toml").read_bytes())
+    # evals fixtures 是回放测试的直接输入（tests/test_evals.py 读它），必须进指纹；
+    # 但只扫 fixtures/——evals/ 下的报告与 traces 是运行产物，进来会把缓存变成每次重跑
+    for p in sorted((root / "evals" / "fixtures").glob("*.json")):
+        h.update(p.relative_to(root).as_posix().encode())
+        h.update(p.read_bytes())
     return h.hexdigest()[:16]
 
 
@@ -259,6 +264,7 @@ def run_full_tests(root: Path = ROOT, version: str = "", force: bool = False) ->
     ran = re.search(r"Ran (\d+) tests?", out)
     total = int(ran.group(1)) if ran else 0
     if code != 0:
+        print(out[-1500:])  # 失败时回传输出尾部，免得另花一轮全量重跑去定位
         return False, total
     _write_green_marker(root, version, total)
     return True, total
