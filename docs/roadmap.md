@@ -295,7 +295,9 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       环境变量值不落盘），环境变量已配置时提示标出「已检测到」；
       第七轮反馈：/provider 无参改交互式切换（↑↓ 菜单）——已配置选默认模型即切换
       （坏 Key 转现场重配，网络失败沿用默认模型），未配置现场配置后直接用，
-      结果写用户级配置并本会话生效；向导主段与 --init 抽成共用函数
+      结果写用户级配置并本会话生效；向导主段与 --init 抽成共用函数；
+      第八轮反馈：--config 显式指定时开对话前先验证配置（GET /models）——
+      缺 Key/401/403 拒绝启动给修复指引，网络失败警告放行，本地端点免 Key
 - [ ] **--auth-choice 兼容**：接收并忽略 OpenClaw 的 --auth-choice custom-api-key，
       脚本可直接复用；providerAuthEnvVars 声明式鉴权探测
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
