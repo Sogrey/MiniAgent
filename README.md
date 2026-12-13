@@ -8,7 +8,7 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.5-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-242%20passing-brightgreen.svg)](#测试)
@@ -268,6 +268,25 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.5（2026-12-13 · 真机反馈四轮）
+
+- 内置第三个兑底技能 **find-skills**：本地索引不够用时，按方法论查本地
+  （内置 / 工作区 / 其他 Agent 项目级与用户级）→ skills.sh 检索（npx -y skills
+  find，命令带 █ 横幅过滤与 Windows 执行策略四连预案）→ 汇总最多 10 条带序号
+  候选表（来源/安装量/审计/适配）停下等用户选 → 只安装用户点名的那个；
+  铁律「查找阶段只查找不安装」；安装前问范围：项目级（默认）/ 用户级（跨项目）；
+  真实 API 冒烟两场（检索候选、引入 anthropics/skills@pdf）
+- **用户级技能目录** `~/.mini-agent/skills/`：合成顺序 内置 < 用户级 < 工作区 <
+  插件；/skills 列表标来源（内置/用户级/插件）
+- TUI 修复：并行工具树结果错位（结果只回填末条、前几条只剩一个勾）→ FIFO
+  对号入座；Markdown 表格升级为整块缓冲按列宽对齐渲染（单元格折行、表头加粗、
+  行内样式解析），表格等结论不再读灰（DIM 只留给思考与工具过程）
+- **执行期可见性**：耗时工具执行中原地转圈计时（`执行中… X.Xs`，0.2s 一帧），
+  任何下一条输出先停转清行；非终端零输出
+- 文档一致性清理：雷达段去重、architecture.md 基准 v0.2.0 → v0.6.4 实测刷新、
+  README 双语配置表补全（auto_review / MCP 超时）、会话路径更正；
+  .gitignore 补 .temp/；测试 227 → 242
 
 ### 0.6.4（2026-12-13）
 

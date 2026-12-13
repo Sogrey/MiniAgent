@@ -1,14 +1,14 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.4**（2026-12-13，实测反馈修复：聊天框 --resume 拦截 + 二次确认）
-> 代码规模：实现 ~6,800 行 + 测试 ~3,880 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，242 个离线用例全绿
+> 基准版本：**v0.6.5**（2026-12-13，内置 find-skills + 用户级技能目录 + TUI 三修与执行期转圈，真机反馈四轮）
+> 代码规模：实现 ~7,000 行 + 测试 ~3,960 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，242 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
 ## 总体定位
 
 零依赖的命令行编程智能体骨架：把「Agent 编程」的内核（Loop、工具 ACI、上下文工程、
-权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 6,800 行标准库代码里，
+权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 7,000 行标准库代码里，
 用来理解、教学与二次开发。不是产品；模型可随意换任意 OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）。
 
 ## 能力雷达（八维，2026-12-12 复评 · v0.6.0）
@@ -79,28 +79,28 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.4 实测）
+## 模块与行数（v0.6.5 实测）
 
 ```
 miniagent/
-  loop.py         624 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁   ← 编排心脏
+  loop.py         629 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁   ← 编排心脏
   tools.py        738 行  13 个工具 + JSON Schema
-  cli.py          588 行  命令行与 REPL、斜杠命令分发、--resume 就地拦截
+  cli.py          590 行  命令行与 REPL、斜杠命令分发、--resume 就地拦截
   editor.py       683 行  输入框（边框、原始键事件、补全、历史、软折行）
   mcp.py          646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
   session.py      348 行  JSONL 事件日志、快照、检查点、列表/fork
   hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
   memory.py       298 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
   policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
-  plugins.py      269 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
-  tui.py          255 行  终端输出层（banner、工具树形合并、思考直显、footer）
+  plugins.py      270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
+  tui.py          310 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
   theme.py        252 行  颜色、CJK 宽字符、折行、路径中间省略
   context.py      232 行  token 估算、截断、压缩、协议清理
-  markdown.py     192 行  流式 Markdown 渲染
+  markdown.py     250 行  流式 Markdown 渲染
   commands.py     191 行  斜杠命令表与补全（子序列模糊匹配）
   llm.py          189 行  OpenAI 兼容客户端（SSE / tool_calls）
   config.py       174 行  配置加载（根目录定位 + 旧路径回退 + 未知键提示）
-  skills.py       146 行  技能渐进披露（内置兑底库 + 工作区索引 + skill_read）
+  skills.py       153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
   subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
   highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
   filecommands.py  93 行  .mini-agent/commands 文件命令加载
@@ -109,68 +109,6 @@ miniagent/
 
 测试：`test_core.py` 111 / `test_tui.py` 53 / `test_hooks.py` 37 / `test_phase1.py` 16 /
 `test_evals.py` 16 / `test_editor_screen.py` 9，共 242 用例。
-
-## 打磨期改动（dev 未发版）
-
-**内置 find-skills（外部技能检索与引入）**
-
-- `miniagent/builtin_skills/find-skills/`：第三个随包兑底技能。本地索引覆盖不了任务时，
-  按方法论在 skills.sh 检索（`npx skills find <关键词>`，带关键词为非交互输出）、
-  评估（来源 / 安装量 / 安全审计 / 适配度），再落到 `.mini-agent/skills/`：优先用
-  raw.githubusercontent 直取原文，git clone 不通时不反复重试；改写 frontmatter
-  （description 必须单行）与工具名映射后写入，附来源行；只读正文、不执行夹带脚本、
-  不跳过审计
-- 真实 API 冒烟两场：① 检索 pdf 技能 → 只跑 `npx skills find` 并汇报候选与安装量，
-  首次撞上 PowerShell 执行策略（npx.ps1 被拦）自动改 `npx.cmd`（该坑已写进技能）；
-  ② 引入 anthropics/skills@pdf → skill_read → web_fetch 原文 → 改写落盘 → 复查，
-  产出 frontmatter 单行、工具名映射与来源行齐全
-- 测试 227 → 229（内置库三件套名单与正文非空；find-skills 描述单行、正文含检索/落盘/
-  来源三要素；补全清单含 find-skills）；版本号未动，随下个功能版发布
-- **真机反馈修订（第一轮，375s/13 轮会话暴露）**：检索流改为「查本地（内置索引 +
-  工作区 + 其他 Agent 已装：.claude/.cursor/.agents/.codex 的 skills 目录）→ 一次
-  `npx -y skills find` → 汇总最多 10 条候选表、每行标来源、停下等用户选 → 只安装
-  用户确认点名的那个」；**铁律钉进正文：查找阶段只查找、不安装**，add/use 与
-  写入技能目录在用户确认前禁跑；确认预算钉为 shell 一次 + 落盘一次，其余全走
-  免审批读类工具；
-  真机踩坑入档三条：npx 首次运行弹装包确认（统一 `npx -y`）、web_fetch 8k 截断
-  （够写适配版主干，不为凑全文反复换姿势）、命令连拒即停不猜（当时模型连试四种
-  下载姿势把用户问烦）；并给出项目级 permissions.allow 免确认示例。
-  测试断言同步更新（用例数不变，仍 229）
-- **真机反馈修订（第二轮，截图定位三处）**：
-  ① 工具树并行结果回填错位（tui.py）——连续同工具批量调用时结果只回填末条待定项，
-  前几条只剩一个勾、参数全丢；改为 FIFO 对号入座（并行是「全部 tool_call 先到、
-  结果后到」的顺序）；
-  ② Markdown 表格渲染升级（markdown.py）——原先不画列对齐且整行读灰：现在整块缓冲、
-  见到分隔行确认真表格后按列宽对齐（超终端宽从最宽列收窄、单元格列内折行）、
-  表头加粗、单元格内行内样式解析、表格线等宽；凑不成真表格退回单行竖线样式；
-  **表格等结论内容不再读灰，DIM 只留给思考与工具过程**；
-  ③ find-skills 候选表加序号列，用户可直接回「装 2」按序号选择。
-  测试 229 → 234（工具树 FIFO 回填、表格对齐/列内折行/不读灰/无分隔行兜底、
-  序号契约）；版本号未动，随下个功能版发布
-- **真机反馈修订（第三轮，三条）**：
-  ① 用户级技能目录（skills.py）：新增 `~/.mini-agent/skills/` 加载层，
-  合成顺序 内置 < 用户级 < 工作区 < 插件；Skill.origin 标来源，
-  /skills 列表给内置/用户级/插件打标；此前只有项目级目录，装到用户级
-  的技能其他项目根本加载不到；
-  ② find-skills 盘点补齐用户级——其他 Agent 的用户级技能目录
-  （~/.claude/skills 等）用一条 shell 一次盘点（被拒即跳过），不再默认跳过；
-  ③ 安装范围先问清：项目级（默认）/用户级（跨项目可用），回序号可一并说
-  （「装 2，用户级」）；npx 解析失败预案扩到 npx.cmd → cmd /c npx →
-  npm exec → web_fetch 站内搜索（nvm 环境提示用户 nvm use，不代改环境）。
-  测试 234 → 236（用户级加载与来源标、三级覆盖链、find-skills 用户级/安装范围契约）；
-  版本号未动，随下个功能版发布
-- **真机反馈修订（第四轮，两条）**：
-  ① 执行期可见性（loop.py + tui.py）：耗时工具（npx 首装 + 检索动辄 20-60s）
-  执行期间长时间无输出像卡死——loop 新增可选 console.tool_exec 钩子
-  （审批过后、真正执行前触发；单工具传工具名，批量传「N 个工具」），
-  Console 在 TTY 下原地转圈计时（`执行中… X.Xs`，0.2s 一帧），
-  任何下一条输出先停转清行；非终端/管道/测试零输出，SilentConsole 无
-  该钩子 getattr 兜底不受影响；
-  ② find-skills 检索命令过滤 CLI 的 █ 艺术字横幅（find 子命令无 --quiet 开关，
-  部分终端显示成乱码还吃几十行上下文）：PowerShell `| Where-Object { $_ -notmatch '█' }`、
-  bash `| grep -v '█'`，忘过滤时提示模型忽略横幅行。
-  测试 236 → 242（tool_exec 钩子三态：单工具/批量/无钩子；转圈 TTY 运行与清行、
-  非 TTY 静默、任意输出先停转）；版本号未动，随下个功能版发布
 
 ## 已交付（按版本）
 
@@ -194,6 +132,65 @@ miniagent/
 - 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
+
+**v0.6.5（2026-12-13 · 真机反馈四轮）——内置 find-skills 与可用性修复**
+
+- `miniagent/builtin_skills/find-skills/`：第三个随包兑底技能。本地索引覆盖不了任务时，
+  按方法论在 skills.sh 检索（`npx skills find <关键词>`，带关键词为非交互输出）、
+  评估（来源 / 安装量 / 安全审计 / 适配度），再落到 `.mini-agent/skills/`：优先用
+  raw.githubusercontent 直取原文，git clone 不通时不反复重试；改写 frontmatter
+  （description 必须单行）与工具名映射后写入，附来源行；只读正文、不执行夹带脚本、
+  不跳过审计
+- 真实 API 冒烟两场：① 检索 pdf 技能 → 只跑 `npx skills find` 并汇报候选与安装量，
+  首次撞上 PowerShell 执行策略（npx.ps1 被拦）自动改 `npx.cmd`（该坑已写进技能）；
+  ② 引入 anthropics/skills@pdf → skill_read → web_fetch 原文 → 改写落盘 → 复查，
+  产出 frontmatter 单行、工具名映射与来源行齐全
+- 测试 227 → 229（内置库三件套名单与正文非空；find-skills 描述单行、正文含检索/落盘/
+  来源三要素；补全清单含 find-skills）
+- **真机反馈修订（第一轮，375s/13 轮会话暴露）**：检索流改为「查本地（内置索引 +
+  工作区 + 其他 Agent 已装：.claude/.cursor/.agents/.codex 的 skills 目录）→ 一次
+  `npx -y skills find` → 汇总最多 10 条候选表、每行标来源、停下等用户选 → 只安装
+  用户确认点名的那个」；**铁律钉进正文：查找阶段只查找、不安装**，add/use 与
+  写入技能目录在用户确认前禁跑；确认预算钉为 shell 一次 + 落盘一次，其余全走
+  免审批读类工具；
+  真机踩坑入档三条：npx 首次运行弹装包确认（统一 `npx -y`）、web_fetch 8k 截断
+  （够写适配版主干，不为凑全文反复换姿势）、命令连拒即停不猜（当时模型连试四种
+  下载姿势把用户问烦）；并给出项目级 permissions.allow 免确认示例。
+  测试断言同步更新（用例数不变，仍 229）
+- **真机反馈修订（第二轮，截图定位三处）**：
+  ① 工具树并行结果回填错位（tui.py）——连续同工具批量调用时结果只回填末条待定项，
+  前几条只剩一个勾、参数全丢；改为 FIFO 对号入座（并行是「全部 tool_call 先到、
+  结果后到」的顺序）；
+  ② Markdown 表格渲染升级（markdown.py）——原先不画列对齐且整行读灰：现在整块缓冲、
+  见到分隔行确认真表格后按列宽对齐（超终端宽从最宽列收窄、单元格列内折行）、
+  表头加粗、单元格内行内样式解析、表格线等宽；凑不成真表格退回单行竖线样式；
+  **表格等结论内容不再读灰，DIM 只留给思考与工具过程**；
+  ③ find-skills 候选表加序号列，用户可直接回「装 2」按序号选择。
+  测试 229 → 234（工具树 FIFO 回填、表格对齐/列内折行/不读灰/无分隔行兜底、
+  序号契约）
+- **真机反馈修订（第三轮，三条）**：
+  ① 用户级技能目录（skills.py）：新增 `~/.mini-agent/skills/` 加载层，
+  合成顺序 内置 < 用户级 < 工作区 < 插件；Skill.origin 标来源，
+  /skills 列表给内置/用户级/插件打标；此前只有项目级目录，装到用户级
+  的技能其他项目根本加载不到；
+  ② find-skills 盘点补齐用户级——其他 Agent 的用户级技能目录
+  （~/.claude/skills 等）用一条 shell 一次盘点（被拒即跳过），不再默认跳过；
+  ③ 安装范围先问清：项目级（默认）/用户级（跨项目可用），回序号可一并说
+  （「装 2，用户级」）；npx 解析失败预案扩到 npx.cmd → cmd /c npx →
+  npm exec → web_fetch 站内搜索（nvm 环境提示用户 nvm use，不代改环境）。
+  测试 234 → 236（用户级加载与来源标、三级覆盖链、find-skills 用户级/安装范围契约）
+- **真机反馈修订（第四轮，两条）**：
+  ① 执行期可见性（loop.py + tui.py）：耗时工具（npx 首装 + 检索动辄 20-60s）
+  执行期间长时间无输出像卡死——loop 新增可选 console.tool_exec 钩子
+  （审批过后、真正执行前触发；单工具传工具名，批量传「N 个工具」），
+  Console 在 TTY 下原地转圈计时（`执行中… X.Xs`，0.2s 一帧），
+  任何下一条输出先停转清行；非终端/管道/测试零输出，SilentConsole 无
+  该钩子 getattr 兜底不受影响；
+  ② find-skills 检索命令过滤 CLI 的 █ 艺术字横幅（find 子命令无 --quiet 开关，
+  部分终端显示成乱码还吃几十行上下文）：PowerShell `| Where-Object { $_ -notmatch '█' }`、
+  bash `| grep -v '█'`，忘过滤时提示模型忽略横幅行。
+  测试 236 → 242（tool_exec 钩子三态：单工具/批量/无钩子；转圈 TTY 运行与清行、
+  非 TTY 静默、任意输出先停转）
 
 **v0.6.4（2026-12-13）**
 
@@ -466,8 +463,8 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.4`，tag 至 `v0.6.4`；
-  dev 在发版后另有若干纯文档提交，随下个功能版一起并回 main）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.5`，tag 至 `v0.6.5`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成
+

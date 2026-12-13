@@ -8,7 +8,7 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.5-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-242%20passing-brightgreen.svg)](#tests)
@@ -305,6 +305,30 @@ miniagent/
 
 > The changelog below is a summary of each release; the authoritative,
 > detailed log is in the Chinese [README.md](README.md#更新日志).
+
+### 0.6.5 (2026-12-13 · four rounds of real-usage feedback)
+
+- Third built-in fallback skill **find-skills**: when the local index can't cover
+  the task, check locally (builtin / workspace / other agents, project and user
+  level) → search skills.sh (`npx -y skills find`, with banner filtering and a
+  four-step fallback chain for Windows execution-policy issues) → present at
+  most 10 numbered candidates (source / installs / audits / fit) and **stop for
+  the user to pick** → install only the one the user names; iron rule: search
+  never installs; ask project (default) vs user scope before writing; verified
+  with two real-API smoke runs (candidate search, importing anthropics/skills@pdf)
+- **User-level skills directory** `~/.mini-agent/skills/` with merge order
+  builtin < user < workspace < plugins; `/skills` now tags each entry's origin
+- TUI fixes: parallel tool-tree results used to overwrite the last pending slot
+  (earlier calls showed only a checkmark) — now backfilled FIFO; Markdown tables
+  are block-buffered and column-aligned (cells wrap, header bold, inline styles
+  parsed), and tables/conclusions are no longer dimmed (DIM is only for
+  reasoning and tool activity)
+- **Execution visibility**: long-running tools now spin in place with a timer
+  (`执行中… X.Xs`, one frame per 0.2s); any next output stops the spinner and
+  clears the line; fully silent when not a terminal
+- Docs consistency sweep (deduped radar, architecture.md refreshed to actual
+  state, config tables completed in both READMEs); `.gitignore` gains `.temp/`;
+  tests 227 → 242
 
 ### 0.6.4 (2026-12-13)
 
