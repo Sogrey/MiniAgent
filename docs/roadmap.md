@@ -265,9 +265,11 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 > OpenClaw 风格临时参数（参考 OpenClaw 配置过程，未照抄）。以下是对照 OpenClaw 能力面
 > 后梳理的后续演进项，按需排期，不承诺版本：
 
-- [ ] **主备模型 fallbacks**（OpenClaw agents.defaults.model.primary + fallbacks）：
-      主模型超限/故障时自动切备用（429/5xx/余额不足触发），至少配 1 个备选——
-      这是 OpenClaw 教程里“稳定可用 vs 能跑”的分水岭
+- [x] **主备模型 fallbacks**（2026-12-13 落地，待随 v0.6.8 发版；OpenClaw agents.defaults.model.primary + fallbacks）：
+      每个请求从主模型起试，重试耗尽仍失败（429/5xx/402 超额/404/网络不通）自动按序切
+      备用（各有独立重试预算），401/403/400 不降级；配置顶层 fallbacks 数组（字符串 =
+      同厂商另一模型 / {provider, model} 跨厂商 / {base_url, api_key, model} 自定义端点），
+      厂商块内声明块级优先；REPL 启动横幅 + 切换通知，/provider 切厂商后备用重新解析
 - [ ] **anthropic 协议兼容**：--compatibility 增加 anthropic-messages 适配层
       （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
