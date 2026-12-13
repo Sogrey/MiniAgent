@@ -286,7 +286,9 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       唯一变量名、401/403 鉴权失败强制本步重输 Key（ProviderError 带 code）、
       模型步骤改为「选择默认模型（该 Key 下可用）」+（设为默认）尾标随光标移动；
       第四轮反馈：providers 落盘改为数组（每条带 id，多厂商预留、provider 单选生效，
-      旧对象形式兼容读取并在 --init 更新时自动迁移）
+      旧对象形式兼容读取并在 --init 更新时自动迁移）；
+      第五轮反馈：选已配置厂商先问「直接使用旧配置」——是 → 验证一次（不改文件，
+      通过即切 provider 开始对话，失败给转重配出口）；否 → 与新厂商同一套重配流程
 - [ ] **--auth-choice 兼容**：接收并忽略 OpenClaw 的 --auth-choice custom-api-key，
       脚本可直接复用；providerAuthEnvVars 声明式鉴权探测
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
