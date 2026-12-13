@@ -950,6 +950,23 @@ class SkillsTests(unittest.TestCase):
         with unittest.mock.patch.object(self.sk, "BUILTIN_SKILLS_DIR", self.env.workspace / "nowhere"):
             self.assertEqual(self.sk.load_skills(self.env.workspace), [])
 
+    def test_builtin_library_names_and_nonempty(self):
+        """内置库随包三件：find-skills / mcp-setup / skill-creator（索引名与描述齐全）。"""
+        builtin = self.sk.load_builtin_skills()
+        self.assertEqual([s.name for s in builtin], ["find-skills", "mcp-setup", "skill-creator"])
+        self.assertTrue(all(s.description and s.body for s in builtin))
+
+    def test_builtin_find_skills_guides_discovery(self):
+        """find-skills：索引描述单行、正文含检索/引入/来源三要素（外部技能入口）。"""
+        by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+        skill = by_name.get("find-skills")
+        self.assertIsNotNone(skill)
+        self.assertIn("skills.sh", skill.description)
+        self.assertNotIn("\n", skill.description)  # frontmatter 逐行取键值，折行会丢内容
+        self.assertIn("npx skills find", skill.body)
+        self.assertIn(".mini-agent/skills/", skill.body)
+        self.assertIn("来源：", skill.body)
+
     def test_load_and_defaults(self):
         self._put_skill("deploy", None, "部署到天翼 MaaS", "步骤一：…\n步骤二：…")
         by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
@@ -1177,8 +1194,9 @@ class ProjectPermissionTests(unittest.TestCase):
         # 无前缀：列全部技能
         matches_all, _ = completer.complete("/skill ", 7)
         all_names = {m[0].strip().split(" ")[-1] + " " for m in matches_all}
-        # v0.6.1：内置技能（skill-creator / mcp-setup）也进补全清单
-        self.assertTrue({"deploy ", "skill-creator ", "mcp-setup "} <= all_names)
+        # v0.6.1 起内置技能（skill-creator / mcp-setup）也进补全清单；
+        # find-skills 同一路径（load_skills 单点接入），一并断言
+        self.assertTrue({"deploy ", "skill-creator ", "mcp-setup ", "find-skills "} <= all_names)
         # 其他命令不受影响
         matches_cmd, _ = completer.complete("/ski", 4)
         self.assertTrue(any(m[0].startswith("/skills ") or m[0].startswith("/skill ") for m in matches_cmd))
