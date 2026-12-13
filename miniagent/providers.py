@@ -21,7 +21,15 @@ from dataclasses import dataclass
 
 
 class ProviderError(RuntimeError):
-    """模型列表拉取失败（网络/鉴权/响应格式），消息可直接展示给用户。"""
+    """端点请求失败（网络/鉴权/响应格式），消息可直接展示给用户。
+
+    code 携带 HTTP 状态码（鉴权 401/403 时 CLI 据此要求重新输入 Key）；
+    非网络错误为 None。
+    """
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -181,11 +189,14 @@ def fetch_models(base_url: str, api_key: str = "", timeout: float = 15.0) -> lis
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
-            detail = exc.read().decode("utf-8", "replace")[:800]
+            detail = exc.read().decode("utf-8", "replace").replace("\n", " ")[:300]
         except Exception:  # noqa: BLE001 - 诊断信息拿不到也不影响报错
             detail = ""
         hint = "（鉴权失败，检查 API Key）" if exc.code in (401, 403) else ""
-        raise ProviderError(f"HTTP {exc.code} {exc.reason}{hint}\n{detail}".strip()) from exc
+        raise ProviderError(
+            f"HTTP {exc.code} {exc.reason}{hint}" + (f"：{detail}" if detail else ""),
+            code=exc.code,
+        ) from exc
     except (urllib.error.URLError, socket.timeout) as exc:
         raise ProviderError(f"连接失败：{exc}（检查 base_url / 网络 / 代理）") from exc
     try:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import os
 import sys
@@ -54,30 +53,27 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _key_env_hint(provider_id: str) -> str:
-    """提示用的环境变量名：厂商专属在前，通用兑底在后，去重。"""
-    names: list[str] = []
+    """该厂商对应的唯一环境变量名（每家一个，不一次性列三个兑底变量）。
+
+    预设厂商用它自己的专属变量；自定义厂商兑底 MINIAGENT_API_KEY。
+    实际解析仍兼容 OPENAI_API_KEY（providers.resolve_provider_defaults），
+    这里只是提示文案选主名。
+    """
     preset = get_provider(provider_id)
-    if preset and preset.env_key:
-        names.append(preset.env_key)
-    for generic in ("MINIAGENT_API_KEY", "OPENAI_API_KEY"):
-        if generic not in names:
-            names.append(generic)
-    return " / ".join(names)
+    return preset.env_key if preset and preset.env_key else "MINIAGENT_API_KEY"
 
 
-def _prompt_api_key(keep: bool = False, env_hint: str = "MINIAGENT_API_KEY / OPENAI_API_KEY") -> str:
-    """读 Key：真终端不回显；管道/CI 退回普通 input（getpass 在管道下会卡控制台）。
+def _prompt_api_key(keep: str = "", env_hint: str = "MINIAGENT_API_KEY") -> str:
+    """读 Key（明文回显）。
 
-    keep=True 表示已有保存的 Key（回车保留，输入 - 清除）；留空则读环境变量，
-    提示里直接给出变量名（厂商专属优先），不留「走环境变量」这种猜谜。
+    2026-12-13 真机反馈：getpass 不回显没必要——Key 只在本机终端/文件里，
+    风险可控，回显反而便于确认是否粘错（鉴权失败重输的场景刚需）。
+    返回：非空 = 新 Key；"-" = 清除改走环境变量；空 = 保留已存（keep 非空）
+    或读环境变量 env_hint。
     """
     if keep:
-        tip = f"回车保留已存 Key，输入 - 清除；留空之外也可用环境变量 {env_hint}"
-    else:
-        tip = f"留空则读环境变量 {env_hint}"
-    if sys.stdin is not None and sys.stdin.isatty():
-        return getpass.getpass(f"API Key（{tip}，输入不回显）：").strip()
-    return input(f"API Key（{tip}）：").strip()
+        return input(f"API Key [{keep}]（回车保留 / - 清除改走环境变量 {env_hint} / 新值覆盖）：").strip()
+    return input(f"API Key（留空则用环境变量 {env_hint}）：").strip()
 
 
 def _choose_provider(current: str, configured: dict, raw: str) -> str:
@@ -167,29 +163,42 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         if not base:
             print("[init] base_url 必填，已取消。")
             return 1
-        raw_key = _prompt_api_key(keep=bool(saved_key), env_hint=_key_env_hint(pid))
-        if raw_key == "-":
-            key = ""
-        elif raw_key:
-            key = raw_key
-        else:
-            key = saved_key
+        # 验证与拉模型一体：Key 不对就在这一步重输（401/403），不再跳过去选模型
         models: list[str] = []
-        print(f"[init] 正在拉取 {base}/models …")
-        try:
-            models = fetch_models(base, key, timeout=10)
-            print(f"[init] 端点返回 {len(models)} 个模型")
-        except ProviderError as exc:
-            print(f"[init] 拉取失败（可手填模型 ID）：{exc}")
+        while True:
+            raw_key = _prompt_api_key(keep=saved_key, env_hint=_key_env_hint(pid))
+            if raw_key == "-":
+                key = ""
+            elif raw_key:
+                key = raw_key
+            else:
+                key = saved_key
+            print(f"[init] 正在连接 {base}/models 验证 Key 并获取可用模型清单 …")
+            try:
+                models = fetch_models(base, key, timeout=10)
+                print(f"[init] 验证通过：该 Key 下可用模型 {len(models)} 个")
+                break
+            except ProviderError as exc:
+                if exc.code in (401, 403):
+                    # 鉴权失败：Key 无效/无权限，必须重新配置，不允许带着坏 Key 继续往下走
+                    print(f"[init] 鉴权失败（HTTP {exc.code}）：Key 无效或无权限，请重新输入。")
+                    print("[init] （也可确认 Key 是否属于该厂商、base_url 是否写错；Ctrl-C 退出本次配置）")
+                    continue
+                # 非鉴权失败（网络/超时等）：不阻塞配置，退回预设建议 + 手填
+                print(f"[init] 拉取失败：{exc}")
+                print("[init] 跳过验证，改用预设建议（稍后可用 /model list 重新拉取）")
+                models = []
+                break
 
         choices = model_choices(models, preset.models if preset else ())
         model = ""
         if choices:
             if default_model and default_model not in choices:
-                # 当前配置的默认模型不在清单里：提到首位，回车即选它
+                # 当前配置的默认模型不在清单里：提到首位，光标停它上面，回车即保留
                 choices = [default_model] + choices
             cursor = choices.index(default_model) if default_model in choices else 0
-            result = select_from_list("选择模型", choices, None, default=cursor)
+            title = "选择默认模型（该 Key 下可用）" if models else "模型清单拉取失败——以下为预设建议"
+            result = select_from_list(title, choices, None, default=cursor, selected_suffix="（设为默认）")
             if result is None:
                 print("\n[init] 已取消，未写入。")
                 return 1
@@ -199,6 +208,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         if not model:
             print("[init] 模型 ID 必填，已取消。")
             return 1
+        print(f"[init] 默认模型：{model}；对话中可用 /model <ID> 随时切换，/model list 重新拉取清单。")
     except (EOFError, KeyboardInterrupt):
         print("\n[init] 已取消，未写入。")
         return 1
