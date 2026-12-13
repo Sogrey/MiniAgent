@@ -64,8 +64,10 @@ The installed command is `miniagent`; running from source with
 ### First-run configuration (pick one)
 
 ```bash
-miniagent --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleAI / DeepSeek / … / custom) → paste key →
-                   # pick a model from the endpoint's list; writes user-level ~/.mini-agent/config.json;
+miniagent --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleAI / DeepSeek / … / custom) →
+                   # paste key (echoed locally; on 401 the wizard asks again instead of proceeding) →
+                   # the models available under that key are listed; ↑/↓ to pick the default model
+                   # (switchable anytime in chat with /model); writes user-level ~/.mini-agent/config.json;
                    # re-run to configure more providers (previous ones are kept)
 ```
 

@@ -54,7 +54,9 @@ pip install git+https://github.com/Sogrey/MiniAgent
 ### 首次配置（三选一）
 
 ```bash
-miniagent --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key → 从端点拉取模型清单↑↓ 单选模型
+miniagent --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key（明文回显，
+                   # 401 鉴权失败自动要求重输，不会带病继续）→ 验证并列出该 Key 下可用模型，
+                   # ↑↓ 单选默认模型（对话中可再 /model 随时切换）
                    # 写入用户级 ~/.mini-agent/config.json，之后任意目录可用；可反复运行配置多家厂商
 ```
 

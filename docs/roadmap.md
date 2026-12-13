@@ -281,7 +281,10 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       （`miniagent/menu.py`：原地重绘、回车确认、Esc 取消、可直接键入序号/自定义 id，
       非终端自动退回编号输入）——对齐 OpenClaw onboard 体验；
       第二轮反馈修复：重绘漂移（上移序列混进换行）、超宽行截断防折行、
-      「已配置 · 回车沿用旧值」标注、环境变量名直出、选已配置厂商提示更新覆盖语义
+      「已配置 · 回车沿用旧值」标注、环境变量名直出、选已配置厂商提示更新覆盖语义；
+      第三轮反馈（向导定型）：Key 明文回显（弃 getpass）、环境变量提示只报该厂商
+      唯一变量名、401/403 鉴权失败强制本步重输 Key（ProviderError 带 code）、
+      模型步骤改为「选择默认模型（该 Key 下可用）」+（设为默认）尾标随光标移动
 - [ ] **--auth-choice 兼容**：接收并忽略 OpenClaw 的 --auth-choice custom-api-key，
       脚本可直接复用；providerAuthEnvVars 声明式鉴权探测
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
