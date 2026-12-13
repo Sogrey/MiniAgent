@@ -455,6 +455,37 @@ def _print_models(cfg: Config) -> int:
     return 0
 
 
+def _validate_config(cfg: Config) -> int:
+    """--config 显式指定时：开对话前先验证配置有效性（第八轮真机反馈）。
+
+    拉一次 GET /models：端点可达 + Key 有效顺带验证，模型清单回显。
+    - 缺 Key（远端端点）：拒绝启动，给可行动修复指引（与 require_api_key 同语义）；
+    - 401/403：Key 无效，拒绝启动；
+    - 网络/超时等非鉴权失败：不阻塞启动（可能是有意离线/本地调试），警告后放行；
+    返回 0 放行；1 拒绝启动。
+    """
+    local = "localhost" in cfg.base_url or "127.0.0.1" in cfg.base_url
+    env_hint = _key_env_hint(cfg.provider or "")
+    if not cfg.api_key and not local:
+        print(f"[config] 验证失败：该配置没有 API Key（厂商：{cfg.provider or '顶层字段'}），拒绝以无效配置启动。")
+        print(f"[config] 修复任选：设环境变量 {env_hint}；或 miniagent --init 重配；或在配置文件对应块里填 api_key")
+        return 1
+    print(f"[config] 验证配置：{cfg.base_url}/models …")
+    try:
+        models = fetch_models(cfg.base_url, cfg.api_key, timeout=10)
+    except ProviderError as exc:
+        if exc.code in (401, 403):
+            print(f"[config] 验证失败（HTTP {exc.code}）：Key 无效或无权限，拒绝以该配置启动。")
+            print(f"[config] 修复：miniagent --init 重配，或换 --config / --provider / 环境变量 {env_hint}")
+            return 1
+        print(f"[config] 端点暂不可达：{exc}")
+        print("[config] 不阻塞启动（可能是有意离线/本地调试）；对话首调用仍会报错。")
+        return 0
+    note = "" if not models or cfg.model in models else "（不在端点清单里，建议先 /model <ID> 切换）"
+    print(f"[config] 验证通过：{len(models)} 个模型可用 · 默认模型 {cfg.model}{note}")
+    return 0
+
+
 def make_session(cfg: Config, resume: str | None) -> Session:
     if resume:
         sid = latest(cfg.session_root) if resume == "latest" else resolve_session(cfg.session_root, resume)
@@ -519,6 +550,12 @@ def main(argv: list[str] | None = None) -> int:
             cfg.select_provider(args.provider)
         except ValueError as exc:
             raise SystemExit(f"[config] {exc}") from exc
+
+    # --config 显式指定：开对话前先验证配置有效性（第八轮真机反馈：
+    # 不然端点不通/Key 无效要到第一次对话才炸出来）；--list-models 本身就是验证，跳过
+    if args.config and not args.list_models:
+        if _validate_config(cfg) != 0:
+            return 1
 
     # --list-models：只拉清单，不进 REPL、不建会话
     if args.list_models:
