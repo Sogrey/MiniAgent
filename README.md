@@ -11,7 +11,7 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-229%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-234%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -216,7 +216,7 @@ description: 部署到指定环境
  | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、聊天框直输 `--resume`（确认后切换）、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐）；**输入 / 自动弹命令菜单 + 子序列模糊匹配**（/cst 命中 /cost，前缀优先） |
-| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
+| 渲染 | Markdown 标题/列表/引用/代码块/表格（整块缓冲、按列宽对齐、单元格折行）、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
 | **默认钩子** | 零配置验证回路：tests/ 下有测试时自动注入 Stop 钩子，模型宣布完成前跑全量测试（pytest 可用则 pytest，否则标准库 unittest），失败转拦截迫使继续修；有 ruff 配置且命令可用时，改写 .py 后即时 lint。`default_hooks` 三档控制，用户配置优先 |
@@ -232,7 +232,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-229 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
+234 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
 /自动审查门禁/子代理与审查者隔离/Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
 评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全（模糊匹配 + 自动弹菜单）、思考状态、工具树形合并、回车/换行键码翻译、
