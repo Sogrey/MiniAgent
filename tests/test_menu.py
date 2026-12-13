@@ -14,21 +14,27 @@ def _events(*pairs):
     return iter(list(pairs))
 
 
+_UNSET = object()
+
+
 class MenuLoopTests(unittest.TestCase):
     """注入键事件流驱动真终端循环（渲染走 redirect_stdout 捕获）。"""
 
     ITEMS = ["天翼AI（星辰 MaaS，推荐）", "DeepSeek", "Ollama（本地）"]
     DETAILS = ["https://api-maas.teleai.com.cn/v1 · Xing4.1-Preview", "https://api.deepseek.com/v1", "本地"]
 
-    def _select(self, events, default=0, items=None, details=None):
+    def _select(self, events, default=0, items=None, details=_UNSET, selected_suffix=""):
+        items = self.ITEMS if items is None else items
+        det = self.DETAILS if details is _UNSET else details
         out = io.StringIO()
         with redirect_stdout(out):
             result = select_from_list(
                 "选择厂商",
-                items or self.ITEMS,
-                details or self.DETAILS,
+                items,
+                det,
                 default=default,
                 reader=_events(*events),
+                selected_suffix=selected_suffix,
             )
         return result, out.getvalue()
 
@@ -82,7 +88,8 @@ class MenuLoopTests(unittest.TestCase):
     def test_redraw_moves_cursor_up_between_frames(self):
         _, out = self._select([("down", ""), ("enter", "")])
         self.assertIn("\x1b[", out)  # VT 重绘序列存在（上移 + 清行）
-        self.assertIn("▶", out)  # 光标标记
+        self.assertIn("●", out)  # 选中标记
+        self.assertIn("○", out)  # 未选中标记
 
     def test_redraw_cursor_up_not_followed_by_newline(self):
         """重绘漂移回归：上移序列后必须紧跟 \\r 清行，不能被 join 进去跟一个换行。
@@ -96,7 +103,7 @@ class MenuLoopTests(unittest.TestCase):
         self.assertNotIn("\x1b[8A\n", out)
 
     def test_long_lines_truncated_to_terminal_width(self):
-        """超宽行截断：折行会让块高超出 2n+2，重绘同样漂移。"""
+        """超宽行截断：折行会让块高超出预期，重绘同样漂移。"""
         from miniagent import theme
 
         items = ["很长的厂商名" * 20]
@@ -106,6 +113,28 @@ class MenuLoopTests(unittest.TestCase):
         width = theme.terminal_width()
         for line in out.splitlines():
             self.assertLessEqual(theme.display_width(line), width, f"行超宽会折行漂移: {line[:40]}…")
+
+    def test_selected_suffix_follows_cursor(self):
+        """选中尾标（如（设为默认））只出现在光标行，且随 ↑↓ 同步移动（真机反馈）。"""
+        result, out = self._select(
+            [("down", ""), ("enter", "")],
+            items=["deepseek-chat", "deepseek-reasoner", "deepseek-coder"],
+            details=None,
+            selected_suffix="（设为默认）",
+        )
+        self.assertEqual(result, 1)
+        frames = out.split("\x1b[5A")  # 无详情：3 项 × 1 行 + 标题 + 底部提示 = 5 行
+        self.assertIn("●  1. deepseek-chat（设为默认）", frames[0])
+        self.assertIn("○  2. deepseek-reasoner", frames[0])
+        self.assertIn("●  2. deepseek-reasoner（设为默认）", frames[1])  # 尾标随光标下移
+        self.assertIn("○  1. deepseek-chat", frames[1])
+        self.assertNotIn("deepseek-chat（设为默认）", frames[1])  # 旧行尾标已摘除
+
+    def test_no_details_one_line_per_item(self):
+        """无详情行：每项一行，重绘上移按实际行数算（不再固定 2n+2）。"""
+        _, out = self._select([("down", ""), ("enter", "")], details=None)
+        self.assertIn("\x1b[5A", out)  # 3 项 × 1 行 + 2
+        self.assertNotIn("\x1b[8A", out)  # 不是旧的 2n+2
 
     def test_empty_items_returns_none(self):
         self.assertIsNone(select_from_list("空", [], reader=_events()))
@@ -264,33 +293,88 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.assertIn("环境变量 TELEAI_API_KEY", out)  # 菜单详情直接给变量名
         self.assertIn("环境变量 DEEPSEEK_API_KEY", out)
 
+    def test_model_step_lists_available_and_marks_default(self):
+        """模型步骤：列出该 Key 下可用模型，「（设为默认）」标在光标行（非终端退路同样标注）。"""
+        code, out = self._init(["y", "2", "", ""])  # deepseek，拉到两个模型，回车取默认
+        self.assertEqual(code, 0)
+        self.assertIn("选择默认模型（该 Key 下可用）", out)
+        self.assertIn("●  1. deepseek-chat（设为默认）", out)
+        self.assertIn("○  2. deepseek-reasoner", out)
+        self.assertIn("/model <ID> 随时切换", out)  # 收尾提示会话内可换模型
+
     def test_rechoosing_configured_provider_states_update_semantics(self):
         code, out = self._init(["y", "2", "", ""])  # 选 2（deepseek，已配置）→ 更新
         self.assertEqual(code, 0)
         self.assertIn("已有配置，本次为更新", out)
         self.assertIn("回车沿用旧值，输入新值即覆盖", out)
 
-    def test_key_prompt_names_env_vars(self):
+    def test_key_prompt_plaintext_and_single_env_var(self):
+        """Key 明文回显（不再 getpass），提示只给该厂商唯一环境变量名，不堆三个。"""
         calls = {}
 
         def fake_input(prompt=""):
             calls["prompt"] = prompt
             return ""
 
-        import types
-
         from miniagent import cli
 
-        # 强制走非 TTY 的 input 退路（测试环境的 stdin 可能是真控制台，getpass 会卡住等输入）
-        fake_stdin = types.SimpleNamespace(isatty=lambda: False)
-        with patch("miniagent.cli.sys.stdin", fake_stdin), \
-             patch("builtins.input", side_effect=fake_input):
-            cli._prompt_api_key(keep=False, env_hint="TELEAI_API_KEY / MINIAGENT_API_KEY")
-        self.assertIn("TELEAI_API_KEY", calls["prompt"])
+        with patch("builtins.input", side_effect=fake_input):
+            fresh = cli._prompt_api_key(keep="", env_hint="DEEPSEEK_API_KEY")
+        self.assertEqual(fresh, "")
+        self.assertIn("留空则用环境变量 DEEPSEEK_API_KEY", calls["prompt"])
+        self.assertNotIn("MINIAGENT_API_KEY", calls["prompt"])  # 每家厂商一个名字，不混列
 
-    def test_key_env_hint_dedupes(self):
+        with patch("builtins.input", side_effect=fake_input):
+            cli._prompt_api_key(keep="sk-old", env_hint="DEEPSEEK_API_KEY")
+        self.assertIn("[sk-old]", calls["prompt"])  # 已存 Key 明文可见，回退语义清楚
+        self.assertIn("-", calls["prompt"])
+
+    def test_key_env_hint_single_name_per_provider(self):
         from miniagent import cli
 
-        self.assertEqual(cli._key_env_hint("teleai"), "TELEAI_API_KEY / MINIAGENT_API_KEY / OPENAI_API_KEY")
-        self.assertEqual(cli._key_env_hint("openai"), "OPENAI_API_KEY / MINIAGENT_API_KEY")  # 去重
-        self.assertEqual(cli._key_env_hint("my-custom"), "MINIAGENT_API_KEY / OPENAI_API_KEY")
+        self.assertEqual(cli._key_env_hint("teleai"), "TELEAI_API_KEY")
+        self.assertEqual(cli._key_env_hint("deepseek"), "DEEPSEEK_API_KEY")
+        self.assertEqual(cli._key_env_hint("openai"), "OPENAI_API_KEY")  # 它的专属变量
+        self.assertEqual(cli._key_env_hint("my-custom"), "MINIAGENT_API_KEY")  # 自定义兑底
+
+    def test_auth_failure_requires_reentry_not_skip(self):
+        """真机反馈：401 必须重新输入 Key，不允许带着坏 Key 跳到选模型一步。"""
+        from miniagent import cli
+        from miniagent.providers import ProviderError
+
+        out = io.StringIO()
+        inputs = ["y", "2", "", "sk-bad", "sk-good", ""]  # 更新→deepseek→base 默认→坏 Key→重输好 Key→模型默认
+        with patch("builtins.input", side_effect=inputs), \
+             patch("miniagent.cli.fetch_models", side_effect=[
+                 ProviderError("HTTP 401 Authorization Required（鉴权失败，检查 API Key）", code=401),
+                 ["deepseek-chat", "deepseek-reasoner"],
+             ]), \
+             redirect_stdout(out):
+            # _prompt_api_key 走真实实现（连 input 一起被序列化驱动），保留明文提示可测
+            code = cli.init_config(home=self.home)
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("鉴权失败（HTTP 401）", text)
+        self.assertIn("请重新输入", text)
+        self.assertIn("验证通过", text)  # 第二次 Key 通过后才进入模型列表
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["providers"]["deepseek"]["api_key"], "sk-good")  # 坏 Key 没被写盘
+
+    def test_non_auth_failure_still_allows_proceed(self):
+        """网络类失败不卡死：跳过验证走预设建议（与鉴权失败区分开）。"""
+        from miniagent import cli
+        from miniagent.providers import ProviderError
+
+        out = io.StringIO()
+        inputs = ["y", "2", "", "", ""]  # 更新→deepseek→base 默认→Key 留空（保留 sk-old）→模型默认
+        with patch("builtins.input", side_effect=inputs), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
+             redirect_stdout(out):
+            code = cli.init_config(home=self.home)
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("拉取失败", text)
+        self.assertIn("预设建议", text)
+        self.assertIn("（设为默认）", text)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["providers"]["deepseek"]["api_key"], "sk-old")  # 留空沿用旧值
