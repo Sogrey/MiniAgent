@@ -1094,6 +1094,64 @@ class SkillReadToolTests(unittest.TestCase):
         self.assertTrue(any("技能不存在" in t and "deploy" in t for t in tool_msgs), tool_msgs)
 
 
+class ToolExecHookTests(unittest.TestCase):
+    """执行期可见性：loop 在审批过后、真正执行前回调 console.tool_exec。
+
+    真机反馈：npx 首装 + 检索动辄 20-60s，终端长时间无输出像卡死；
+    Console 据此在执行期间原地转圈计时。无该钩子的控制台（SilentConsole、
+    管道模式）不受影响。
+    """
+
+    class ExecConsole(SilentConsole):
+        def __init__(self):
+            self.execs = []
+
+        def tool_exec(self, name):
+            self.execs.append(name)
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _loop(self, script, console):
+        return AgentLoop(
+            self.env.cfg, FakeLLM(script), self.env.session,
+            Approver(auto=True, console=SilentConsole()), console,
+        )
+
+    def test_single_tool_fires_with_tool_label(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        console = self.ExecConsole()
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"text": "完成"},
+        ], console)
+        loop.run("读一下")
+        self.assertEqual(console.execs, ["read_file"])
+
+    def test_parallel_batch_fires_with_count_label(self):
+        for n in ("a.py", "b.py"):
+            (self.env.workspace / n).write_text("x = 1\n", encoding="utf-8")
+        console = self.ExecConsole()
+        loop = self._loop([
+            {"calls": [("read_file", {"path": "a.py"}), ("read_file", {"path": "b.py"})]},
+            {"text": "完成"},
+        ], console)
+        loop.run("读两个")
+        self.assertEqual(console.execs, ["2 个工具"])
+
+    def test_console_without_hook_is_untouched(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"text": "完成"},
+        ], SilentConsole())
+        answer = loop.run("读一下")  # 无 tool_exec 属性：getattr 兜底，不炸
+        self.assertIn("完成", answer)
+
+
 class ProjectPermissionTests(unittest.TestCase):
     """项目级权限规则：.mini-agent/settings.json 的 permissions.allow / deny。"""
 
