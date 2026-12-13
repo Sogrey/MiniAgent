@@ -29,12 +29,22 @@ def _make_root(tmp: Path) -> Path:
 
 
 def _rmtree_force(path: Path) -> None:
-    """Windows 下 .git 只读对象文件会阻断 rmtree；chmod 后用原始函数重试。"""
-    def _on_error(func, p, _exc):
-        os.chmod(p, stat.S_IWRITE)
-        func(p)  # func 是 rmtree 原本要调的 os.remove / os.rmdir
-
-    shutil.rmtree(path, onerror=_on_error)
+    """Windows 下 .git 只读对象 + 删除延迟会让单次 rmtree 失败：清只读属性后重试三次。"""
+    for _attempt in range(3):
+        try:
+            shutil.rmtree(path)
+            return
+        except OSError:
+            for child in path.rglob("*"):
+                try:
+                    os.chmod(child, stat.S_IWRITE)
+                except OSError:
+                    pass
+            try:
+                os.chmod(path, stat.S_IWRITE)
+            except OSError:
+                pass
+    shutil.rmtree(path, ignore_errors=True)  # 最后兜底：漏删留系统清，不让 tearDown 崩
 
 
 class ReleaseVersionTests(unittest.TestCase):

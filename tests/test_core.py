@@ -826,6 +826,49 @@ class LoopTests(unittest.TestCase):
         text = memory.read_memory(self.env.workspace)
         self.assertEqual(text.count("pnpm"), 1)
 
+    def test_memory_normalized_dedupe(self):
+        """归一化去重（③）：同一条记忆换日期/空白/大小写仍认得出。"""
+        memory.append_to_memory(self.env.workspace, "构建必须用 pnpm")
+        note = memory.append_to_memory(self.env.workspace, "构建 必须用  PNPM")
+        self.assertIn("跳过", note)
+        text = memory.read_memory(self.env.workspace)
+        self.assertEqual(text.count("pnpm"), 1)
+
+    def test_memory_cap_evicts_oldest(self):
+        """条数上限（③）：超过 MEMORY_MAX_ITEMS 从最老的开始淘汰。"""
+        old_limit = memory.MEMORY_MAX_ITEMS
+        memory.MEMORY_MAX_ITEMS = 5
+        try:
+            for i in range(7):
+                memory.append_to_memory(self.env.workspace, f"要点第 {i} 号：独有内容 {i}")
+            text = memory.read_memory(self.env.workspace)
+            self.assertNotIn("要点第 0 号", text)  # 最老的被淘汰
+            self.assertNotIn("要点第 1 号", text)
+            self.assertIn("要点第 6 号", text)
+        finally:
+            memory.MEMORY_MAX_ITEMS = old_limit
+
+    def test_memory_forget(self):
+        memory.append_to_memory(self.env.workspace, "部署脚本在 scripts/deploy.py")
+        memory.append_to_memory(self.env.workspace, "测试必须用 pnpm")
+        note = memory.forget_memory(self.env.workspace, "deploy")
+        self.assertIn("已删除 1 条", note)
+        text = memory.read_memory(self.env.workspace)
+        self.assertNotIn("deploy.py", text)
+        self.assertIn("pnpm", text)
+        self.assertIn("没有包含", memory.forget_memory(self.env.workspace, "不存在词"))
+
+    def test_prune_logs_removes_expired(self):
+        """过期日志清理（③）：非日期命名的文件不动。"""
+        logs = memory.log_dir(self.env.workspace)
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "2020-01-01.md").write_text("过期", encoding="utf-8")
+        (logs / "notes.md").write_text("非日期命名，不动", encoding="utf-8")
+        removed = memory.prune_logs(self.env.workspace, retention_days=30)
+        self.assertEqual(removed, 1)
+        self.assertFalse((logs / "2020-01-01.md").exists())
+        self.assertTrue((logs / "notes.md").exists())
+
     def test_trivial_session_is_not_logged(self):
         """纯闲聊会话（无工具、无任务）不写日志。"""
         chatter = [
