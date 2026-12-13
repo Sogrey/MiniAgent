@@ -12,7 +12,7 @@ from . import __version__ as VERSION
 from . import commands, context, filecommands, memory, theme, tools
 from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
-from .llm import LLMClient
+from .llm import FallbackTarget, LLMClient
 from .loop import AgentLoop, Approver
 from .menu import select_from_list
 from .providers import (
@@ -576,6 +576,14 @@ def main(argv: list[str] | None = None) -> int:
         return code
 
 
+def _fallback_targets(cfg: Config) -> list[FallbackTarget]:
+    """把 cfg.fallbacks 解析成 LLMClient 的备用目标列表（v0.6.8 主备模型）。"""
+    return [
+        FallbackTarget(base_url=t["base_url"], api_key=t["api_key"], model=t["model"])
+        for t in cfg.resolved_fallbacks()
+    ]
+
+
 def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None]:
     """跑一个会话的完整 REPL。返回 (退出码, 待恢复的新会话 ID)。"""
     session = make_session(cfg, resume)
@@ -592,6 +600,13 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     color = not args.no_color and theme.supports_color()
     console = Console(color=color)
     approver = Approver(auto=cfg.auto_approve, console=console)
+    llm.fallbacks = _fallback_targets(cfg)
+    if cfg.fallbacks:
+        names = "、".join(t.label for t in llm.fallbacks) or "（无有效备用）"
+        console.hook_hint(f"[fallback] 已启用主备模型，备用：{names}")
+    llm.on_fallback = lambda frm, to, reason: console.hook_hint(
+        f"[fallback] 主模型 {frm} 调用失败（{reason}），切换备用 {to}"
+    )
     loop = AgentLoop(cfg, llm, session, approver, console)
     session_log = memory.SessionLog(cfg.workspace, session.id)
 
@@ -863,7 +878,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 return True
             cfg.model = name
             llm.model = name
-            console.info(f"模型已切换为 {name}（本会话生效）")
+            console.info(f"模型已切换为 {name}（本会话生效；备用模型不变）")
             return True
 
         if command.name == "/provider":
@@ -875,6 +890,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                     llm.base_url = cfg.base_url.rstrip("/")
                     llm.api_key = cfg.api_key
                     llm.model = cfg.model
+                    llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
                 return True
             try:
                 display = cfg.select_provider(arg)
@@ -884,6 +900,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             llm.base_url = cfg.base_url.rstrip("/")
             llm.api_key = cfg.api_key
             llm.model = cfg.model
+            llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
             key_hint = ""
             if not cfg.api_key and "localhost" not in cfg.base_url and "127.0.0.1" not in cfg.base_url:
                 key_hint = "\n" + theme.sgr(theme.YELLOW, "  该厂商暂无 Key：miniagent --init 配置或设环境变量，否则调用会鉴权失败")

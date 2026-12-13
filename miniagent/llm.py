@@ -2,6 +2,8 @@
 
 之所以不引 openai-sdk：这是一个"从零实现"的教学/工程骨架，
 把协议层摊开写清楚，换任何 OpenAI 兼容网关只改 base_url 即可。
+主备模型 fallbacks（v0.6.8）：主模型重试耗尽仍失败（429/5xx/超额/网络不通），
+自动按序切备用目标重试；备用由 config.fallbacks 声明，解析见 Config.resolved_fallbacks。
 """
 from __future__ import annotations
 
@@ -9,13 +11,51 @@ import json
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Iterator
+from typing import Iterator, Callable
 
 
 class LLMError(RuntimeError):
     pass
+
+
+@dataclass
+class FallbackTarget:
+    """主备模型的一个目标：端点 + Key + 模型；label 用于切换通知与日志。"""
+
+    base_url: str
+    api_key: str
+    model: str
+    label: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.label:
+            host = urllib.parse.urlsplit(self.base_url).netloc or self.base_url
+            self.label = f"{self.model} @ {host}"
+
+
+class LLMHTTPError(LLMError):
+    """带 HTTP 状态码的模型调用失败（fallback 触发判定用）。
+
+    服务端 error.message 提取进首行——切换通知与最终报错都能直接看到原因。
+    """
+
+    def __init__(self, code: int, reason: str, detail: str = "") -> None:
+        server_msg = ""
+        if detail:
+            try:
+                server_msg = str((json.loads(detail).get("error") or {}).get("message") or "")[:200]
+            except Exception:  # noqa: BLE001
+                server_msg = ""
+        first = f"HTTP {code} {reason}" + (f": {server_msg}" if server_msg else "")
+        super().__init__(first + (f"\n{detail}" if detail else ""))
+        self.code = code
+
+
+class LLMNetworkError(LLMError):
+    """网络类失败（连接拒绝/DNS/超时）——一律值得试备用。"""
 
 
 @dataclass
@@ -28,6 +68,9 @@ class LLMResponse:
 
 
 class LLMClient:
+    # 这些失败值得试备用：限流/服务端故障/超额（402）/端点或模型不存在（404）/超时
+    FALLBACK_CODES = {402, 404, 408, 429, 500, 502, 503, 504, 529}
+
     def __init__(
         self,
         base_url: str,
@@ -36,6 +79,8 @@ class LLMClient:
         temperature: float = 0.1,
         timeout: int = 120,
         max_retries: int = 2,
+        fallbacks: list["FallbackTarget"] | None = None,
+        on_fallback: Callable[[str, str, str], None] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -43,6 +88,10 @@ class LLMClient:
         self.temperature = temperature
         self.timeout = timeout
         self.max_retries = max_retries
+        # 主备模型：每个请求都从主模型起试，失败才按序降级（请求级 fallback，非粘性切换）
+        self.fallbacks: list[FallbackTarget] = list(fallbacks or [])
+        # 切换通知（UI 可视化）：fn(from_label, to_label, reason)
+        self.on_fallback = on_fallback
 
     # ---------- 对外接口 ----------
 
@@ -130,17 +179,17 @@ class LLMClient:
 
     # ---------- 传输层 ----------
 
-    def _headers(self) -> dict:
+    def _headers(self, api_key: str) -> dict:
         return {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Accept": "text/event-stream",
             "User-Agent": "miniagent/0.1",
         }
 
-    def _payload(self, messages: list[dict], tools: list[dict] | None, stream: bool) -> bytes:
+    def _payload(self, messages: list[dict], tools: list[dict] | None, stream: bool, model: str) -> bytes:
         payload: dict = {
-            "model": self.model,
+            "model": model,
             "messages": messages,
             "temperature": self.temperature,
             "stream": stream,
@@ -153,11 +202,39 @@ class LLMClient:
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
     def _post(self, messages: list[dict], tools: list[dict] | None, stream: bool):
-        url = f"{self.base_url}/chat/completions"
-        body = self._payload(messages, tools, stream)
+        """主模型优先，失败且值得 fallback 时按序切备用（v0.6.8）。
+
+        主目标先走完 max_retries 轮同端点重试，仍失败才降级；备用同样有
+        独立的重试预算。鉴权失败（401/403）与参数错误（400）不降级——
+        换模型救不了坏 Key/坏请求。
+        """
+        targets = [FallbackTarget(self.base_url, self.api_key, self.model)] + list(self.fallbacks)
+        last_error: LLMError | None = None
+        for idx, target in enumerate(targets):
+            try:
+                return self._post_target(messages, tools, stream, target)
+            except LLMError as exc:
+                last_error = exc
+                if idx >= len(targets) - 1 or not self._fallback_worthy(exc):
+                    raise
+                if self.on_fallback:
+                    self.on_fallback(targets[idx].label, targets[idx + 1].label, str(exc).splitlines()[0])
+        raise last_error or LLMError("未知错误")
+
+    @staticmethod
+    def _fallback_worthy(exc: LLMError) -> bool:
+        if isinstance(exc, LLMNetworkError):
+            return True
+        code = getattr(exc, "code", None)
+        return isinstance(code, int) and code in LLMClient.FALLBACK_CODES
+
+    def _post_target(self, messages: list[dict], tools: list[dict] | None, stream: bool, target: "FallbackTarget"):
+        url = f"{target.base_url}/chat/completions"
+        body = self._payload(messages, tools, stream, target.model)
+        headers = self._headers(target.api_key)
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
-            req = urllib.request.Request(url, data=body, headers=self._headers(), method="POST")
+            req = urllib.request.Request(url, data=body, headers=headers, method="POST")
             try:
                 return urllib.request.urlopen(req, timeout=self.timeout)
             except urllib.error.HTTPError as exc:
@@ -166,13 +243,13 @@ class LLMClient:
                     detail = exc.read().decode("utf-8", "replace")[:1200]
                 except Exception:  # noqa: BLE001
                     pass
-                last_error = LLMError(f"HTTP {exc.code} {exc.reason}\n{detail}")
+                last_error = LLMHTTPError(exc.code, str(exc.reason), detail)
                 if exc.code in (408, 429, 500, 502, 503, 504) and attempt < self.max_retries:
                     time.sleep(1.5 * (attempt + 1))
                     continue
                 raise last_error from exc
             except (urllib.error.URLError, socket.timeout) as exc:
-                last_error = LLMError(f"网络错误: {exc}")
+                last_error = LLMNetworkError(f"网络错误: {exc}")
                 if attempt < self.max_retries:
                     time.sleep(1.5 * (attempt + 1))
                     continue

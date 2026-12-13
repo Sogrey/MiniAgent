@@ -81,6 +81,10 @@ class Config:
     # 厂商预留（v0.6.6）：provider = 当前生效的厂商 id；providers = 多厂商配置块
     provider: str = ""
     providers: dict = field(default_factory=dict)
+    # 主备模型（v0.6.8）：主模型限流/故障/超额时按序降级；条目 = 字符串（同厂商另一模型）
+    # 或 {"provider": "deepseek", "model": "deepseek-chat"}（跨厂商）或
+    # {"base_url":..., "api_key":..., "model":...}（自定义端点直填）
+    fallbacks: list = field(default_factory=list)
     temperature: float = 0.1
     timeout: int = 120
 
@@ -217,6 +221,15 @@ class Config:
                 provider_id = ""
         data["provider"] = provider_id
 
+        # 主备模型（v0.6.8）：顶层 fallbacks 打底，当前厂商块内声明则块级优先
+        block_fb = blocks.get(provider_id, {}).get("fallbacks") if provider_id else None
+        raw_fb = data.get("fallbacks") if block_fb is None else block_fb
+        if raw_fb is None:
+            raw_fb = []
+        if not isinstance(raw_fb, list):
+            raise SystemExit("fallbacks 必须是数组（条目 = 字符串 或 {provider, model} 或 {base_url, api_key, model}）")
+        data["fallbacks"] = raw_fb
+
         data.update({k: v for k, v in (overrides or {}).items() if v is not None})
 
         known = cls.__dataclass_fields__
@@ -228,6 +241,8 @@ class Config:
         cfg.provider = str(cfg.provider or "").strip()
         # providers 归一成 {id: block}（内存统一 dict；落盘数组带 id，旧对象形式兼容读取）
         cfg.providers = providers_to_map(cfg.providers)
+        if not isinstance(cfg.fallbacks, list):
+            cfg.fallbacks = [cfg.fallbacks]
         cfg.workspace = workspace
         cfg.temperature = float(cfg.temperature)
         cfg.max_turns = int(cfg.max_turns)
@@ -285,6 +300,54 @@ class Config:
         elif not same_target:
             self.api_key = ""
         return preset.name if preset else pid
+
+    def resolved_fallbacks(self) -> list[dict]:
+        """把 fallbacks 配置解析成具体目标（llm.FallbackTarget 的输入，dict 形式）。
+
+        条目三种写法：
+        - 字符串：当前厂商的另一模型（同端点同 Key）；
+        - {"provider": pid, "model": mid}：跨厂商，端点与 Key 按该厂商块/预设解析；
+        - {"base_url":..., "api_key":..., "model":...}：自定义端点直填。
+        无效条目（厂商未知/缺模型/缺端点）跳过并打印警告——一条坏配置不拖垮启动；
+        去重（端点+模型）并去掉与主模型相同的条目。块 > 厂商专属 env > 通用 env 的
+        Key 解析与运行时一致。
+        """
+        targets: list[dict] = []
+        for i, entry in enumerate(self.fallbacks or []):
+            if isinstance(entry, str):
+                targets.append({"base_url": self.base_url, "api_key": self.api_key, "model": entry.strip()})
+                continue
+            if not isinstance(entry, dict):
+                print(f"[config] 提示：fallbacks[{i}] 不是字符串或对象，已跳过")
+                continue
+            pid = str(entry.get("provider") or "").strip()
+            model = str(entry.get("model") or "").strip()
+            if pid:
+                preset = get_provider(pid)
+                block = self.providers.get(pid) or {}
+                if block is None and preset is None:
+                    print(f"[config] 提示：fallbacks[{i}] 的厂商 '{pid}' 未定义，已跳过")
+                    continue
+                defaults = resolve_provider_defaults(pid, block, os.environ)
+                base_url = str(entry.get("base_url") or defaults["base_url"] or "").strip()
+                api_key = str(entry.get("api_key") or defaults["api_key"] or "").strip()
+            else:
+                base_url = str(entry.get("base_url") or "").strip()
+                api_key = str(entry.get("api_key") or "").strip()
+            if not model or not base_url:
+                print(f"[config] 提示：fallbacks[{i}] 缺 model 或 base_url，已跳过")
+                continue
+            targets.append({"base_url": base_url, "api_key": api_key, "model": model})
+        # 去重 + 去掉与主模型完全相同的条目（那不是备用，是重试）
+        seen: set[tuple[str, str]] = {(self.base_url.rstrip("/"), self.model)}
+        unique: list[dict] = []
+        for t in targets:
+            key = (t["base_url"].rstrip("/"), t["model"])
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(t)
+        return unique
 
     def require_api_key(self) -> str:
         if self.api_key:
