@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.6**（2026-12-13，用户级配置查找链 + 模型厂商配置：10 厂商预设/providers 多厂商预留/--init 向导//models 拉取/OpenClaw 风格临时参数）
-> 代码规模：实现 ~6,500 行 + 测试 ~3,750 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，277 个离线用例全绿
+> 基准版本：**v0.6.7**（2026-12-13，真机反馈五轮：终端单选菜单 + 向导定型/providers 数组化/已配置厂商路径/Key 环境变量兑底修复//provider 交互切换/--config 启动验证/长列表视口滚动）
+> 代码规模：实现 ~6,700 行 + 测试 ~4,200 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，336 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,7 +28,7 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   277 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   336 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -79,26 +79,27 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.6 实测）
+## 模块与行数（v0.6.7 实测）
 
 ```
 miniagent/
   loop.py         555 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁   ← 编排心脏
   tools.py        622 行  13 个工具 + JSON Schema
-  cli.py          754 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截
+  cli.py          1,110 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
   editor.py       586 行  输入框（边框、原始键事件、补全、历史、软折行）
   mcp.py          553 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
   session.py      309 行  JSONL 事件日志、快照、检查点、列表/fork
   tui.py          273 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
   hooks.py        270 行  生命周期钩子（5 事件、退出码语义、零开销）
-  config.py       267 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  config.py       304 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
   policy.py       266 行  权限决策、路径沙箱、项目级规则、危险命令分级
   memory.py       239 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
-  providers.py    225 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
+  providers.py    296 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
   plugins.py      227 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
   markdown.py     217 行  流式 Markdown 渲染
   theme.py        211 行  颜色、CJK 宽字符、折行、路径中间省略
   context.py      193 行  token 估算、截断、压缩、协议清理
+  menu.py         289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
   commands.py     163 行  斜杠命令表与补全（子序列模糊匹配）
   llm.py          167 行  OpenAI 兼容客户端（SSE / tool_calls）
   skills.py       124 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
@@ -108,10 +109,27 @@ miniagent/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 121 / `test_providers.py` 25 / `test_tui.py` 53 / `test_hooks.py` 37 /
-`test_phase1.py` 16 / `test_evals.py` 16 / `test_editor_screen.py` 9，共 277 用例。
+测试：`test_core.py` 121 / `test_providers.py` 41 / `test_tui.py` 53 / `test_menu.py` 43 /
+`test_hooks.py` 37 / `test_phase1.py` 16 / `test_evals.py` 16 / `test_editor_screen.py` 9，共 336 用例。
 
 ## 已交付（按版本）
+
+**v0.6.7（2026-12-13 · 真机反馈五轮）**
+
+- **终端单选菜单**（新 `menu.py`）：↑↓ 移动、回车确认、Esc 取消、键入序号/自定义 id；
+  非终端退回编号输入；修重绘漂移与超宽截断
+- **向导定型**：Key 明文回显；环境变量提示只报该厂商唯一变量名；401/403 强制本步重输；
+  模型步骤「选择默认模型（该 Key 下可用）」+（设为默认）尾标；删进门确认
+- **providers 数组化**：落盘每条带 id，多厂商预留；旧对象形式兼容读取、--init 自动迁移
+- **已配置厂商路径**：菜单标【已配置】/【当前生效】；先问「直接使用旧配置？」验证一次
+  即切 provider（坏 Key 转重配出口），否则同套重配流程
+- **Key 环境变量兑底修复**：-/留空后验证真的用环境变量（值不落盘）；提示标「已检测到」
+- **/provider 无参交互切换**：已配置选默认模型即切换（坏 Key 转重配、网络失败沿用默认），
+  未配置现场配置后直接用；写用户级配置并本会话生效
+- **--config 启动验证**：缺 Key/401/403 拒绝启动给修复指引；网络失败警告放行；本地免 Key
+- **长列表视口滚动**：模型菜单 max_view=8，光标始终可见、上下「… 还有 N 项」提示；
+  帧高恒定防残影（列表超高滚动残墨重影的根因修复）
+- 测试 277 → 336（menu 43 例新增，providers 25 → 41）
 
 **v0.6.6（2026-12-13 · 打包 A 阶段 + 模型厂商配置）**
 
@@ -478,7 +496,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 质量基线
 
-- 277 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 336 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
@@ -488,7 +506,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.6`，tag 至 `v0.6.6`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.7`，tag 至 `v0.6.7`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成

@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.6-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-277%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-336%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -350,10 +350,37 @@ miniagent/
   highlight.py 代码块语法高亮
   editor.py    输入框（边框、原始键事件、补全菜单、历史、软折行）
   commands.py  斜杠命令表与补全
-  menu.py     终端单选菜单（↑↓/回车/Esc；非终端退回编号输入）
+   menu.py     终端单选菜单（↑↓/回车/Esc/视口滚动；非终端退回编号输入）
 ```
 
 ## 更新日志
+
+### 0.6.7（2026-12-13 · 真机反馈五轮 · 向导定型与厂商切换交互）
+
+- **终端单选菜单**（新增 `menu.py`）：--init 厂商/模型选择支持 ↑↓ 移动、回车确认、
+  Esc 取消、直接键入序号/自定义 id；非终端自动退回编号输入；修重绘漂移
+  （上移序列被换行压回）与超宽行截断
+- **向导定型**：Key 改明文回显（便于确认是否粘错）；提示只报该厂商唯一环境变量名；
+  **401/403 鉴权失败强制本步重输 Key**，不再带着坏 Key 跳到选模型；模型步骤改为
+  「选择默认模型（该 Key 下可用）」，`（设为默认）`尾标随光标移动；删进门确认
+  （已有配置直接进厂商菜单）
+- **providers 落盘改为数组**（每条带 id，多厂商预留）；旧对象形式兼容读取，
+  --init 更新时自动迁移
+- **已配置厂商路径**：菜单标【已配置】/【已配置 · 当前生效】；选已配置厂商先问
+  「直接使用旧配置？」——是则验证一次（GET /models，通过即切 provider 开始对话，
+  坏 Key 给转重配出口），否则与新厂商同一套重配流程
+- **Key 环境变量兑底修复**：输入 `-` 清除/留空后，验证一步真的用环境变量
+  （厂商专属 env > 通用 env，值不落盘）；环境变量已配置时提示标出「已检测到」
+- **`/provider` 无参交互式切换**：↑↓ 菜单选厂商——已配置拉清单选默认模型即切换
+  （坏 Key 转现场重配，网络失败沿用默认模型），未配置现场配置后直接用；
+  结果写用户级配置并本会话生效
+- **`--config` 启动前验证配置有效性**：拉一次 GET /models——缺 Key/401/403 拒绝
+  启动并给修复指引，网络类失败警告放行，本地端点免 Key，默认模型不在清单给
+  /model 提示
+- **长列表视口滚动**：模型菜单只渲染窗口内 8 项，光标移出窗口自动滚动
+  （上下「… 还有 N 项」提示，选中项始终可见）；帧高恒定防残影（列表超高时
+  旧帧残墨重影的根因修复）
+- 测试 277 → 336（menu 43 例 + providers +16 + core/hooks 等同步）
 
 ### 0.6.6（2026-12-13 · 打包 A 阶段 + 模型厂商配置）
 

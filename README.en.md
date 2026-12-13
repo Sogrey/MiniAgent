@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.6-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-277%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-336%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -388,10 +388,40 @@ miniagent/
   highlight.py Code-block syntax highlighting
   editor.py    Input box (borders, raw key events, completion menu, history, soft wrap)
   commands.py  Slash command table and completion
-  menu.py     Terminal single-select menu (↑/↓/Enter/Esc; falls back to numbered input when non-TTY)
+  menu.py     Terminal single-select menu (↑/↓/Enter/Esc/viewport scroll; falls back to numbered input when non-TTY)
 ```
 
 ## Changelog
+
+### 0.6.7 (2026-12-13 · five rounds of real-usage feedback · wizard finalization & provider switching)
+
+- Terminal single-select menu (new `menu.py`): --init provider/model choices support ↑/↓ move,
+  Enter confirm, Esc cancel, typing an index or custom id directly; non-TTY falls back to numbered
+  input; fixed redraw drift and over-wide line truncation
+- Wizard finalized: keys are echoed in plain text (easy to spot paste errors); prompts show only the
+  provider's single env var name; **401/403 auth failures force re-entering the key on the spot**;
+  model step became "pick the default model (available under this key)" with a cursor-following
+  `(default)` suffix; removed the redundant entry confirmation
+- `providers` on disk is now an array (one entry per provider with an `id`); legacy object form is
+  read compatibly and migrated automatically on --init updates
+- Configured-provider path: menu marks【configured】/【configured · active】; picking a configured
+  provider first offers "use existing config?" — yes verifies once via GET /models (pass = switch and
+  start chatting; bad key offers a reconfigure exit), no walks the same reconfiguration flow as a new
+  provider
+- Env-var fallback fix: after `-` (clear) or an empty key, the verification step actually uses the
+  environment variable (provider-specific env > generic env, never written to disk); prompts show
+  "detected" when the env var is set
+- `/provider` with no argument is now an interactive switcher: pick a provider from the same ↑/↓
+  menu — configured ones fetch the list, pick a default model and switch immediately (bad key offers
+  on-the-spot reconfiguration; network failure reuses the stored default model), unconfigured ones go
+  through the same wizard and switch right after; results persist to the user-level config
+- `--config` validates the config before starting a conversation: one GET /models — missing key /
+  401 / 403 refuse to start with fix hints, network failures warn but proceed, local endpoints need no
+  key, and a default model missing from the list gets a `/model` hint
+- Viewport scrolling for long lists: model menus render only 8 items around the cursor, scrolling
+  automatically with "… N more above/below" hints so the selection always stays visible; constant
+  frame height fixes the ghosting caused by menus taller than the terminal
+- Tests 277 → 336
 
 ### 0.6.6 (2026-12-13 · packaging phase A + model providers)
 
