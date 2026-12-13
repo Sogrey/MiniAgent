@@ -6,7 +6,7 @@
 
 ```
 evals/
-  tasks/*.json       任务题（id/category/prompt/fixture/check）——共 30 题；v0.5.5
+  tasks/*.json       任务题（id/category/prompt/fixture/check）——共 32 题；v0.5.5
                      起新题可携带生态面 fixture（.mini-agent/ 下的 settings/
                      skills/memory：MCP 服务器、权限规则、技能、长期记忆都能进沙箱）
   run.py             runner（e2e 真实 API / --offline 确定性判定的跳过）
@@ -166,3 +166,5 @@ e2e 评测依赖真实模型采样，单次通过率有 ±1 题的天然波动�
   剔除 review 提示对照仍同挂，确认为题目问题非代码回归。修订为语义判定：签名带参 +
   list_users 调用方联动后运行时行为正确（shell_ok）。启示：判定要验"做对了"，
   不要钉死"怎么做"；多义实现风格用 files contains 前缀 + 运行时断言组合
+
+> AI生成

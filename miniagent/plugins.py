@@ -168,7 +168,7 @@ def merged_skills(workspace: Path, plugins: list[Plugin]) -> list[skills.Skill]:
             text = path.read_text(encoding="utf-8", errors="replace")
             name, description, _ = skills._parse_frontmatter(text)
             skill_name = name or path.parent.name
-            by_name[skill_name] = skills.Skill(name=skill_name, description=description, path=path)
+            by_name[skill_name] = skills.Skill(name=skill_name, description=description, path=path, origin="插件")
     return [by_name[k] for k in sorted(by_name)]
 
 
@@ -267,3 +267,4 @@ def summary(plugins: list[Plugin]) -> str:
         content = f"（{'、'.join(bits)}）" if bits else ""
         lines.append(f"- {plugin.name}{content}{desc}")
     return "\n".join(lines)
+

@@ -3,7 +3,8 @@
 设计取舍：
 - 逐行渲染。模型按 token 流式输出，行是天然的安全边界；半行先在缓冲区里等换行，
   这样不会出现"渲染了一半的加粗"。
-- 不做完整 Markdown 解析（不画表格线、不处理嵌套列表），只处理终端里影响可读性的部分。
+- 表格是例外：整块缓冲，见到分隔行确认真表格后按列宽对齐渲染（单元格可折行，
+  超终端宽时从最宽的列开始收）；结论性内容用正常亮度，不读灰。
 - 所有宽度计算走 theme.display_width，CJK 按 2 列，因此中文折行与悬挂缩进是对的。
 """
 from __future__ import annotations
@@ -66,6 +67,9 @@ class MarkdownRenderer:
         self._fence = False
         self._lang = ""
         self._last_blank = True
+        # 表格块缓冲：等整块到齐再按列宽对齐渲染；_table_sep 见到分隔行才认它是真表格
+        self._table: list[list[str]] | None = None
+        self._table_sep = False
 
     # ---------- 对外 ----------
 
@@ -81,12 +85,18 @@ class MarkdownRenderer:
         if self._buf:
             line, self._buf = self._buf, ""
             self._line(line)
+        if self._table is not None:  # 消息在表格中途结束：把已到手的行先印出来
+            table, sep = self._table, self._table_sep
+            self._table, self._table_sep = None, False
+            self._render_table(table, sep)
 
     def reset(self) -> None:
         self._buf = ""
         self._fence = False
         self._lang = ""
         self._last_blank = True
+        self._table = None
+        self._table_sep = False
 
     # ---------- 内部 ----------
 
@@ -113,11 +123,32 @@ class MarkdownRenderer:
 
         fence = _FENCE.match(line)
         if fence:
+            if self._table is not None:  # 表格后紧跟代码块：先把表印了
+                table, sep = self._table, self._table_sep
+                self._table, self._table_sep = None, False
+                self._render_table(table, sep)
             self._fence = True
             self._lang = fence.group(1)
             self._blank()
             self._out(theme.sgr(theme.GREY, "  ┌─ " + (self._lang or "code")))
             return
+
+        # 表格行：进块缓冲；非表格行到达时把整块对齐渲染再继续处理本行
+        if line.lstrip().startswith("|"):
+            stripped = line.strip()
+            if _TABLE_SEP.match(stripped):
+                if self._table is not None:
+                    self._table_sep = True
+                return  # 孤立的分隔行直接丢弃
+            if self._table is None:
+                self._table = []
+                self._table_sep = False
+            self._table.append([c.strip() for c in stripped.strip("|").split("|")])
+            return
+        if self._table is not None:
+            table, sep = self._table, self._table_sep
+            self._table, self._table_sep = None, False
+            self._render_table(table, sep)
 
         if not line.strip():
             self._blank()
@@ -168,20 +199,47 @@ class MarkdownRenderer:
                 self._out(prefix + theme.paint(chunk))
             return
 
-        # 表格：不画列对齐（流式下做不到），但把竖线换成制表符里的竖线，去掉分隔行
-        if line.lstrip().startswith("|"):
-            if _TABLE_SEP.match(line.strip()):
-                return
-            body = line.strip().strip("|").replace("|", " │ ")
-            for prefix, chunk in theme.wrap_tokens(
-                [(body, theme.DIM)], self.width, "  ", "  "
-            ):
-                self._out(prefix + theme.paint(chunk))
-            return
+        # 表格：交给块缓冲统一对齐渲染（见 _render_table）
 
         tokens = parse_inline(line.strip())
         for prefix, chunk in theme.wrap_tokens(tokens, self.width):
             self._out(prefix + theme.paint(chunk))
+
+    # ---------- 表格 ----------
+
+    def _render_table(self, rows: list[list[str]], sep: bool) -> None:
+        """整块表格渲染。真表格（有分隔行）：按列对齐 + 单元格折行 + 正常亮度 +
+        行内样式；凑不成表格：退回单行竖线样式，同样正常亮度（结论不读灰）。"""
+        if not sep or len(rows) < 2:
+            for cells in rows:
+                tokens = parse_inline(" │ ".join(cells))
+                for prefix, chunk in theme.wrap_tokens(tokens, self.width, "  ", "  "):
+                    self._out(prefix + theme.paint(chunk))
+            return
+
+        self._blank()
+        n = max(len(r) for r in rows)
+        rows = [r + [""] * (n - len(r)) for r in rows]
+        widths = [max(theme.display_width(r[i]) for r in rows) for i in range(n)]
+        room = self.width - 4 - 3 * (n - 1)
+        while sum(widths) > room and max(widths) > 8:  # 超终端宽就从最宽的列开始收
+            widths[widths.index(max(widths))] -= 1
+        rule = "  " + theme.sgr(theme.GREY, "─┼─".join("─" * w for w in widths))
+        for idx, row in enumerate(rows):
+            base = theme.BOLD if idx == 0 else ()
+            columns = [theme.wrap_tokens(parse_inline(cell, base), w) for cell, w in zip(row, widths)]
+            for v in range(max(len(c) for c in columns)):
+                parts = []
+                for i, col in enumerate(columns):
+                    toks = list(col[v][1]) if v < len(col) else []
+                    gap = widths[i] - sum(theme.char_width(t) for t, _ in toks)
+                    if gap > 0:
+                        toks.append((" " * gap, ()))
+                    parts.append(theme.paint(toks))
+                self._out("  " + theme.sgr(theme.GREY, " │ ").join(parts))
+            if idx == 0:
+                self._out(rule)
+        self._blank()
 
     def _code_line(self, line: str) -> None:
         gutter = theme.sgr(theme.GREY, "  │ ")

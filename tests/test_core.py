@@ -950,6 +950,62 @@ class SkillsTests(unittest.TestCase):
         with unittest.mock.patch.object(self.sk, "BUILTIN_SKILLS_DIR", self.env.workspace / "nowhere"):
             self.assertEqual(self.sk.load_skills(self.env.workspace), [])
 
+    def test_user_level_skills_visible_and_tagged(self):
+        """用户级 ~/.mini-agent/skills（真机反馈补齐）：可见、origin 标「用户级」、
+        同名时用户级胜过内置。"""
+        home = self.env.workspace / "fake-home" / ".mini-agent" / "skills"
+        for name, desc, body in [
+            ("global-guide", "用户级技能", "全局正文"),
+            ("mcp-setup", "用户级覆盖内置", "我改过的接入流程"),
+        ]:
+            d = home / name
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}", encoding="utf-8")
+        with unittest.mock.patch.object(self.sk, "USER_SKILLS_DIR", home):
+            by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+            self.assertEqual(by_name["global-guide"].origin, "用户级")
+            self.assertIn("全局正文", by_name["global-guide"].body)
+            self.assertEqual(by_name["mcp-setup"].description, "用户级覆盖内置")  # 用户级胜内置
+            self.assertEqual(by_name["skill-creator"].origin, "内置")
+
+    def test_workspace_overrides_user_level(self):
+        """同名三级覆盖链：工作区 > 用户级 > 内置。"""
+        home = self.env.workspace / "fake-home" / ".mini-agent" / "skills"
+        d = home / "global-guide"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(
+            "---\nname: global-guide\ndescription: 用户级版本\n---\n\nx", encoding="utf-8")
+        self._put_skill("demo", "global-guide", "工作区版本", "本地正文")
+        with unittest.mock.patch.object(self.sk, "USER_SKILLS_DIR", home):
+            by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+            self.assertEqual(by_name["global-guide"].description, "工作区版本")
+            self.assertEqual(by_name["global-guide"].origin, "工作区")
+
+    def test_builtin_library_names_and_nonempty(self):
+        """内置库随包三件：find-skills / mcp-setup / skill-creator（索引名与描述齐全）。"""
+        builtin = self.sk.load_builtin_skills()
+        self.assertEqual([s.name for s in builtin], ["find-skills", "mcp-setup", "skill-creator"])
+        self.assertTrue(all(s.description and s.body for s in builtin))
+
+    def test_builtin_find_skills_guides_discovery(self):
+        """find-skills：描述单行；正文钉四步契约——npx -y 检索、其他 Agent 目录盘点、
+        Top10 汇总表、落盘路径与来源行（真机反馈修订后的最小确认流）。"""
+        by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+        skill = by_name.get("find-skills")
+        self.assertIsNotNone(skill)
+        self.assertIn("skills.sh", skill.description)
+        self.assertNotIn("\n", skill.description)  # frontmatter 逐行取键值，折行会丢内容
+        self.assertIn("npx -y skills find", skill.body)  # -y 跳过 npx 首次装包确认
+        self.assertIn("只查找，不安装", skill.body)  # 铁律：查找阶段禁 add/use，用户确认后才装
+        self.assertIn(".claude/skills/", skill.body)  # 先盘点其他 Agent 已装技能
+        self.assertIn("~/.mini-agent/skills", skill.body)  # 用户级也在盘点与安装范围里
+        self.assertIn("安装范围", skill.body)  # 项目级/用户级先问清，默认项目级
+        self.assertIn("最多 10 条", skill.body)  # 候选表汇总后等用户选，不擅自引入
+        self.assertIn("序号", skill.body)  # 首列序号：用户可直接回「装 2」选择
+        self.assertIn(".mini-agent/skills/", skill.body)
+        self.assertIn("来源：", skill.body)
+
     def test_load_and_defaults(self):
         self._put_skill("deploy", None, "部署到天翼 MaaS", "步骤一：…\n步骤二：…")
         by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
@@ -1036,6 +1092,64 @@ class SkillReadToolTests(unittest.TestCase):
         loop.run("测试")
         tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
         self.assertTrue(any("技能不存在" in t and "deploy" in t for t in tool_msgs), tool_msgs)
+
+
+class ToolExecHookTests(unittest.TestCase):
+    """执行期可见性：loop 在审批过后、真正执行前回调 console.tool_exec。
+
+    真机反馈：npx 首装 + 检索动辄 20-60s，终端长时间无输出像卡死；
+    Console 据此在执行期间原地转圈计时。无该钩子的控制台（SilentConsole、
+    管道模式）不受影响。
+    """
+
+    class ExecConsole(SilentConsole):
+        def __init__(self):
+            self.execs = []
+
+        def tool_exec(self, name):
+            self.execs.append(name)
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _loop(self, script, console):
+        return AgentLoop(
+            self.env.cfg, FakeLLM(script), self.env.session,
+            Approver(auto=True, console=SilentConsole()), console,
+        )
+
+    def test_single_tool_fires_with_tool_label(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        console = self.ExecConsole()
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"text": "完成"},
+        ], console)
+        loop.run("读一下")
+        self.assertEqual(console.execs, ["read_file"])
+
+    def test_parallel_batch_fires_with_count_label(self):
+        for n in ("a.py", "b.py"):
+            (self.env.workspace / n).write_text("x = 1\n", encoding="utf-8")
+        console = self.ExecConsole()
+        loop = self._loop([
+            {"calls": [("read_file", {"path": "a.py"}), ("read_file", {"path": "b.py"})]},
+            {"text": "完成"},
+        ], console)
+        loop.run("读两个")
+        self.assertEqual(console.execs, ["2 个工具"])
+
+    def test_console_without_hook_is_untouched(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"text": "完成"},
+        ], SilentConsole())
+        answer = loop.run("读一下")  # 无 tool_exec 属性：getattr 兜底，不炸
+        self.assertIn("完成", answer)
 
 
 class ProjectPermissionTests(unittest.TestCase):
@@ -1177,8 +1291,9 @@ class ProjectPermissionTests(unittest.TestCase):
         # 无前缀：列全部技能
         matches_all, _ = completer.complete("/skill ", 7)
         all_names = {m[0].strip().split(" ")[-1] + " " for m in matches_all}
-        # v0.6.1：内置技能（skill-creator / mcp-setup）也进补全清单
-        self.assertTrue({"deploy ", "skill-creator ", "mcp-setup "} <= all_names)
+        # v0.6.1 起内置技能（skill-creator / mcp-setup）也进补全清单；
+        # find-skills 同一路径（load_skills 单点接入），一并断言
+        self.assertTrue({"deploy ", "skill-creator ", "mcp-setup ", "find-skills "} <= all_names)
         # 其他命令不受影响
         matches_cmd, _ = completer.complete("/ski", 4)
         self.assertTrue(any(m[0].startswith("/skills ") or m[0].startswith("/skill ") for m in matches_cmd))

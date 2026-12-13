@@ -4,6 +4,7 @@ config.json
 # agent 运行时数据：会话、检查点、跨对话记忆、临时文件
 .mini-agent/
 .agent/
+.temp/
 
 # Python
 __pycache__/

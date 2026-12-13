@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import sys
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -167,6 +168,27 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(out.count("● Bash"), 1)
         self.assertIn("3 passed", out)
 
+    def test_parallel_results_backfill_in_order(self):
+        """并行调用（全部 tool_call 先到、结果后到）按 FIFO 对号入座。
+
+        真机踩坑：之前只回填末条待定项，前几次调用的记录只剩一个勾，
+        参数与结果全部丢失。
+        """
+        out = self._run_tools([
+            ("web_fetch", "web_fetch  https://a"),
+            ("web_fetch", "web_fetch  https://b"),
+            ("web_fetch", "web_fetch  https://c"),
+            (True, "r-a"),
+            (True, "r-b"),
+            (True, "r-c"),
+        ])
+        self.assertIn("× 3", out)
+        branches = [l for l in out.splitlines() if l.strip().startswith(("├", "└"))]
+        self.assertEqual(len(branches), 3, out)
+        self.assertIn("r-a", branches[0])
+        self.assertIn("r-b", branches[1])
+        self.assertIn("r-c", branches[2])
+
 
 class WidthTests(unittest.TestCase):
     def test_cjk_counts_two_columns(self):
@@ -246,12 +268,105 @@ class MarkdownTests(unittest.TestCase):
         self.assertFalse(any("---" in line for line in out))
         self.assertTrue(any("1" in line for line in out))
 
+    def test_table_renders_aligned_and_inline_styled(self):
+        """真表格（带分隔行）整块缓冲后按列对齐：所有行等显示宽、
+        单元格里的行内样式（加粗/代码）也解析，不再裸露源码。"""
+        out = self.render(
+            "| 候选 | 来源 |\n"
+            "|---|---|\n"
+            "| **pptx** | anthropics |\n"
+            "| guizang | `op7418` |\n",
+            width=40,
+        )
+        joined = "\n".join(out)
+        self.assertNotIn("**", joined)  # 行内加粗已解析
+        self.assertNotIn("`", joined)   # 行内代码已解析
+        self.assertFalse(any("---" in l for l in out))
+        self.assertTrue(any("pptx" in l and "anthropics" in l for l in out))
+        lines = [l for l in out if l.strip()]
+        self.assertGreater(len(lines), 1)
+        widths = {theme.display_width(l) for l in lines}
+        self.assertEqual(len(widths), 1, lines)  # 列对齐：表头/数据/分隔线等宽
+
+    def test_table_wide_cells_wrap_within_columns(self):
+        """超宽单元格在列内折行，不破坏列对齐，也不超出终端宽。"""
+        out = self.render(
+            "| 名 | 说明 |\n"
+            "|---|---|\n"
+            "| a | 这是一段很长很长的中文说明用来验证列内折行 |\n",
+            width=24,
+        )
+        for line in out:
+            self.assertLessEqual(theme.display_width(line), 24, line)
+        self.assertTrue(any("这是一段" in line for line in out))
+
+    def test_table_is_not_dimmed(self):
+        """表格是结论主体：不允许 DIM（浅灰只留给思考与工具过程）。"""
+        theme.configure(True)
+        self.addCleanup(theme.configure, False)
+        if not theme.enabled():  # NO_COLOR 环境下颜色被关，无从验证
+            self.skipTest("环境中设置了 NO_COLOR")
+        out = self.render("| a | b |\n|---|---|\n| 1 | 2 |\n", width=30)
+        joined = "\n".join(out)
+        self.assertNotIn("\x1b[2m", joined)
+        self.assertIn("1", joined)
+
+    def test_table_without_separator_falls_back_readable(self):
+        """凑不成真表格（没有分隔行）：退回单行竖线样式，正常亮度。"""
+        out = self.render("| a | b |\n| c | d |\n", width=30)
+        joined = "\n".join(out)
+        self.assertIn("a", joined)
+        self.assertIn("│", joined)
+        self.assertFalse(any("---" in line for line in out))
+
     def test_partial_line_waits_for_newline(self):
         renderer = markdown.MarkdownRenderer(self.lines.append, width=50)
         renderer.feed("**未完成")
         self.assertEqual(self.lines, [])
         renderer.feed("的强调**\n")
         self.assertNotIn("**", "\n".join(self.lines))
+
+
+class ExecSpinnerTests(unittest.TestCase):
+    """执行期转圈：TTY 下耗时工具原地显示「执行中… X.Xs」，下一条输出前清行。"""
+
+    def test_tty_spinner_runs_and_clears_on_result(self):
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console._tty = True  # 模拟终端：转圈写 sys.stdout（此处已重定向到 StringIO）
+        with redirect_stdout(buffer):
+            console.tool_exec("run_shell")
+            time.sleep(0.55)  # 0.2s 一帧，至少转起来两圈
+            console.tool_result(True, "3 passed")
+        out = buffer.getvalue()
+        self.assertIn("Bash 执行中…", out)
+        self.assertIn("0.", out)  # 计时在走
+        self.assertIn("\r\x1b[K", out)  # 停止时清行让位
+        self.assertIn("3 passed", out)
+
+    def test_non_tty_spinner_is_silent(self):
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            console = Console(color=False, footer=False)  # 非 TTY：零输出
+            console.tool_exec("run_shell")
+            time.sleep(0.3)
+            console.tool_result(True, "3 passed")
+        out = buffer.getvalue()
+        self.assertNotIn("执行中", out)
+        self.assertIn("3 passed", out)
+
+    def test_any_output_stops_spinner_first(self):
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console._tty = True
+        with redirect_stdout(buffer):
+            console.tool_exec("web_fetch")
+            time.sleep(0.45)
+            console.text("正文来了")
+            console.text_end()
+        out = buffer.getvalue()
+        self.assertIn("web_fetch 执行中…", out)
+        self.assertNotIn("执行中…\x1b[K正文", out.replace("\r", ""))  # 转圈已清行，正文不粘行
 
 
 class CommandTests(unittest.TestCase):

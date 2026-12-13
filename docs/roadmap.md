@@ -255,5 +255,60 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.2 | 2026-12-13 | 可用性补位：/mcp 斜杠命令（列服务器 + 指定服务器执行 + Tab 补全）；输入框提示行右侧工作区路径（中间省略）；测试 208 → 216 |
 | v0.6.3 | 2026-12-13 | 补全体验：输入 / 自动弹命令菜单 + 子序列模糊匹配（前缀优先）；修复 mypy 真跑用例全量偶发失败（陈旧缓存命中，拨后 mtime）；测试 216 → 226 |
 | v0.6.4 | 2026-12-13 | 实测反馈修复：聊天框 --resume 就地拦截（不再发给模型瞎忙）+ 切换前二次确认；CLI 启动参数直接恢复；测试 226 → 227 |
+| v0.6.5 | 2026-12-13 | 真机反馈四轮：内置 find-skills（skills.sh 检索/评估/适配引入；Top10 序号候选表、铁律只查找不安装、项目级/用户级安装范围）；用户级技能目录 ~/.mini-agent/skills（内置 < 用户级 < 工作区 < 插件，/skills 标来源）；TUI 工具树并行结果 FIFO 修复 + Markdown 表格列对齐渲染（结论不读灰）+ 执行期转圈计时；真实 API 冒烟两场；测试 227 → 242 |
+
+## 待办：打包分发准备（包名待定，不设版本号）
+
+> 背景（2026-12-13 讨论）：打包骨架已可用（wheel 109KB 实测生成，入口 + 内置技能均打进包），
+> 阻塞项是**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单，
+> 命名定稿后按 A → B → C 顺序推进。
+
+### 命名现状（2026-12-13 查证，发布前需复核）
+
+| 名字 | PyPI | npm | 备注 |
+| --- | --- | --- | --- |
+| `miniagent` | 已占用（v0.0.28） | 已占用 | 直接排除 |
+| `mini-agent` | 空闲 | 空闲 | 当前首选候选 |
+| `miniagent-cli` / `miniagent-cli-ai` | 空闲 | — | 备选 |
+
+原则：发行名与命令名可以不一致（如发行 `mini-agent`、命令 `miniagent`），README 需明写。
+
+### A. 最小可分发（不依赖任何账号，命名定稿即可做）
+
+- [ ] 配置查找链补齐（**阻塞项**）：查找顺序加入 `~/.miniagent/config.json` 用户级配置，
+      优先级 工作区 `config.json` > 用户级 > 旧 `.agent/config.json` 回退；
+      全局安装后在任意目录可启动，缺 key 时给出首启引导（提示 env / 交互式 init）
+- [ ] 发版检查单技能（可挂 `.mini-agent/skills/`）：版本号同步、`python -m pytest`、
+      wheel 构建 + 附件 sha256、README 徽章版本核对
+- [ ] README 增「安装」段：`uv tool install git+https://github.com/Sogrey/MiniAgent`
+      （过渡渠道，零账号成本）+ 权限模型/密钥只在本地/无遥测的信任说明 +
+      `--yes` 自动批准风险提示
+- [ ] 墙内安装文档：清华/阿里 PyPI 镜像一行命令
+
+### B. 正式上架 PyPI（主路径）
+
+- [ ] 注册 PyPI 账号 + 仓库 Trusted Publishing（OIDC，仓库不存 token）；
+      同步注册 TestPyPI 做发布演练
+- [ ] 元数据补齐（当前 METADATA 几乎为空）：`readme`、`license`、classifiers
+      （3.10+、零依赖、CLI）、`[project.urls]`（Homepage/Source/Issues）、keywords
+- [ ] 版本号单一来源：`dynamic = ["version"]` 从 `miniagent/__init__.py` 取，
+      终结 pyproject 与 `__init__.py` 双处 bump
+- [ ] `.github/workflows/release.yml`：`on: push: tags: ['v*']`，
+      job 顺序 pytest → build(wheel+sdist) → TestPyPI（首次演练）→ PyPI →
+      GitHub Release 挂二进制 + sha256
+- [ ] TestPyPI 完整演练一次（`uvx --index-url` 试装真实 wheel），元数据无误再上正式
+- [ ] 抢名字：包名定稿当日注册发布（PyPI 不可删只可 yank）
+
+### C. 扩大覆盖（PyPI 稳定后再做）
+
+- [ ] 三平台单文件二进制（PyInstaller；Windows 未签名 exe 易误报，先只挂 GitHub Release）
+- [ ] npm 包装（`npx mini-agent` 下载二进制；postinstall + 平台矩阵维护成本高，缓做）
+- [ ] Scoop manifest / Winget（Windows 包管理体验）
+- [ ] Docker：**不做**（TUI + 改本地仓库场景不适合容器化）
+
+### 决策待定项
+
+- 命名：发行名候选 `mini-agent`（两平台均空闲），最终由苏朝恒拍板
+- 首发版本号：0.7.0（延续 minor 节奏）还是 1.0.0（对外承诺语义稳定），待定
 
 > AI生成

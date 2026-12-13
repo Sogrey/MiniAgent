@@ -1,16 +1,26 @@
-# MiniAgent
+<div align="center">
 
-[![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#更新日志)
+# 🤖 MiniAgent
+
+**MiniAgent — 一个零第三方依赖的命令行编程智能体骨架。**
+
+Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TUI · MCP / Skills / Hooks / Plugins / 三级记忆
+
+[English](README.en.md) | [简体中文](README.md)
+
+[![version](https://img.shields.io/badge/version-0.6.5-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-227%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-242%20passing-brightgreen.svg)](#测试)
 
-一个**零第三方依赖**的命令行编程智能体骨架，用来把「Agent 编程」的内核拆开看：
-Agent Loop、工具层（ACI）、上下文压缩、权限沙箱、会话检查点。
+</div>
 
-它不是产品，而是一块可以改的实验田：把模型换成任意 OpenAI 兼容端点（天翼 MaaS、
-DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成你所在领域的工具，就能验证
-「领域 Agent」的编排假设。
+---
+
+MiniAgent 把「Agent 编程」的内核拆开看：Agent Loop、工具层（ACI）、上下文压缩、
+权限沙箱、会话检查点。它不是产品，而是一块可以改的实验田：把模型换成任意
+OpenAI 兼容端点（天翼 MaaS、DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成
+你所在领域的工具，就能验证「领域 Agent」的编排假设。
 
 终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（回车发送、
 Ctrl/Shift+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
@@ -51,7 +61,7 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 ```
 
 > `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
-> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.agent/sessions/`。
+> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.mini-agent/sessions/`。
 
 ### 配置项一览
 
@@ -72,11 +82,15 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 | `auto_approve` | false | 自动批准写入与普通命令（高风险命令仍逐次确认）；`--yes` |
 | `read_only` | false | 只读/计划模式，禁止写入与修改命令；`--plan` |
 | `deny_globs` | 见样例 | 敏感路径规则，命中的读取/写入直接硬拒绝 |
-| `session_root` | .agent/sessions | 会话数据目录（相对路径基于工作区） |
+| `session_root` | .mini-agent/sessions | 会话数据目录（相对路径基于工作区） |
 | `subagent_enabled` | true | 允许主代理用 `task` 派只读子代理 |
 | `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
 | `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
+| `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
+| `auto_review_files` | 3 | 触发审查门禁的改动文件数阈值 |
+| `mcp_enabled` | true | MCP 外部服务器总开关（服务器列表在工作区 `.mini-agent/settings.json`） |
+| `mcp_call_timeout` | 60 | 单次 MCP 调用超时（秒） |
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
@@ -193,7 +207,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task**（共 12 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
@@ -202,14 +216,14 @@ description: 部署到指定环境
  | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、聊天框直输 `--resume`（确认后切换）、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐）；**输入 / 自动弹命令菜单 + 子序列模糊匹配**（/cst 命中 /cost，前缀优先） |
-| 渲染 | Markdown 标题/列表/引用/代码块、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└） |
+| 渲染 | Markdown 标题/列表/引用/代码块/表格（整块缓冲、按列宽对齐、单元格折行）、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└）、耗时工具执行期原地转圈计时（`执行中… X.Xs`，结果到来清行；非终端零输出） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
 | **默认钩子** | 零配置验证回路：tests/ 下有测试时自动注入 Stop 钩子，模型宣布完成前跑全量测试（pytest 可用则 pytest，否则标准库 unittest），失败转拦截迫使继续修；有 ruff 配置且命令可用时，改写 .py 后即时 lint。`default_hooks` 三档控制，用户配置优先 |
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
 | **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
-| **Skills** | `.mini-agent/skills/<名字>/SKILL.md` 注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看 |
+| **Skills** | 项目级 `.mini-agent/skills/<名字>/SKILL.md` 与用户级 `~/.mini-agent/skills/<名字>/SKILL.md`（跨项目共享；同名时插件 > 工作区 > 用户级 > 内置）注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看（标内置/用户级来源）；内置 **find-skills** 按方法论在 skills.sh / `npx skills find` 检索并适配引入外部技能，装前问清项目级/用户级 |
 | **MCP** | stdio + StreamableHTTP 双传输：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP；`/mcp` 查看与指定使用（未配置时引导接入 /skill mcp-setup） |
 
 ## 测试
@@ -218,7 +232,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-227 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
+242 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
 /自动审查门禁/子代理与审查者隔离/Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
 评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全（模糊匹配 + 自动弹菜单）、思考状态、工具树形合并、回车/换行键码翻译、
@@ -242,7 +256,7 @@ miniagent/
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   skills.py    技能渐进披露（内置兑底库 + 工作区索引 + skill_read 按需拉取）
   plugins.py   插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
-  builtin_skills/ 内置技能（skill-creator / mcp-setup，随包分发，同名可覆盖）
+  builtin_skills/ 内置技能（find-skills / skill-creator / mcp-setup，随包分发，同名可覆盖）
   mcp.py       MCP 客户端（stdio + StreamableHTTP 双传输、动态注册、生命周期）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
@@ -254,6 +268,25 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.5（2026-12-13 · 真机反馈四轮）
+
+- 内置第三个兑底技能 **find-skills**：本地索引不够用时，按方法论查本地
+  （内置 / 工作区 / 其他 Agent 项目级与用户级）→ skills.sh 检索（npx -y skills
+  find，命令带 █ 横幅过滤与 Windows 执行策略四连预案）→ 汇总最多 10 条带序号
+  候选表（来源/安装量/审计/适配）停下等用户选 → 只安装用户点名的那个；
+  铁律「查找阶段只查找不安装」；安装前问范围：项目级（默认）/ 用户级（跨项目）；
+  真实 API 冒烟两场（检索候选、引入 anthropics/skills@pdf）
+- **用户级技能目录** `~/.mini-agent/skills/`：合成顺序 内置 < 用户级 < 工作区 <
+  插件；/skills 列表标来源（内置/用户级/插件）
+- TUI 修复：并行工具树结果错位（结果只回填末条、前几条只剩一个勾）→ FIFO
+  对号入座；Markdown 表格升级为整块缓冲按列宽对齐渲染（单元格折行、表头加粗、
+  行内样式解析），表格等结论不再读灰（DIM 只留给思考与工具过程）
+- **执行期可见性**：耗时工具执行中原地转圈计时（`执行中… X.Xs`，0.2s 一帧），
+  任何下一条输出先停转清行；非终端零输出
+- 文档一致性清理：雷达段去重、architecture.md 基准 v0.2.0 → v0.6.4 实测刷新、
+  README 双语配置表补全（auto_review / MCP 超时）、会话路径更正；
+  .gitignore 补 .temp/；测试 227 → 242
 
 ### 0.6.4（2026-12-13）
 
@@ -521,13 +554,15 @@ miniagent/
 
 ## 与生产版的差距
 
-这份骨架刻意不做：多智能体编排、MCP、LSP/tree-sitter 代码索引、OS 级沙箱、
-prompt caching、辅助模型摘要、评测集。这些是第二阶段的事。
+这份骨架刻意不做：多智能体编排（子代理为只读探索型）、LSP/tree-sitter 代码索引、
+OS 级沙箱、prompt caching、辅助模型摘要。MCP 与 Plugins 已在 v0.5.x 落地
+（见更新日志）。
 
 详细文档见 [docs/](docs/)：
 
+- [DEV-STATUS.md](DEV-STATUS.md) — 开发交接文档：当前状态、提交/发版规则、设计决策与踩坑（**新对话/协作者从这里开始**）
 - [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
-- [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
+- [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：六个平面 + 生态面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
 - [docs/radar.md](docs/radar.md) — 能力雷达：八维评分基准（2026-12-12），优化优先级依据
 
