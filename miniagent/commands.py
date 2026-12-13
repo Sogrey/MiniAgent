@@ -32,7 +32,7 @@ COMMANDS: list[Command] = [
     Command("/plan", "/plan", "切换只读/计划模式（只看不改）"),
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
     Command("/think", "/think [on|off]", "思考链：直显（浅灰，默认）或静默（仅摘要行）"),
-    Command("/memory", "/memory", "查看长期记忆与近期会话日志"),
+    Command("/memory", "/memory [forget <词>|dedupe]", "查看长期记忆；forget 删含关键词的记忆；dedupe 归并去重+按上限淘汰"),
     Command("/skills", "/skills", "查看可用技能（模型可 skill_read 按需加载方法论）"),
     Command("/skill", "/skill <名字> [任务]", "指定技能执行任务：先加载它再按方法论做"),
     Command("/mcp", "/mcp [服务器] [任务]", "查看 MCP 服务器；指定服务器则优先用它的工具执行"),

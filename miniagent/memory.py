@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import context
@@ -28,6 +28,8 @@ ROOT_NAME = ".mini-agent"
 MEMORY_LIMIT = 8_000  # MEMORY.md 注入上限（字符）
 LOG_LIMIT = 4_000  # 单次注入的历史日志上限
 MIN_MEANINGFUL = 6  # 过短的用户消息按闲聊丢弃，不逃日志
+MEMORY_MAX_ITEMS = 100  # 长期记忆条数上限，超出淘汰最老（遗忘机制，v0.6.8）
+LOG_RETENTION_DAYS = 30  # 每日日志保留天数，超期清理（遗忘机制，v0.6.8）
 
 # 闲聊/无信息量模式：命中则该内容不进任何记忆（MODEL.md、日志）。
 # 刻意保守——只拦明显的寒暄与确认，宁可多记不可误杀。
@@ -131,6 +133,7 @@ def append_to_memory(workspace: Path, text: str) -> str:
 
     有两道过滤：闲聊直接拒收；疑似价值不足时拒收并提示记录标准。
     判断不了就拒收——记忆的价值靠信噪比，宁缺毋滥。
+    追加后自动归并去重 + 条数上限淘汰（v0.6.8 记忆防膨胀）。
     """
     text = text.strip()
     if not text:
@@ -143,13 +146,96 @@ def append_to_memory(workspace: Path, text: str) -> str:
     path = memory_file(workspace)
     existing = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
     head = f"- ({datetime.now():%Y-%m-%d}) {text}"
-    if head.split(") ", 1)[-1] in existing:
+    if _normalized(head.split(") ", 1)[-1]) in {_normalized(_line_text(line)) for line in existing.splitlines()}:
         return "[跳过] 这条已在长期记忆里，不重复记录"
 
     ensure_dirs(workspace)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(head + "\n")
-    return f"已记入长期记忆: {text[:80]}"
+    result = f"已记入长期记忆: {text[:80]}"
+    deduped, evicted = prune_memory(workspace)
+    if deduped or evicted:
+        result += f"（归并去重 {deduped} 条，淘汰最老 {evicted} 条）"
+    return result
+
+
+def _normalized(text: str) -> str:
+    """归一化文本：去空白、转小写——同一条记忆换了日期/空白仍认得出。"""
+    return re.sub(r"\s+", "", text).lower()
+
+
+def _line_text(line: str) -> str:
+    """记忆行的正文（去掉 '- (日期) ' 前缀）；非记忆行原样。"""
+    m = re.match(r"^- \(\d{4}-\d{2}-\d{2}\) (.*)$", line)
+    return m.group(1) if m else line
+
+
+def prune_memory(workspace: Path) -> tuple[int, int]:
+    """记忆归并去重 + 条数上限淘汰（遗忘机制）。
+
+    - 归一化文本重复的行只留最早的一条（首见优先：老记忆比新记忆经得起验证）；
+    - 条数超过 MEMORY_MAX_ITEMS 时从最老的开始淘汰（文件顶部）；
+    - 非记忆行（标题、空行）原样保留、不占条数。
+    返回 (去重条数, 淘汰条数)。日志文件过期清理另见 prune_logs。
+    """
+    path = memory_file(workspace)
+    if not path.is_file():
+        return 0, 0
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    seen: set[str] = set()
+    kept: list[str] = []
+    removed = 0
+    for line in lines:
+        text = _normalized(_line_text(line))
+        if line.startswith("- (") and text:
+            if text in seen:
+                removed += 1
+                continue
+            seen.add(text)
+        kept.append(line)
+    items = [line for line in kept if line.startswith("- (")]
+    evicted = 0
+    if len(items) > MEMORY_MAX_ITEMS:
+        evicted = len(items) - MEMORY_MAX_ITEMS
+        # 从最老的开始淘汰：文件顶部 = 最早追加；按行索引删，避免按内容误删
+        mem_idx = [i for i, line in enumerate(kept) if line.startswith("- (")]
+        drop_idx = set(mem_idx[:evicted])
+        kept = [line for i, line in enumerate(kept) if i not in drop_idx]
+    if removed or evicted:
+        path.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    return removed, evicted
+
+
+def forget_memory(workspace: Path, keyword: str) -> str:
+    """删除包含关键词的记忆行（用户 /memory forget 显式触发，不猜语义）。"""
+    path = memory_file(workspace)
+    if not path.is_file():
+        return "（长期记忆为空）"
+    keyword = keyword.strip()
+    if not keyword:
+        return "[error] 用法：/memory forget <关键词>"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    keep = [line for line in lines if keyword.lower() not in _line_text(line).lower()]
+    removed = len(lines) - len(keep)
+    if not removed:
+        return f"没有包含 '{keyword}' 的记忆"
+    path.write_text("\n".join(keep) + ("\n" if keep else ""), encoding="utf-8")
+    return f"已删除 {removed} 条含 '{keyword}' 的记忆"
+
+
+def prune_logs(workspace: Path, retention_days: int = LOG_RETENTION_DAYS) -> int:
+    """过期每日日志清理（遗忘机制）：按文件名日期超期的直接删。返回删除数。"""
+    cutoff = (datetime.now() - timedelta(days=retention_days)).date()
+    removed = 0
+    for path in log_dir(workspace).glob("*.md"):
+        try:
+            file_date = datetime.strptime(path.stem, "%Y-%m-%d").date()
+        except ValueError:
+            continue  # 非日期命名的日志文件不动
+        if file_date < cutoff:
+            path.unlink()
+            removed += 1
+    return removed
 
 
 def memo_reject_hint() -> str:

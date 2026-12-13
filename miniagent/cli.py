@@ -609,6 +609,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     )
     loop = AgentLoop(cfg, llm, session, approver, console)
     session_log = memory.SessionLog(cfg.workspace, session.id)
+    memory.prune_logs(cfg.workspace)  # 过期每日日志清理（遗忘机制，静默执行）
 
     def _next_turn_no() -> int:
         """下一个对话轮次号：messages 里已有 user 条数 + 1（resume 后也能续上）。"""
@@ -936,6 +937,15 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             return True
 
         if command.name == "/memory":
+            parts = rest.strip().split(None, 1)
+            if parts and parts[0] == "forget":
+                console.info(memory.forget_memory(cfg.workspace, parts[1] if len(parts) > 1 else ""))
+                return True
+            if parts and parts[0] == "dedupe":
+                deduped, evicted = memory.prune_memory(cfg.workspace)
+                logs = memory.prune_logs(cfg.workspace)
+                console.info(f"归并去重 {deduped} 条，淘汰最老 {evicted} 条，过期日志清理 {logs} 个文件")
+                return True
             console.info(memory.load_prompt_section(cfg.workspace) or "（记忆为空：模型会经 memory_append 积累，也可以直接编辑 MEMORY.md）")
             return True
 
