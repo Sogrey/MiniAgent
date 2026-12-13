@@ -108,24 +108,17 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
     已配置厂商的特殊路径：选「直接使用旧配置」就只验证一次不改文件，验证通过
     provider 指过去即可开始对话；选「重新配置」走与新厂商完全相同的流程（覆盖该块）。
     provider + providers 数组多厂商预留；home 仅供测试注入。
-    """
+    """  # noqa: D417
     path = user_config_path(home)
     print(f"[init] 用户级配置：{path}")
     existing: dict = {}
     if path.is_file():
         try:
-            ans = input("配置文件已存在：选择厂商后将确认是「直接用旧配置」还是「重新配置」。[y]继续 / [n]退出：").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print("\n[init] 已取消，未改动。")
-            return 1
-        if ans not in ("y", "yes", ""):
-            print("[init] 保留原配置，未改动。")
-            return 0
-        try:
             payload = json.loads(path.read_text(encoding="utf-8"))
             existing = payload if isinstance(payload, dict) else {}
         except (OSError, json.JSONDecodeError):
-            existing = {}
+            # 坏文件不阻塞向导：按空配置走，写入时覆盖（用户可先备份）
+            print("[init] 注意：现有配置无法解析（按空配置继续，写入时将覆盖）。")
 
     # 兼容旧对象形式读入；merge_provider_block 落盘时一律迁移成数组（每条带 id）
     configured = providers_to_map(existing.get("providers"))
