@@ -1,9 +1,20 @@
 {
-  "_说明": "本文件是样例：复制为 config.json 后按需修改。config.json 含密钥，已被 .gitignore 排除。所有字段都可以省略，省略时用内置默认值。也可运行 miniagent --init 生成用户级 ~/.mini-agent/config.json（任意目录可用）。查找链：环境变量 > 工作区 config.json > 用户级 > 旧 .agent/config.json；文件间按字段合并。密钥可不落盘：环境变量 MINIAGENT_API_KEY 优先级最高。",
+  "_说明": "本文件是样例：复制为 config.json 后按需修改。config.json 含密钥，已被 .gitignore 排除。也可运行 miniagent --init 交互配置（选厂商 → 填 key → 拉取模型清单），写入用户级 ~/.mini-agent/config.json（任意目录可用）。查找链：环境变量 > 工作区 config.json > 用户级 > 旧 .agent/config.json；文件间按字段合并。密钥可不落盘：环境变量优先级最高。",
 
-  "base_url": "https://api-maas.teleai.com.cn/v1",
-  "model": "xing4.1-preview",
-  "api_key": "",
+  "_厂商": "provider = 当前生效的厂商 id；providers 预留多个厂商配置块（--init 会往这里写并保留其他厂商）。预设含 天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义，/provider 查看。顶层 base_url/model/api_key 仍受支持（显式优先于厂商块）",
+  "provider": "teleai",
+  "providers": {
+    "teleai": {
+      "base_url": "https://api-maas.teleai.com.cn/v1",
+      "api_key": "",
+      "model": "Xing4.1-Preview"
+    },
+    "deepseek": {
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key": "",
+      "model": "deepseek-chat"
+    }
+  },
 
   "temperature": 0.1,
   "timeout": 120,
