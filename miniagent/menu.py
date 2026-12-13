@@ -93,6 +93,7 @@ def select_from_list(
     default: int = 0,
     reader=None,
     selected_suffix: str = "",
+    max_view: int = 0,
 ) -> int | str | None:
     """单选菜单。
 
@@ -100,12 +101,17 @@ def select_from_list(
     None = 取消（Esc / 退路 EOF）。空列表直接返回 None。
     selected_suffix：选中项行尾标记（如「（设为默认）」），随光标同步移动，
     让「行首的单选状态 + 行尾的角色说明」始终指向同一项。
+    max_view：视口最大项数（不含标题与底部提示）；0 = 不限（列表短时行为不变）。>0 时列表长于视口，滚动展示，光标项始终在范围内，并追加分隔行（2026-12-13 
+    第九轮真机反馈：模型几十个，整块重绘高度超出终端尾部行反复截断，尾部残墨；当前项也不能滚出屏幕）。
     非 TTY 且未注入 reader 时走编号 input() 退路；Ctrl-C 以 KeyboardInterrupt 上抛。
     """
     if not items:
         return None
     default = max(0, min(int(default), len(items) - 1))
     details = details or [""] * len(items)
+    if max_view and len(items) > max_view:
+        # 视口模式：每项固定一行（截断到终端宽），行数与显示高度一致，重绘才不漂
+        return _viewport_loop(prompt, items, details, default, reader, selected_suffix, max_view)
     if reader is None:
         if not _is_tty():
             return _fallback_input(prompt, items, details, default, selected_suffix)
@@ -134,6 +140,90 @@ def _fallback_input(prompt, items, details, default, selected_suffix="") -> int 
         if 0 <= idx < len(items):
             return idx
     return raw
+
+
+def _viewport_loop(prompt, items, details, cursor, reader, selected_suffix, max_view: int) -> int | str | None:
+    """视口滚动菜单：列表长于视口时只渲染窗口内行，光标移出窗口就滚动。
+
+    行数恒定（视口高 + 标题 + 提示 + 可能的分隔行），上移量稳定不漂移；
+    上下滚动时额外打上箭头行（… 更多），窗口随光标确保选中项始终可见。
+    键入序号/自定义 id、Esc 取消与 _loop_tty 同语义。
+    """
+    n = len(items)
+    if reader is None:
+        if not _is_tty():
+            return _fallback_input(prompt, items, details, cursor, selected_suffix)
+        theme.enable_vt()
+        reader = _win_events() if os.name == "nt" else _posix_events()
+    buffer = ""
+    width = theme.terminal_width()
+    top = 0
+
+    def scroll_to(idx: int) -> int:
+        """把窗口滚动到 idx 可见；返回新 top。"""
+        if idx < top:
+            return idx
+        if idx >= top + max_view:
+            return idx - max_view + 1
+        return top
+
+    def block(top_row: int) -> list[str]:
+        shown = items[top_row:top_row + max_view]
+        parts = ["\r\x1b[K" + theme.sgr(theme.BOLD, theme.truncate(prompt, width))]
+        # 上下提示行恒定占位（没内容也给空行）：块高必须恒定，否则滚动瞬间
+        # 高度变化，上移量超出已打印区域会覆盖上方旧内容（残影变体，见第九轮反馈）
+        above = f"  … 上面还有 {top_row} 项（↑ 继续向上）" if top_row > 0 else ""
+        parts.append("\r\x1b[K" + theme.sgr(theme.GREY, theme.truncate(above, width)))
+        for offset, title in enumerate(shown):
+            i = top_row + offset
+            mark = "●" if i == cursor else "○"
+            suffix = selected_suffix if i == cursor else ""
+            line = theme.truncate(f" {mark} {i + 1:>2}. {title}{suffix}", width)
+            if i == cursor:
+                line = theme.sgr(theme.BOLD, line)
+            parts.append("\r\x1b[K" + line)
+        below = f"  … 下面还有 {n - top_row - max_view} 项（↓ 继续向下）" if top_row + max_view < n else ""
+        parts.append("\r\x1b[K" + theme.sgr(theme.GREY, theme.truncate(below, width)))
+        tip = theme.truncate(f"  {HINT}   输入：{buffer}" if buffer else f"  {HINT}", width)
+        parts.append("\r\x1b[K" + theme.sgr(theme.GREY, tip))
+        return parts
+
+    rows = block(top)
+    print("\n".join(rows), flush=True)
+    events = iter(reader)
+    while True:
+        kind, ch = next(events)
+        if kind == "interrupt":
+            raise KeyboardInterrupt
+        if kind == "up":
+            cursor = (cursor - 1) % n
+        elif kind == "down":
+            cursor = (cursor + 1) % n
+        elif kind == "home":
+            cursor = 0
+        elif kind == "end":
+            cursor = n - 1
+        elif kind == "backspace":
+            buffer = buffer[:-1]
+        elif kind == "esc":
+            return None
+        elif kind == "enter":
+            text = buffer.strip()
+            if text:
+                if text.isdigit():
+                    idx = int(text) - 1
+                    if 0 <= idx < n:
+                        return idx
+                return text
+            return cursor
+        elif kind == "text":
+            buffer += ch
+        top = scroll_to(cursor)
+        # 上移序列必须单独发、不能拼进 join：跟在它后面的换行会把光标再压回一行，
+        # 每帧净上移少一行 → 块整体下漂（真机反馈踩坑，测试已钉死）。
+        rows = block(top)
+        print(f"\x1b[{len(rows)}A", end="", flush=True)
+        print("\n".join(rows), flush=True)
 
 
 def _loop_tty(prompt, items, details, cursor, reader, selected_suffix="") -> int | str | None:
