@@ -119,8 +119,10 @@ providers 数组化、已配置厂商三路径、进门确认删除、Key 环境
 
 - **无排期功能开发**——收官后的节奏是真机使用驱动；厂商配置后续演进
   中 **fallbacks 主备模型、辅助模型摘要（summary_model 压缩用便宜模型）、
-  评测离线子集（--validate/--record/--replay + GitHub Actions 离线回归）
-  已落地（2026-12-13，待随 v0.6.8 发版）**；
+  评测离线子集（--validate/--record/--replay + GitHub Actions 离线回归）、
+  记忆归并遗忘（/memory forget / dedupe + 100 条上限 + 30 天日志清理）、
+  中断续跑（Ctrl-C 回滚 + /retry）已落地（2026-12-13，待随 v0.6.8 发版）**；
+  worktree 并行设计已定稿（前置：可写子代理，见 roadmap，未排期）；
   剩余项（anthropic 协议 / 模型元数据 / /model status / 清单缓存 /
   审查模型分工 / OpenClaw 配置导入）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
 - **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付；**发版半自动脚本

@@ -270,6 +270,12 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       备用（各有独立重试预算），401/403/400 不降级；配置顶层 fallbacks 数组（字符串 =
       同厂商另一模型 / {provider, model} 跨厂商 / {base_url, api_key, model} 自定义端点），
       厂商块内声明块级优先；REPL 启动横幅 + 切换通知，/provider 切厂商后备用重新解析
+- [ ] **worktree 并行**（2026-12-13 设计定稿，前置未满足不排期）：当前子代理只读
+      （白名单工具、不写文件），隔离工作副本对只读代理无意义——本项的前置是
+      **可写子代理**（write 子代理 + 权限边界 + 合并策略）。定稿方案：
+      task 工具加 parallel 参数，派工时为每个子代理建 git worktree 隔离副本
+      （非 git 工作区降级回串行现状），子代理完成后主代理逐个审查 diff 再合并；
+      依赖 git，冲突以"主代理审查合并"为策略而非自动 rebase
 - [ ] **anthropic 协议兼容**：--compatibility 增加 anthropic-messages 适配层
       （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
