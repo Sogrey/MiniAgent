@@ -957,13 +957,16 @@ class SkillsTests(unittest.TestCase):
         self.assertTrue(all(s.description and s.body for s in builtin))
 
     def test_builtin_find_skills_guides_discovery(self):
-        """find-skills：索引描述单行、正文含检索/引入/来源三要素（外部技能入口）。"""
+        """find-skills：描述单行；正文钉四步契约——npx -y 检索、其他 Agent 目录盘点、
+        Top10 汇总表、落盘路径与来源行（真机反馈修订后的最小确认流）。"""
         by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
         skill = by_name.get("find-skills")
         self.assertIsNotNone(skill)
         self.assertIn("skills.sh", skill.description)
         self.assertNotIn("\n", skill.description)  # frontmatter 逐行取键值，折行会丢内容
-        self.assertIn("npx skills find", skill.body)
+        self.assertIn("npx -y skills find", skill.body)  # -y 跳过 npx 首次装包确认
+        self.assertIn(".claude/skills/", skill.body)  # 先盘点其他 Agent 已装技能
+        self.assertIn("最多 10 条", skill.body)  # 候选表汇总后等用户选，不擅自引入
         self.assertIn(".mini-agent/skills/", skill.body)
         self.assertIn("来源：", skill.body)
 
