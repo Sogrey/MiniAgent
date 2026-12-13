@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.8-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.9-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-376%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-384%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -392,6 +392,24 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.9 (2026-12-13 · release tooling polish + replay expansion)
+
+- **Six release-script improvements** (v0.6.8 retrospective): `--bump` now syncs the bilingual
+  README badges (four hand-edited spots were easy to miss); baseline counts come from the real
+  runner (static `def test_` counting misses shadowed duplicates — off by 3); the status.md
+  module table is generated as one pasteable block (descriptions fixed in a mapping, killing
+  manual-copy accidents); a green-marker cache reuses the last all-green result on tag/push
+  until the code fingerprint or version changes (`--force-tests` to override); `--push` merges
+  with explicit `--no-ff` (one merge node per release on main); the regex accepts singular
+  `Ran 1 test`
+- **Replay expansion**: `--replay` writes a separate `last_report.replay.json` (no longer
+  clobbers the 32-task real-API report); fixtures are only saved when the task passes (a failed
+  recording would replay as FAIL forever); offline fixtures 1 → 7 tasks (t002/t003/t004/t005/
+  t011/t013, covering tools/context/verify — full replay runs 7/7 in ~2 s)
+- **Bump failure output**: the failing test output tail is printed directly, so you see which
+  case broke without re-running the suite
+- Tests 376 → 384 (7 release-helper cases + 1 full-flow badge case)
 
 ### 0.6.8 (2026-12-13 · primary/fallback models + offline eval regression + memory decay + interrupt resume)
 

@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.8-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.9-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-376%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-384%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -354,6 +354,21 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.9（2026-12-13 · 发版工具链打磨 + 评测回放扩充）
+
+- **发版脚本六项优化**（v0.6.8 发版复盘落地）：`--bump` 顺带同步 README 双语徽章
+  （version/tests 四处手工改易漏）；基线数字改 runner 实测（`def test_` 静态计数会被
+  重名覆盖，与 runner 实测差 3）；status 模块行数表整块生成（描述映射固化，根治手工
+  搬运链式编辑事故）；测试全绿指纹缓存（tag/push 复用上次全绿结果，代码指纹或版本
+  变了才重跑，`--force-tests` 强制）；`--push` merge 显式 `--no-ff`（main 每版本一个
+  merge 节点）；`Ran tests?` 正则兼容单数
+- **评测回放扩充**：`--replay` 报告分离到 `last_report.replay.json`（不再覆盖 32 题
+  真实 API 报告）；fixture 只在任务判定通过时落盘（失败录制的回放也永远 FAIL）；
+  离线 fixtures 1 → 7 题（t002/t003/t004/t005/t011/t013，覆盖 tools/context/verify
+  三类，回放约 2 秒跑完 7/7）
+- **bump 失败回传输出尾部**：测试不绿时直接打印输出尾部，当场看到炸掉的用例
+- 测试 376 → 384（发版脚本 helper 7 例 + bump 全流程 badge 验证 1 例）
 
 ### 0.6.8（2026-12-13 · 主备模型 + 评测离线回归 + 记忆防膨胀 + 中断续跑）
 

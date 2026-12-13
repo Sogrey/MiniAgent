@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.8**（2026-12-13，主备模型 fallbacks + 辅助模型摘要 + 评测离线回归（--validate/--record/--replay + GitHub Actions）+ 记忆防膨胀 + 中断续跑 + 发版半自动脚本）
-> 代码规模：实现 ~7,000 行 + 测试 ~4,600 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，376 个离线用例全绿
+> 基准版本：**v0.6.9**（2026-12-13，发版工具链打磨（badge 自动化/runner 实测/行数表生成/绿标记缓存/--no-ff）+ 评测回放扩充（报告分离/fixture 通过才落盘/fixtures 1→7 题））
+> 代码规模：实现 ~8,500 行 + 测试 ~5,100 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，384 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,7 +28,7 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry(v0.6.8) 无 worktree 并行（前置：可写子代理，见 roadmap）
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   376 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.8)  生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   384 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -79,42 +79,54 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.8 实测）
+## 模块与行数（v0.6.9 实测）
 
 ```
 miniagent/
-  loop.py         700 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
-  tools.py        738 行  13 个工具 + JSON Schema
   cli.py          1,155 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
+  tools.py        738 行  13 个工具 + JSON Schema
+  loop.py         700 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   editor.py       683 行  输入框（边框、原始键事件、补全、历史、软折行）
   mcp.py          646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
   tools_release   tools/release.py 发版半自动脚本（check/bump/tag/push，随仓库不随包）
-  session.py      355 行  JSONL 事件日志、快照、检查点、列表/fork
-  tui.py          310 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
-  hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
   config.py       384 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
-  policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
   memory.py       384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
+  session.py      355 行  JSONL 事件日志、快照、检查点、列表/fork
+  hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
+  tui.py          310 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
+  policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
   providers.py    296 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
   menu.py         289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
   plugins.py      270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
-  markdown.py     250 行  流式 Markdown 渲染
-  theme.py        252 行  颜色、CJK 宽字符、折行、路径中间省略
-  context.py      241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
   llm.py          266 行  OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）
+  theme.py        252 行  颜色、CJK 宽字符、折行、路径中间省略
+  markdown.py     250 行  流式 Markdown 渲染
+  context.py      241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
   commands.py     193 行  斜杠命令表与补全（子序列模糊匹配）
   skills.py       153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
   subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
   highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
   filecommands.py  93 行  .mini-agent/commands 文件命令加载
+  __init__.py      7 行  包入口（版本号单一来源之一）
+  __main__.py      7 行  python -m miniagent 入口
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 126 / `test_providers.py` 41 / `test_tui.py` 53 / `test_menu.py` 43 /
-`test_fallbacks.py` 18 / `test_evals.py` 24 / `test_hooks.py` 40 / `test_release.py` 9 /
-`test_phase1.py` 16 / `test_editor_screen.py` 9，共 376 用例（runner 实测）。
+测试（runner 实测）：`test_core.py` 126 / `test_tui.py` 53 / `test_menu.py` 43 /
+`test_providers.py` 41 / `test_hooks.py` 37 / `test_fallbacks.py` 18 / `test_release.py` 17 /
+`test_evals.py` 24 / `test_phase1.py` 16 / `test_editor_screen.py` 9，共 384 用例。
 
 ## 已交付（按版本）
+
+**v0.6.9（2026-12-13 · 发版工具链打磨 + 评测回放扩充）**
+
+- **发版脚本六项优化**（v0.6.8 复盘）：--bump 顺带同步 README 双语徽章；基线数字改
+  runner 实测（静态计数被重名覆盖差 3）；status 行数表整块生成（描述映射固化）；
+  测试全绿指纹缓存（tag/push 复用，指纹/版本变了才重跑，--force-tests 强制）；
+  --push merge 显式 --no-ff；Ran tests? 单数正则；bump 失败回传输出尾部
+- **评测回放扩充**：--replay 报告分离 last_report.replay.json；fixture 只在任务通过时
+  落盘；离线 fixtures 1 → 7 题（tools/context/verify，回放 7/7 约 2 秒）
+- 测试 376 → 384
 
 **v0.6.8（2026-12-13 · 主备模型 + 评测离线回归 + 记忆防膨胀 + 中断续跑）**
 
@@ -511,9 +523,10 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 质量基线
 
-- 336 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 384 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
-  subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带生态面 fixture）
+  subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带离线回放 fixture）
+- 离线回放回归（`evals/run.py --replay`，fixtures 7 题，报告分离 last_report.replay.json，进 CI）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）
 - 端到端冒烟：本地假 SSE 服务驱动真实 CLI，验证流式解析 → 工具调用 → 落盘
 - 排版审计脚本：模型风格输出逐行断言宽度 ≤ 80 列、无残留 Markdown 标记
@@ -521,7 +534,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.8`，tag 至 `v0.6.8`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.9`，tag 至 `v0.6.9`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成
