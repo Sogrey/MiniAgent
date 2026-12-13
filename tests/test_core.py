@@ -499,6 +499,25 @@ class LoopTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.env.close()
 
+    def test_interrupt_rolls_back_and_reports_prompt(self):
+        """中断续跑（④）：Ctrl-C → messages 回滚到轮前 + 会话留 interrupt 事件 + 带出 prompt。"""
+        from miniagent.loop import InterruptedTurn
+
+        llm = FakeLLM([{"calls": [("read_file", {"path": "f.py"})]}, {"text": "done"}])
+        # 第一次模型调用就打断：轮次整体未完成
+        with unittest.mock.patch.object(type(llm), "stream", side_effect=KeyboardInterrupt):
+            loop = AgentLoop(
+                self.env.cfg, llm, self.env.session,
+                Approver(auto=True, console=SilentConsole()), SilentConsole(),
+            )
+            with self.assertRaises(InterruptedTurn) as ctx:
+                loop.run("把这四个文件都读一遍")
+        self.assertEqual(ctx.exception.prompt, "把这四个文件都读一遍")
+        # messages 回滚到轮前：用户消息已被移除
+        self.assertFalse(any(m.get("role") == "user" for m in loop.messages))
+        events = [json.loads(line) for line in self.env.session.dir.joinpath("transcript.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertIn("interrupt", [e.get("type") for e in events])
+
     def test_parallel_reads_keep_result_order(self):
         """批量读类调用并行执行：tool 结果与 tool_calls 的 id 顺序一致。"""
         files = {f"f{i}.py": f"value_{i} = {i}\n" for i in range(4)}

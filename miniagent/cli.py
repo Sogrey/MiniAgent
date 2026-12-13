@@ -13,7 +13,7 @@ from . import commands, context, filecommands, memory, theme, tools
 from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
 from .llm import FallbackTarget, LLMClient
-from .loop import AgentLoop, Approver
+from .loop import AgentLoop, Approver, InterruptedTurn
 from .menu import select_from_list
 from .providers import (
     PROVIDERS,
@@ -615,6 +615,8 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         """下一个对话轮次号：messages 里已有 user 条数 + 1（resume 后也能续上）。"""
         return sum(1 for m in loop.messages if m.get("role") == "user") + 1
 
+    interrupted: list[str] = []  # 最近一次被 Ctrl-C 中断的轮次 prompt（/retry 重跑用）
+
     def run_turn(text: str) -> None:
         before = dict(session.usage)
         turn_before = session.turn
@@ -626,6 +628,11 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             loop.run(text)
         except KeyboardInterrupt:
             console.info("\n[已中断当前轮次]")
+        except InterruptedTurn as exc:
+            # 中断续跑（v0.6.8）：loop 已回滚到轮前，/retry 可整轮重跑
+            interrupted.clear()
+            interrupted.append(exc.prompt)
+            console.info("\n[已中断当前轮次] 已回滚到轮前状态；输入 /retry 重跑这一轮")
         console.text_end()
         console.footer(
             time.time() - started,
@@ -934,6 +941,15 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             console.info(
                 "思考链：" + ("直接显示（浅灰，默认）" if console.think_verbose else "静默（只收摘要行）")
             )
+            return True
+
+        if command.name == "/retry":
+            if not interrupted:
+                console.info("没有可重跑的中断轮次")
+                return True
+            text = interrupted.pop()
+            console.info(f"[retry] 重跑被中断的轮次：{' '.join(text.split())[:60]}")
+            run_turn(text)
             return True
 
         if command.name == "/memory":

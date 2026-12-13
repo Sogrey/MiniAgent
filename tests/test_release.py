@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -29,8 +30,8 @@ def _make_root(tmp: Path) -> Path:
 
 
 def _rmtree_force(path: Path) -> None:
-    """Windows 下 .git 只读对象 + 删除延迟会让单次 rmtree 失败：清只读属性后重试三次。"""
-    for _attempt in range(3):
+    """Windows 下 .git 只读对象 + 句柄延迟释放会让单次 rmtree 失败：\n    清只读属性后带间隔重试三次，最后兑底 ignore_errors（漏删留系统清）。"""
+    for attempt in range(3):
         try:
             shutil.rmtree(path)
             return
@@ -44,6 +45,7 @@ def _rmtree_force(path: Path) -> None:
                 os.chmod(path, stat.S_IWRITE)
             except OSError:
                 pass
+            time.sleep(0.3 * (attempt + 1))  # 等杀毒/索引器释放句柄
     shutil.rmtree(path, ignore_errors=True)  # 最后兜底：漏删留系统清，不让 tearDown 崩
 
 
@@ -108,7 +110,10 @@ class ReleaseGitGuardTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         _rmtree_force(self.root)
-        self.tmp.cleanup()
+        try:
+            self.tmp.cleanup()
+        except OSError:
+            pass  # Windows 句柄延迟释放：漏删留系统清，不让 tearDown 偶发崩
 
     def test_bump_aborts_on_dirty_worktree(self):
         (self.root / "scratch.txt").write_text("dirty", encoding="utf-8")

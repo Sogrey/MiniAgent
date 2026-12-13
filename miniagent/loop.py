@@ -129,6 +129,19 @@ class Approver:
         return answer in ("y", "yes", "是")
 
 
+class InterruptedTurn(Exception):
+    """一轮对话被 Ctrl-C 中断（v0.6.8 中断续跑）：
+
+    messages 已回滚到用户消息入列前，会话里留了 interrupt 事件；
+    prompt 交给 cli 存起来，/retry 可整轮重跑（文件已写部分可用 /undo 查看回退）。
+    """
+
+    def __init__(self, prompt: str, turn: int) -> None:
+        super().__init__(f"第 {turn} 轮被中断")
+        self.prompt = prompt
+        self.turn = turn
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -365,9 +378,21 @@ class AgentLoop:
             # 放行但钩子有提示：附在用户消息后，让模型看到 lint 警告类反馈
             user_input = user_input + "\n\n" + hint
 
+        start_len = len(self.messages)
         self.messages.append({"role": "user", "content": user_input})
         self.session.append({"type": "user", "content": user_input})
 
+        try:
+            return self._run_turns()
+        except KeyboardInterrupt:
+            # 中断续跑（v0.6.8）：整轮回滚到用户消息入列前（已写的文件用 /undo 查看回退），
+            # prompt 记入会话并交给 /retry 重跑
+            del self.messages[start_len:]
+            self.session.append({"type": "interrupt", "turn": self.session.turn, "prompt": user_input})
+            self.session.save_messages(self.messages)
+            raise InterruptedTurn(user_input, self.session.turn) from None
+
+    def _run_turns(self) -> str:
         for turn in range(1, self.config.max_turns + 1):
             self.session.turn += 1
             self._maybe_compact()
