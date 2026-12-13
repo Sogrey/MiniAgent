@@ -15,6 +15,7 @@ from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
+from .menu import select_from_list
 from .providers import (
     PROVIDERS,
     ProviderError,
@@ -107,18 +108,25 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         if get_provider(pid) is None and pid not in configured:
             print(f"[init] 未知厂商 {pid}，按自定义 Provider 处理")
     else:
+        # ↑↓ 单选菜单（真终端）；非终端自动退回编号输入
         default_pid = current or default_provider_id()
-        print("\n厂商列表（回车 = 默认；可输入预设 id 或新的自定义 id）：")
-        for i, preset in enumerate(PROVIDERS, 1):
-            mark = "●" if preset.id == default_pid else "○"
-            state = theme.sgr(theme.GREY, "（已配置）") if preset.id in configured else ""
-            print(f"  {mark} {i:>2}. {preset.name}{state}")
-            print(f"        {preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}")
+        preset_index = next((i for i, p in enumerate(PROVIDERS) if p.id == default_pid), 0)
+        items: list[str] = []
+        details: list[str] = []
+        for preset in PROVIDERS:
+            state = "（已配置）" if preset.id in configured else ""
+            items.append(f"{preset.name}{state}")
+            details.append(f"{preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}")
+        print()
         try:
-            pid = _choose_provider(current, configured, input(f"选择厂商 [回车 = {default_pid}]："))
+            result = select_from_list("选择厂商", items, details, default=preset_index)
         except (EOFError, KeyboardInterrupt):
             print("\n[init] 已取消，未写入。")
             return 1
+        if result is None:
+            print("\n[init] 已取消，未写入。")
+            return 1
+        pid = PROVIDERS[result].id if isinstance(result, int) else _choose_provider(current, configured, result)
 
     preset = get_provider(pid)
     block = configured.get(pid) or {}
@@ -149,15 +157,15 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         choices = model_choices(models, preset.models if preset else ())
         model = ""
         if choices:
-            for i, name in enumerate(choices, 1):
-                mark = " ●" if name == default_model else "  "
-                print(f"  {i:>3}.{mark} {name}")
-            fallback = default_model or choices[0]
-            raw_model = input(f"模型序号或 ID [回车 = {fallback}]: ").strip()
-            if raw_model.isdigit() and 1 <= int(raw_model) <= len(choices):
-                model = choices[int(raw_model) - 1]
-            else:
-                model = raw_model or fallback
+            if default_model and default_model not in choices:
+                # 当前配置的默认模型不在清单里：提到首位，回车即选它
+                choices = [default_model] + choices
+            cursor = choices.index(default_model) if default_model in choices else 0
+            result = select_from_list("选择模型", choices, None, default=cursor)
+            if result is None:
+                print("\n[init] 已取消，未写入。")
+                return 1
+            model = choices[result] if isinstance(result, int) else result
         else:
             model = input(f"模型 ID [{default_model or '必填'}]: ").strip() or default_model
         if not model:
