@@ -371,7 +371,7 @@ class DefaultStopHookLoopTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _loop(self, llm) -> AgentLoop:
-        cfg = Config.load(self.ws, {"stream": False, "default_hooks": "auto"})
+        cfg = Config.load(self.ws, {"stream": False, "default_hooks": "auto"}, user_home=self.ws / "nohome")
         cfg.workspace = self.ws
         cfg.session_root = self.ws / ".mini-agent" / "sessions"
         cfg.auto_approve = True
@@ -511,7 +511,7 @@ class ReviewGateTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _loop(self, llm, **cfg_over):
-        cfg = Config.load(self.ws, {"stream": False, "default_hooks": "off"})
+        cfg = Config.load(self.ws, {"stream": False, "default_hooks": "off"}, user_home=self.ws / "nohome")
         cfg.workspace = self.ws
         cfg.session_root = self.ws / ".mini-agent" / "sessions"
         cfg.auto_approve = True
