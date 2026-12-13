@@ -118,10 +118,11 @@ providers 数组化、已配置厂商三路径、进门确认删除、Key 环境
 ## 当前待办快照
 
 - **无排期功能开发**——收官后的节奏是真机使用驱动；厂商配置后续演进
-  中 **fallbacks 主备模型已落地（2026-12-13，待随 v0.6.8 发版）**：主模型
-  429/5xx/402/404/网络不通时按序降级，配置顶层/厂商块 fallbacks；
+  中 **fallbacks 主备模型、辅助模型摘要（summary_model 压缩用便宜模型）、
+  评测离线子集（--validate/--record/--replay + GitHub Actions 离线回归）
+  已落地（2026-12-13，待随 v0.6.8 发版）**；
   剩余项（anthropic 协议 / 模型元数据 / /model status / 清单缓存 /
-  多模型别名分工 / OpenClaw 配置导入）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
+  审查模型分工 / OpenClaw 配置导入）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
 - **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付；**发版半自动脚本
   `tools/release.py` 已落地（2026-12-13，方案 A）**：--check 体检 / --bump 版本三处同步+
   测试+基线数字 / --tag / --push（SOP 推送 + ls-remote 比对远端 SHA 验证成功，不检测 CI）；

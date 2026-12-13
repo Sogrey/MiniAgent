@@ -274,8 +274,10 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
       / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
-- [ ] **模型别名与多模型分工**（OpenClaw Model alias / agents defaults）：主模型、
-      便宜模型（小结/压缩用）、审查模型各配一个，同一 provider 多模型切换
+- [x] **模型别名与多模型分工**（2026-12-13 部分落地：辅助模型摘要 + 主备模型；主/便宜/
+      审查三模型的完整分工待续）：上下文压缩摘要可配 summary_model（写法同 fallbacks
+      条目），摘要失败自动退回规则摘要；usage 缓存命中字段兼容三种端点并在 /cost 展示；
+      system prompt / 工具 schema 顺序 / 消息前缀已确认稳定，自动前缀缓存可直接命中
 - [ ] **/model status 命令**：当前 primary/fallback、连通性、最近一次调用延迟
       一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）
 - [ ] **模型清单缓存与刷新**：/models 结果落盘（.mini-agent/models-cache.json），
