@@ -46,9 +46,16 @@ description: 在本地与其他 Agent 已装技能、开放技能目录（skills
 ## 二、查线上（唯一一次 shell）
 
 ```
-npx -y skills find <关键词>          # -y 跳过首次装包确认；关键词用英文命中率更高
-npx -y skills find <关键词> --owner <组织>
+# PowerShell（管道过滤 CLI 开头的 █ 艺术字横幅——部分终端显示成乱码还浪费上下文）
+npx -y skills find <关键词> | Where-Object { $_ -notmatch '█' }
+# bash / macOS
+npx -y skills find <关键词> | grep -v '█'
+# 限定组织
+npx -y skills find <关键词> --owner <组织> | grep -v '█'
 ```
+
+- CLI 开头会打一段 █ 艺术字横幅，find 子命令没有关闭开关（无 --quiet）：
+  忘了过滤也没关系，读结果时忽略横幅行即可，候选都在 `installs` 那些行里
 
 - 出确认提示时建议用户按 **a**（本会话总是允许）——后面落盘还有一次 write_file，
   一次放行少打断
@@ -56,9 +63,10 @@ npx -y skills find <关键词> --owner <组织>
   `https://skills.sh/<owner>/<repo>/<skill>`
 - Windows 报 `npx.ps1 cannot be loaded`（执行策略拦截）→ 依次换姿势：
    `npx.cmd -y skills find <词>` → `cmd /c npx -y skills find <词>` →
-   `npm exec -y --package skills -- skills find <词>`；仍不行就**放弃 shell**，
-   web_fetch 打开 `https://skills.sh` 用站内搜索。**不要**跑 node -v / npm -v
-   之类环境探测，直接上目标命令，报错按这条预案换姿势，不试第四种
+   `npm exec -y --package skills -- skills find <词>`（横幅过滤管道照接）；
+   仍不行就**放弃 shell**，web_fetch 打开 `https://skills.sh` 用站内搜索。
+   **不要**跑 node -v / npm -v 之类环境探测，直接上目标命令，报错按这条预案换姿势，
+   不试第四种
 - nvm 管的 Node 若连 npm 都不在 PATH：提示用户 `nvm use <版本>` 后再试，
   不要替用户改执行策略或环境变量
 - 无关键词的 `npx skills find` 是交互式 fzf 界面，**不要在代理 shell 里跑**
