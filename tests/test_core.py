@@ -950,6 +950,38 @@ class SkillsTests(unittest.TestCase):
         with unittest.mock.patch.object(self.sk, "BUILTIN_SKILLS_DIR", self.env.workspace / "nowhere"):
             self.assertEqual(self.sk.load_skills(self.env.workspace), [])
 
+    def test_user_level_skills_visible_and_tagged(self):
+        """用户级 ~/.mini-agent/skills（真机反馈补齐）：可见、origin 标「用户级」、
+        同名时用户级胜过内置。"""
+        home = self.env.workspace / "fake-home" / ".mini-agent" / "skills"
+        for name, desc, body in [
+            ("global-guide", "用户级技能", "全局正文"),
+            ("mcp-setup", "用户级覆盖内置", "我改过的接入流程"),
+        ]:
+            d = home / name
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}", encoding="utf-8")
+        with unittest.mock.patch.object(self.sk, "USER_SKILLS_DIR", home):
+            by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+            self.assertEqual(by_name["global-guide"].origin, "用户级")
+            self.assertIn("全局正文", by_name["global-guide"].body)
+            self.assertEqual(by_name["mcp-setup"].description, "用户级覆盖内置")  # 用户级胜内置
+            self.assertEqual(by_name["skill-creator"].origin, "内置")
+
+    def test_workspace_overrides_user_level(self):
+        """同名三级覆盖链：工作区 > 用户级 > 内置。"""
+        home = self.env.workspace / "fake-home" / ".mini-agent" / "skills"
+        d = home / "global-guide"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(
+            "---\nname: global-guide\ndescription: 用户级版本\n---\n\nx", encoding="utf-8")
+        self._put_skill("demo", "global-guide", "工作区版本", "本地正文")
+        with unittest.mock.patch.object(self.sk, "USER_SKILLS_DIR", home):
+            by_name = {s.name: s for s in self.sk.load_skills(self.env.workspace)}
+            self.assertEqual(by_name["global-guide"].description, "工作区版本")
+            self.assertEqual(by_name["global-guide"].origin, "工作区")
+
     def test_builtin_library_names_and_nonempty(self):
         """内置库随包三件：find-skills / mcp-setup / skill-creator（索引名与描述齐全）。"""
         builtin = self.sk.load_builtin_skills()
@@ -967,6 +999,8 @@ class SkillsTests(unittest.TestCase):
         self.assertIn("npx -y skills find", skill.body)  # -y 跳过 npx 首次装包确认
         self.assertIn("只查找，不安装", skill.body)  # 铁律：查找阶段禁 add/use，用户确认后才装
         self.assertIn(".claude/skills/", skill.body)  # 先盘点其他 Agent 已装技能
+        self.assertIn("~/.mini-agent/skills", skill.body)  # 用户级也在盘点与安装范围里
+        self.assertIn("安装范围", skill.body)  # 项目级/用户级先问清，默认项目级
         self.assertIn("最多 10 条", skill.body)  # 候选表汇总后等用户选，不擅自引入
         self.assertIn("序号", skill.body)  # 首列序号：用户可直接回「装 2」选择
         self.assertIn(".mini-agent/skills/", skill.body)
