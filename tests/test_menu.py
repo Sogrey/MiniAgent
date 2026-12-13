@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from miniagent.menu import select_from_list
+from miniagent import theme
 
 
 def _events(*pairs):
@@ -138,6 +139,101 @@ class MenuLoopTests(unittest.TestCase):
 
     def test_empty_items_returns_none(self):
         self.assertIsNone(select_from_list("空", [], reader=_events()))
+
+
+class ViewportMenuTests(unittest.TestCase):
+    """视口滚动菜单（第九轮真机反馈：模型几十个，列表超出屏幕 + 重绘漂移残影）。"""
+
+    MODELS = [f"model-{i:02d}" for i in range(1, 31)]  # 30 项
+
+    def _select(self, events, default=0, max_view=6):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            result = select_from_list(
+                "选择默认模型（该 Key 下可用）",
+                self.MODELS,
+                None,
+                default=default,
+                reader=_events(*events),
+                selected_suffix="（设为默认）",
+                max_view=max_view,
+            )
+        return result, out.getvalue()
+
+    def test_short_list_ignores_viewport(self):
+        """列表不超过视口时仍走原整块路径（行为不变，等价 max_view=0）。"""
+        out = io.StringIO()
+        with redirect_stdout(out):
+            result = select_from_list("选", ["a", "b"], None, reader=_events(("enter", "")), max_view=6)
+        self.assertEqual(result, 0)
+        self.assertNotIn("下面还有", out.getvalue())
+
+    def _plain(self, out: str) -> str:
+        return theme.strip_ansi(out.replace("\r\x1b[K", ""))
+
+    def test_viewport_shows_window_and_more_hints(self):
+        """首屏：只渲染窗口内项数 + 下面还有 N 项提示。"""
+        result, out = self._select([("enter", "")], default=0)
+        self.assertEqual(result, 0)
+        plain = self._plain(out)
+        self.assertIn("●  1. model-01（设为默认）", plain)
+        self.assertIn("  6. model-06", plain)
+        self.assertNotIn("  7. model-07", plain)  # 窗口外不渲染
+        self.assertIn("下面还有 24 项", plain)
+        self.assertNotIn("上面还有", plain)  # 顶部还没向上滚
+
+    def test_cursor_scrolls_down_keeps_selection_visible(self):
+        """连续向下：光标移出窗口时滚动，选中项始终在渲染行里，上箭头随之出现。"""
+        events = [("down", "") for _ in range(9)] + [("enter", "")]
+        result, out = self._select(events, default=0)
+        self.assertEqual(result, 9)
+        frames = out.split("\x1b[10A")  # 标题 + 上下提示占位 + 6 项 + 底部提示 = 10 行，恒定
+        self.assertEqual(len(frames) - 1, 9)  # 9 次按键 9 次重绘，上移量从未变化（不漂移）
+        later = self._plain(frames[-1])
+        self.assertIn("● 10. model-10（设为默认）", later)  # 选中项在窗口内
+        self.assertIn("下面还有 20 项", later)
+        self.assertIn("上面还有 4 项", later)
+
+    def test_cursor_scrolls_up_from_bottom(self):
+        """光标默认在末尾（默认模型不在清单时提到首位场景的反向）：向上滚出窗口顶部时窗口上移。"""
+        events = [("up", "") for _ in range(3)] + [("enter", "")]
+        result, out = self._select(events, default=29)
+        self.assertEqual(result, 26)
+        self.assertIn("上面还有", self._plain(out))
+
+    def test_end_home_navigation(self):
+        """End 直达末项（滚动到尾部窗口）；Home 回首项（窗口回顶）。"""
+        result, out = self._select([("end", ""), ("enter", "")], default=0)
+        self.assertEqual(result, 29)
+        tail = self._plain(out.split("\x1b[10A")[-1])
+        self.assertIn("30. model-30（设为默认）", tail)
+        self.assertNotIn("下面还有", tail)  # 已在尾部
+        result2, out2 = self._select([("end", ""), ("home", ""), ("enter", "")], default=0)
+        self.assertEqual(result2, 0)
+        top = self._plain(out2.split("\x1b[10A")[-1])
+        self.assertIn("●  1. model-01（设为默认）", top)
+
+    def test_typed_digit_beyond_viewport_selects(self):
+        """键入窗口外序号同样可选（序号是全列表的，不受视口影响）。"""
+        result, _ = self._select([("text", "2"), ("text", "5"), ("enter", "")], default=0)
+        self.assertEqual(result, 24)
+
+    def test_wraps_from_first_to_last(self):
+        """首项向上回绕到末项：窗口一次性跳到尾部。"""
+        result, out = self._select([("up", ""), ("enter", "")], default=0)
+        self.assertEqual(result, 29)
+        self.assertIn("上面还有 24 项", self._plain(out))
+
+    def test_constant_frame_rows_prevent_ghosting(self):
+        """残影回归：滚动中每帧块行数必须恒定（光标与上下箭头行此消彼长不改变总高）。"""
+        events = [("down", "") for _ in range(12)] + [("enter", "")]
+        _, out = self._select(events, default=0)
+        import re
+
+        ups = [int(m) for m in re.findall(r"\x1b\[(\d+)A", out)]
+        self.assertTrue(ups)
+        self.assertEqual(len(set(ups)), 1)  # 每帧高度一致，重绘才不漂移不残影
+        self.assertEqual(ups[0], 10)
 
 
 class MenuFallbackTests(unittest.TestCase):
