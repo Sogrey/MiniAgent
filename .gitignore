@@ -15,3 +15,8 @@ build/
 *.egg-info/
 evals/last_report.json
 evals/traces/
+
+# 工具缓存（ruff 自带自我忽略，这里显式声明一层保险）
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
