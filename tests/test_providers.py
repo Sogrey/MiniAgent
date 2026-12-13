@@ -454,3 +454,97 @@ class InitProviderTests(unittest.TestCase):
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "deepseek")
         self.assertEqual(_entries(data)["deepseek"]["model"], "deepseek-chat")
+
+
+class ProviderSwitchInteractiveTests(unittest.TestCase):
+    """/provider 无参：交互菜单切换（第七轮真机反馈：要能像 --init 一样选）。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+        self.ws = self.home / "ws"
+        self.ws.mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _cfg(self, providers: dict, provider: str = "") -> Config:
+        cfg = Config(workspace=self.ws)
+        cfg.providers = providers
+        cfg.provider = provider
+        return cfg
+
+    def _read_user(self) -> dict:
+        return json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+
+    def test_switch_configured_selects_model_and_persists(self):
+        """已配置厂商：拉清单验证旧 Key → 选默认模型（回车保留当前）→ 切换并落盘。"""
+        cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}})
+        with patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("builtins.input", side_effect=["2", ""]), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._provider_switch_interactive(cfg, home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(cfg.provider, "deepseek")
+        self.assertEqual(cfg.model, "deepseek-chat")  # 光标停在已配置模型上，回车保留
+        self.assertEqual(cfg.api_key, "sk-old")
+        self.assertIn("已切换厂商", out.getvalue())
+        entries = _entries(self._read_user())
+        self.assertEqual(entries["deepseek"]["model"], "deepseek-chat")
+        self.assertEqual(entries["deepseek"]["api_key"], "sk-old")  # 落盘保留原 Key
+
+    def test_switch_unconfigured_configures_on_the_spot(self):
+        """未配置厂商：现场走 --init 同套向导（端点/Key/模型），配置后本会话直接生效。"""
+        cfg = self._cfg({})
+        with patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("builtins.input", side_effect=["1", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="sk-t"), \
+             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._provider_switch_interactive(cfg, home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(cfg.provider, "teleai")
+        self.assertEqual(cfg.api_key, "sk-t")
+        self.assertEqual(cfg.model, "Xing4.1-Preview")
+        self.assertIn("[provider] 验证通过", out.getvalue())  # 提示前缀不串台成 [init]
+        entries = _entries(self._read_user())
+        self.assertEqual(entries["teleai"]["api_key"], "sk-t")
+
+    def test_switch_configured_bad_key_offers_reconfigure(self):
+        """旧 Key 鉴权失败（如真机残留的 "123"）：给转现场重配出口；选 n 干净退出。"""
+        cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "123", "model": "deepseek-chat"}}, provider="deepseek")
+        with patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("builtins.input", side_effect=["2", "n"]), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败）", code=401)), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._provider_switch_interactive(cfg, home=self.home)
+        self.assertEqual(code, 1)
+        self.assertIn("旧配置鉴权失败", out.getvalue())
+        self.assertIn("已取消，未改动", out.getvalue())  # 「转现场重新配置？」是 input 提示词，不进 stdout
+        self.assertFalse((self.home / ".mini-agent" / "config.json").exists())  # 什么都没写
+
+    def test_switch_configured_network_failure_keeps_model(self):
+        """网络失败但有默认模型：不卡死，沿用已配置模型直接切换。"""
+        cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}})
+        with patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("builtins.input", side_effect=["2"]), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._provider_switch_interactive(cfg, home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(cfg.provider, "deepseek")
+        self.assertEqual(cfg.model, "deepseek-chat")
+        self.assertIn("沿用已配置的默认模型", out.getvalue())
+
+    def test_switch_cancelled_at_menu_changes_nothing(self):
+        """菜单取消（EOF/退路）：不改配置、不写文件。"""
+        cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}}, provider="deepseek")
+        with patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("builtins.input", side_effect=[EOFError]), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._provider_switch_interactive(cfg, home=self.home)
+        self.assertEqual(code, 1)
+        self.assertIn("已取消，未改动", out.getvalue())
+        self.assertEqual(cfg.provider, "deepseek")
+        self.assertFalse((self.home / ".mini-agent" / "config.json").exists())
