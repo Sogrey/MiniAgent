@@ -5,20 +5,20 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-13 · v0.6.7）
+## 一句话现状（2026-12-13 · v0.6.8）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-07 连续七版均为真机使用反馈的可用性/交互修复。
-**v0.6.7 固化五轮真机反馈**：终端单选菜单 menu.py（↑↓/键入序号/视口滚动/
-帧高恒定防残影）、向导定型（Key 明文回显、401/403 本步重输、providers 数组化、
-删进门确认）、已配置厂商三路径、Key 环境变量兑底修复、/provider 无参交互切换、
---config 启动前验证配置有效性。336 离线用例全绿，main 与 dev 同步于 v0.6.7；
-厂商后续演进（fallbacks/anthropic/模型元数据等）见 roadmap「开发计划：模型厂商配置后续」。
+四期规划全部交付，v0.6.1-08 连续八版均为真机反馈与稳定性建设。
+**v0.6.8 交付**：主备模型 fallbacks、辅助模型摘要（summary_model）、评测离线回归
+（--validate/--record/--replay + GitHub Actions）、记忆防膨胀（归并遗忘）、
+中断续跑（/retry）、发版半自动脚本 tools/release.py（打包 A 阶段收官）。
+376 离线用例全绿，main 与 dev 同步于 v0.6.8；worktree 并行设计已定稿
+（前置：可写子代理），厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.7）
+- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.8）
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
