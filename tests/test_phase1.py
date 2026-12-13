@@ -196,6 +196,117 @@ class WebFetchTests(unittest.TestCase):
         self.assertIn("web_fetch", tools.names())
         schema = next(s for s in tools.schemas() if s["function"]["name"] == "web_fetch")
         self.assertEqual(schema["function"]["parameters"]["required"], ["url"])
+        self.assertIn("offset", schema["function"]["parameters"]["properties"])
+        self.assertIn("if_modified_since", schema["function"]["parameters"]["properties"])
+
+
+class WebFetchRobustnessTests(unittest.TestCase):
+    """web_fetch 健壮性：cf-mitigated 诊断 / mtime 条件请求 / 重定向换源 / Range 续传。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name).resolve()
+        self.ctx = _Ctx(self.ws)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    @staticmethod
+    def _resp(body: bytes = b"hello", headers: dict | None = None,
+              final_url: str = "https://example.com/doc", status: int = 200):
+        from unittest.mock import MagicMock
+
+        hdrs = headers or {}
+        resp = MagicMock()
+        resp.headers.get = lambda key, default="": hdrs.get(key, default)
+        resp.read = lambda n=-1: body
+        resp.geturl.return_value = final_url
+        resp.status = status
+        cm = MagicMock()
+        cm.__enter__.return_value = resp
+        cm.__exit__.return_value = False
+        return cm
+
+    @staticmethod
+    def _http_error(code: int, msg: str, headers: dict | None = None, body: bytes = b""):
+        import io
+        import urllib.error
+
+        return urllib.error.HTTPError(
+            "https://example.com/doc", code, msg, headers or {}, io.BytesIO(body)
+        )
+
+    def _fetch(self, opener_cm=None, opener_exc=None, **args):
+        from unittest.mock import MagicMock, patch
+
+        opener = MagicMock()
+        if opener_exc is not None:
+            opener.open.side_effect = opener_exc
+        else:
+            opener.open.return_value = opener_cm
+        with patch("miniagent.tools._make_safe_opener", return_value=opener):
+            result = tools.execute(self.ctx, "web_fetch", {"url": "https://example.com/doc", **args})
+        return result, opener
+
+    def test_cf_mitigated_challenge_diagnosed(self):
+        result, _ = self._fetch(opener_exc=self._http_error(403, "Forbidden", {"cf-mitigated": "challenge"}))
+        self.assertFalse(result.ok)
+        self.assertIn("Cloudflare", result.content)
+        self.assertIn("cf-mitigated", result.content)
+
+    def test_generic_http_error_is_readable(self):
+        result, _ = self._fetch(opener_exc=self._http_error(500, "Internal Server Error"))
+        self.assertFalse(result.ok)
+        self.assertIn("HTTP 500", result.content)
+
+    def test_last_modified_passed_through(self):
+        lm = "Sat, 13 Dec 2026 10:00:00 GMT"
+        result, _ = self._fetch(opener_cm=self._resp(headers={"Content-Type": "text/plain", "Last-Modified": lm}))
+        self.assertTrue(result.ok)
+        self.assertIn(f"last-modified={lm}", result.content)
+
+    def test_conditional_304_short_circuits(self):
+        lm = "Sat, 13 Dec 2026 10:00:00 GMT"
+        result, _ = self._fetch(opener_exc=self._http_error(304, "Not Modified"), if_modified_since=lm)
+        self.assertTrue(result.ok)
+        self.assertIn("304", result.content)
+        self.assertIn("未变更", result.content)
+
+    def test_redirect_source_reported(self):
+        result, _ = self._fetch(opener_cm=self._resp(final_url="https://cdn.example.com/doc2"))
+        self.assertTrue(result.ok)
+        self.assertIn("源地址已重定向", result.content)
+        self.assertIn("https://cdn.example.com/doc2", result.content)
+
+    def test_redirect_to_local_blocked(self):
+        import urllib.error
+        import urllib.request
+
+        opener = tools._make_safe_opener()
+        handler = next(h for h in opener.handlers if type(h).__name__ == "SafeRedirect")
+        req = urllib.request.Request("https://example.com/doc")
+        with self.assertRaises(urllib.error.HTTPError):
+            handler.redirect_request(req, None, 302, "Found", {}, "http://127.0.0.1:8080/secret")
+
+    def test_range_continuation(self):
+        result, opener = self._fetch(
+            opener_cm=self._resp(
+                body=b"x" * 100,
+                headers={"Content-Type": "text/plain", "Content-Range": "bytes 100-199/1000"},
+                status=206,
+            ),
+            offset=100,
+        )
+        self.assertTrue(result.ok)
+        sent = opener.open.call_args.args[0]
+        self.assertEqual(sent.headers.get("Range"), "bytes=100-")
+        self.assertIn("字节段 100-199 / 共 1000", result.content)
+        self.assertIn("offset=200", result.content)
+
+    def test_range_ignored_by_server(self):
+        result, _ = self._fetch(opener_cm=self._resp(body=b"abc", status=200), offset=100)
+        self.assertTrue(result.ok)
+        self.assertIn("服务器不支持 Range", result.content)
 
 
 if __name__ == "__main__":

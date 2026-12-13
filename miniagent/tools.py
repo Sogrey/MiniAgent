@@ -556,13 +556,52 @@ tool(
 _WEBFETCH_TIMEOUT = 30
 _WEBFETCH_MAX_BYTES = 400_000  # 约 400KB 原文上限，渲染后再按字符截断
 
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254")
 
-def web_fetch(ctx: ToolContext, url: str) -> ToolResult:
+
+def _make_safe_opener():
+    """重定向（换源）时二次校验目标主机：公开站点 302 到本地地址一律拒绝。
+
+    urllib 默认跟随重定向、不校验新目标——SSRF 防护必须闭环。
+    用工厂函数返回 opener，避免模块级 import urllib（保持导入轻量）。
+    """
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlparse
+
+    class SafeRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            host = urlparse(newurl).hostname or ""
+            if host in _LOCAL_HOSTS or host.startswith("169.254."):
+                raise urllib.error.HTTPError(
+                    newurl, code, f"重定向到本地/链路本地地址被拒绝（{host}）", headers, fp
+                )
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    return urllib.request.build_opener(SafeRedirect)
+
+
+def _is_cloudflare_challenge(exc) -> bool:
+    """HTTPError 是否为 Cloudflare 人机挑战：cf-mitigated 头或挑战页 body 特征。"""
+    headers = getattr(exc, "headers", None)
+    if headers is not None and str(headers.get("cf-mitigated", "")).lower() == "challenge":
+        return True
+    try:
+        snippet = exc.read(4096).decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 - 诊断路径，读不到 body 就放弃特征判断
+        return False
+    lowered = snippet.lower()
+    return "cf-challenge" in lowered or "just a moment" in lowered or "attention required" in lowered
+
+
+def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: str = "") -> ToolResult:
     """GET 一个 http(s) URL，返回文本。HTML 只做最小剥壳（标签→空格），
 
     不做完整 HTML→Markdown（那是二期 Skills 的事）；目标是"能读文档与 API 响应"。
     本地地址（127.0.0.1/localhost）与 https/http 之外协议直接拒绝。
+    offset>0 用 Range 续传大文件；if_modified_since 走条件请求拿 304 复用。
     """
+    import urllib.error
     import urllib.request
     from urllib.parse import urlparse
 
@@ -570,18 +609,42 @@ def web_fetch(ctx: ToolContext, url: str) -> ToolResult:
     if parsed.scheme not in ("http", "https"):
         raise ToolError(f"只支持 http/https，收到 {parsed.scheme!r}")
     host = parsed.hostname or ""
-    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254"):
+    if host in _LOCAL_HOSTS:
         raise ToolError("拒绝访问本地/链路本地地址")
+    if offset < 0:
+        raise ToolError(f"offset 不能为负：{offset}")
 
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "miniagent/0.3", "Accept": "text/*,application/json,*/*"},
-    )
-    with urllib.request.urlopen(req, timeout=_WEBFETCH_TIMEOUT) as resp:
-        content_type = resp.headers.get("Content-Type", "")
-        raw = resp.read(_WEBFETCH_MAX_BYTES + 1)
-        truncated = len(raw) > _WEBFETCH_MAX_BYTES
-        raw = raw[:_WEBFETCH_MAX_BYTES]
+    headers = {"User-Agent": "miniagent/0.3", "Accept": "text/*,application/json,*/*"}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+    if if_modified_since:
+        headers["If-Modified-Since"] = if_modified_since
+    req = urllib.request.Request(url, headers=headers)
+
+    opener = _make_safe_opener()
+    try:
+        with opener.open(req, timeout=_WEBFETCH_TIMEOUT) as resp:
+            content_type = resp.headers.get("Content-Type", "")
+            last_modified = resp.headers.get("Last-Modified", "")
+            etag = resp.headers.get("ETag", "")
+            content_range = resp.headers.get("Content-Range", "")
+            final_url = resp.geturl() if hasattr(resp, "geturl") else url
+            status = getattr(resp, "status", 200) or 200
+            raw = resp.read(_WEBFETCH_MAX_BYTES + 1)
+            truncated = len(raw) > _WEBFETCH_MAX_BYTES
+            raw = raw[:_WEBFETCH_MAX_BYTES]
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            since = if_modified_since or "上次抓取时"
+            return ToolResult(True, f"# {url}\n# 304 Not Modified：内容自 {since} 未变更，沿用上次抓取内容。\n")
+        if _is_cloudflare_challenge(exc):
+            raise ToolError(
+                f"目标站点被 Cloudflare 人机挑战拦截（HTTP {exc.code}，cf-mitigated: challenge）。"
+                "无法获取正文；建议稍后重试、改用镜像/缓存来源，或让用户在浏览器确认后提供内容。"
+            ) from exc
+        raise ToolError(f"HTTP {exc.code} {exc.reason}（{url}）") from exc
+    except urllib.error.URLError as exc:
+        raise ToolError(f"网络错误：{exc.reason}（{url}）") from exc
 
     text = _decode(raw)
     if "html" in content_type.lower() or text.lstrip()[:1] == "<":
@@ -590,8 +653,37 @@ def web_fetch(ctx: ToolContext, url: str) -> ToolResult:
     from . import context as ctx_mod
 
     body = ctx_mod.truncate_text(text, 8_000, label="网页内容")
-    header = f"# {url}\n# type={content_type or 'unknown'}{'（已截断）' if truncated else ''}\n\n"
-    return ToolResult(True, header + body)
+    head = [f"# {url}"]
+    if final_url and final_url != url:
+        head.append(f"# 源地址已重定向：{final_url}")
+    meta = f"# type={content_type or 'unknown'}"
+    if last_modified:
+        meta += f" | last-modified={last_modified}"
+    if etag:
+        meta += f" | etag={etag}"
+    total = 0
+    if content_range:
+        # bytes <start>-<end>/<total>
+        m = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)", content_range)
+        if m:
+            start, end = int(m.group(1)), int(m.group(2))
+            total = int(m.group(3)) if m.group(3).isdigit() else 0
+            meta += f" | 字节段 {start}-{end} / 共 {total or '?'}"
+            offset = start  # 以服务器实际起点为准
+            next_offset = end + 1
+        else:
+            next_offset = offset + len(raw)
+    elif offset and status == 200:
+        meta += " | 服务器不支持 Range，已从头读取"
+        next_offset = len(raw)
+    else:
+        next_offset = offset + len(raw)
+    head.append(meta)
+    if truncated:
+        head.append(f"# 已截断，可用 offset={next_offset} 续传")
+    elif total and next_offset < total:
+        head.append(f"# 已读至 {next_offset - 1}，可用 offset={next_offset} 续传")
+    return ToolResult(True, "\n".join(head) + "\n\n" + body)
 
 
 _HTML_STRIP = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
@@ -612,12 +704,20 @@ def _html_to_text(html: str) -> str:
 tool(
     "web_fetch",
     "抓取一个 http/https URL 并返回文本内容（HTML 会做基础剥壳）。"
-    "适合读文档页、API JSON 响应、raw 文件。超时 30s，内容截断到 8000 字符。"
-    "不要用它读本地文件（用 read_file），不要重复抓同一 URL。",
+    "适合读文档页、API JSON 响应、raw 文件。超时 30s，单次内容截断到 8000 字符。"
+    "大文件分段读：结果头提示「可用 offset=N 续传」时，用 offset 参数从断点继续（Range）。"
+    "条件请求：把上次结果头里的 last-modified 原样传入 if_modified_since，未变更时返回 304 提示、省流量。"
+    "遇到 HTTP 403/503 会给出可读诊断（含 Cloudflare 人机挑战识别）；重定向换源会自动跟随并标注最终地址。"
+    "不要用它读本地文件（用 read_file）。",
     {
         "type": "object",
         "properties": {
             "url": {"type": "string", "description": "完整 URL，如 https://example.com/docs"},
+            "offset": {"type": "integer", "description": "字节偏移（默认 0）；续传时用结果头提示的 offset 值", "minimum": 0},
+            "if_modified_since": {
+                "type": "string",
+                "description": "上次结果头里的 last-modified 值（HTTP 日期格式），传了就发条件请求，304 时返回未变更提示",
+            },
         },
         "required": ["url"],
     },
