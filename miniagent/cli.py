@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import getpass
+import json
+import os
 import sys
 import time
 from pathlib import Path
 
 from . import __version__ as VERSION
 from . import commands, context, filecommands, memory, theme, tools
-from .config import Config
+from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
@@ -19,7 +22,8 @@ from .tui import Console
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="miniagent", description="命令行编程智能体（最小实现）")
     p.add_argument("-C", "--workspace", default=".", help="工作区目录，默认当前目录")
-    p.add_argument("--config", help="配置文件路径，默认 <workspace>/config.json")
+    p.add_argument("--config", help="配置文件路径；指定后只读该文件，默认按 工作区 config.json > ~/.mini-agent/config.json > .agent/config.json 合并查找")
+    p.add_argument("--init", action="store_true", help="首次配置：交互式生成用户级 ~/.mini-agent/config.json（任意目录可用）")
     p.add_argument("-m", "--model", help="模型名，覆盖配置")
     p.add_argument("--base-url", help="OpenAI 兼容端点，如 https://api.example.com/v1")
     p.add_argument("-p", "--print", dest="prompt", help="一次性执行后退出")
@@ -33,6 +37,59 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--plugin", action="append", default=[], metavar="PATH", help="加载插件目录（可重复）；仓库内 .mini-agent/plugins 也始终扫描")
     p.add_argument("--version", action="version", version=f"MiniAgent {VERSION}")
     return p
+
+
+def _prompt_api_key() -> str:
+    """读 Key：真终端不回显；管道/CI 退回普通 input（getpass 在管道下会卡控制台）。"""
+    if sys.stdin is not None and sys.stdin.isatty():
+        return getpass.getpass("API Key（留空则走环境变量，输入不回显）：").strip()
+    return input("API Key（留空则走环境变量）：").strip()
+
+
+def init_config(home: Path | None = None) -> int:
+    """首次配置：交互式写用户级 config.json；home 仅供测试注入。
+
+    只写 base_url / model / api_key，其余项用内置默认值；空 Key 不落盘，
+    继续走环境变量。覆盖已有文件按惯例二次确认（回车默认确认）。
+    """
+    path = user_config_path(home)
+    print(f"[init] 用户级配置：{path}")
+    existing: dict = {}
+    if path.is_file():
+        try:
+            ans = input("配置已存在，覆盖？[y]是 / [n]否：").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\n[init] 已取消，未改动。")
+            return 1
+        if ans not in ("y", "yes", ""):
+            print("[init] 保留原配置，未改动。")
+            return 0
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            existing = payload if isinstance(payload, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+
+    defaults = Config()  # 内置默认值（不读任何文件）
+    default_base = str(existing.get("base_url") or defaults.base_url)
+    default_model = str(existing.get("model") or defaults.model)
+    try:
+        base = input(f"API 端点 base_url [{default_base}]: ").strip() or default_base
+        model = input(f"模型名 model [{default_model}]: ").strip() or default_model
+        key = _prompt_api_key()
+    except (EOFError, KeyboardInterrupt):
+        print("\n[init] 已取消，未写入。")
+        return 1
+
+    data = {"base_url": base, "model": model}
+    if key:
+        data["api_key"] = key
+    written = save_user_config(data, home)
+    print(f"[init] 已写入 {written}")
+    if not key and not (os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY")):
+        print("[init] 注意：未写入 Key，运行前请设置 MINIAGENT_API_KEY / OPENAI_API_KEY，或重新运行 --init。")
+    print("[init] 优先级：环境变量 > 工作区 config.json > 用户级；下一步在项目目录运行 miniagent。")
+    return 0
 
 
 def make_session(cfg: Config, resume: str | None) -> Session:
@@ -69,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     args = build_parser().parse_args(argv)
+    if args.init:
+        return init_config()
     workspace = Path(args.workspace).expanduser().resolve()
     if not workspace.is_dir():
         raise SystemExit(f"工作区不存在: {workspace}")
@@ -349,9 +408,11 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             return True
 
         if command.name == "/config":
+            files = " + ".join(str(p) for p in cfg.config_files) if cfg.config_files else "（未找到配置文件，使用内置默认值）"
             console.info(
                 f"model      {cfg.model}\n"
                 f"base_url   {cfg.base_url}\n"
+                f"config     {files}\n"
                 f"workspace  {cfg.workspace}\n"
                 f"shell      {cfg.effective_shell}\n"
                 f"max_turns  {cfg.max_turns}\n"

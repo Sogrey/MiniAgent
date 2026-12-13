@@ -212,7 +212,7 @@ class Policy:
         if denied:
             return Decision(
                 False,
-                reason=f"命中敏感路径规则 {denied}，拒绝读取（如需放行请修改 .agent/config.json 的 deny_globs）",
+                reason=f"命中敏感路径规则 {denied}，拒绝读取（如需放行请修改配置文件的 deny_globs）",
                 hard_deny=True,
             )
         if not self.is_inside(path):
