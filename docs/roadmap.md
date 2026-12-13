@@ -332,8 +332,12 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       兼容文档早期写法 `~/.miniagent/`）；优先级 环境变量 > 工作区 `config.json` > 用户级 >
       旧 `.agent/config.json` 回退；文件间按字段合并（项目只写 model 也能继承全局 key），
       `--config` 显式路径不叠加；`--init` 交互写用户级配置，缺 key 报错直接引导 env / --init
-- [ ] 发版检查单技能（可挂 `.mini-agent/skills/`）：版本号同步、`python -m pytest`、
-      wheel 构建 + 附件 sha256、README 徽章版本核对
+- [x] 发版半自动脚本（2026-12-13，用户选型方案 A：脚本管机械步，四件套文档仍由模型/人写；
+      不检测 CI 部署结果）：`tools/release.py --check`（只读体检：分支/工作区/版本三处
+      一致/与远端分叉/测试）→ `--bump X.Y.Z`（三处同步 + 全量测试 + 打印基线数字，失败回滚）
+      → `--tag X.Y.Z`（前置检查：发版提交完成/测试绿/工作区干净）→ `--push X.Y.Z`
+      （SOP 五步推送，每步失败即停，最后 git ls-remote 比对远端 SHA 验证推送成功）；
+      pytest 换成 unittest discover（项目测试框架），wheel 构建与 sha256 留 B 阶段上架时补
 - [x] README 增「安装」段：`uv tool install git+https://github.com/Sogrey/MiniAgent`
       （过渡渠道，零账号成本）+ 权限模型/密钥只在本地/无遥测的信任说明 +
       `--yes` 自动批准风险提示（中英文双版）

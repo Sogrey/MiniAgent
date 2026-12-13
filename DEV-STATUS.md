@@ -122,9 +122,11 @@ providers 数组化、已配置厂商三路径、进门确认删除、Key 环境
   429/5xx/402/404/网络不通时按序降级，配置顶层/厂商块 fallbacks；
   剩余项（anthropic 协议 / 模型元数据 / /model status / 清单缓存 /
   多模型别名分工 / OpenClaw 配置导入）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
-- **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付，剩「发版检查单技能」；
-  **包名暂时不改**（2026-12-13 用户定，Git 直装沿用现名），PyPI 改名讨论搁置；
-  B 阶段（Trusted Publishing / 元数据 / workflow）等命名与首发版本号定案后启动
+- **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付；**发版半自动脚本
+  `tools/release.py` 已落地（2026-12-13，方案 A）**：--check 体检 / --bump 版本三处同步+
+  测试+基线数字 / --tag / --push（SOP 推送 + ls-remote 比对远端 SHA 验证成功，不检测 CI）；
+  docs 四件套仍由模型/人写；**包名暂时不改**（2026-12-13 用户定，Git 直装沿用现名），
+  PyPI 改名讨论搁置；B 阶段（Trusted Publishing / 元数据 / workflow）等命名与首发版本号定案后启动
 - WebSearch 可配置端点：设计定稿（SearXNG / 天翼搜索），未排期
 - README.en.md 已与中文版同步 0.6.6；后续发版只补当版更新日志段
 
