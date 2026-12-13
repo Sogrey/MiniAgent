@@ -619,11 +619,57 @@ class AgentLoop:
         if not context.should_compact(self.messages, self.config.context_budget_tokens):
             return
         before = len(self.messages)
-        self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens)
+        summarizer = self._summarizer()
+        try:
+            self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens, summarizer)
+        except LLMError as exc:
+            # 辅助模型摘要失败（限流/网络/Key）：退回规则摘要，压缩不能被备用模型堵死
+            self.console.info(f"[compact] 辅助模型摘要失败（{str(exc).splitlines()[0][:80]}），改用规则摘要")
+            self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens)
         if info.get("compacted"):
+            used = f" · 摘要：{info['summarizer']}" if info.get("summarizer") else " · 规则摘要"
             self.console.info(
                 f"\n[上下文压缩] {before} → {len(self.messages)} 条消息，"
-                f"约 {info['before_tokens']} → {info['after_tokens']} tokens"
+                f"约 {info['before_tokens']} → {info['after_tokens']} tokens{used}"
             )
             self.session.append({"type": "compact", **info})
             self.session.save_messages(self.messages)
+
+    # ---------- 辅助模型摘要（v0.6.8） ----------
+
+    SUMMARY_SYSTEM_PROMPT = (
+        "你是会话压缩助手。把给定对话摘要成要点，必须保留：任务目标、已完成步骤与结果、"
+        "关键决定、未完成事项、重要文件路径与命令。中文输出，500 字以内，纯文本。"
+    )
+
+    def _summary_client(self):
+        """辅助模型客户端（cfg.summary_model）；未配置返回 None（规则摘要兑底）。"""
+        target = self.config.resolved_summary_model()
+        if not target:
+            return None
+        return LLMClient(
+            base_url=target["base_url"],
+            api_key=target["api_key"] or self.llm.api_key,
+            model=target["model"],
+            temperature=self.config.temperature,
+            timeout=self.config.timeout,
+        )
+
+    def _summarizer(self):
+        """构造 compact() 的 summarizer 回调；未配置辅助模型返回 None（走规则摘要）。"""
+        client = self._summary_client()
+        if client is None:
+            return None
+
+        def summarize(middle_messages: list[dict]) -> str:
+            digest = context.digest_messages(middle_messages)
+            resp = client.chat([
+                {"role": "system", "content": self.SUMMARY_SYSTEM_PROMPT},
+                {"role": "user", "content": digest},
+            ])
+            text = (resp.content or "").strip()
+            if not text:
+                raise LLMError("辅助模型返回空摘要")
+            return text
+
+        return summarize

@@ -26,7 +26,7 @@ class Session:
         self.messages_file = self.dir / "messages.json"
         self.checkpoint_log = self.dir / "checkpoints.jsonl"
         self.read_files: set[str] = set()
-        self.usage: dict = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        self.usage: dict = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cache_hit_tokens": 0}
         self.turn = 0
 
     # ---------- 事件日志 ----------
@@ -145,6 +145,13 @@ class Session:
     def add_usage(self, usage: dict) -> None:
         for key in self.usage:
             self.usage[key] += int(usage.get(key) or 0)
+        # 缓存命中统计（v0.6.8）：兼容三种端点字段——DeepSeek prompt_cache_hit_tokens、
+        # Anthropic 风格 cache_read_input_tokens、OpenAI prompt_tokens_details.cached_tokens
+        details = usage.get("prompt_tokens_details") or {}
+        hit = (int(usage.get("prompt_cache_hit_tokens") or 0)
+               or int(usage.get("cache_read_input_tokens") or 0)
+               or int(details.get("cached_tokens") or 0))
+        self.usage["cache_hit_tokens"] += hit
 
     # ---------- 对话轮次快照（/tree /rewind） ----------
 

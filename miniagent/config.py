@@ -85,6 +85,8 @@ class Config:
     # 或 {"provider": "deepseek", "model": "deepseek-chat"}（跨厂商）或
     # {"base_url":..., "api_key":..., "model":...}（自定义端点直填）
     fallbacks: list = field(default_factory=list)
+    # 辅助模型（v0.6.8）：上下文压缩摘要用便宜模型，写法同 fallbacks 条目；未配则用规则摘要
+    summary_model: object = None
     temperature: float = 0.1
     timeout: int = 120
 
@@ -301,6 +303,36 @@ class Config:
             self.api_key = ""
         return preset.name if preset else pid
 
+    def _resolve_entry(self, entry, label: str) -> dict | None:
+        """解析一个主备/辅助模型条目为具体目标；无效返回 None 并警告。
+
+        条目：字符串（当前厂商另一模型）| {provider, model}（跨厂商）|
+        {base_url, api_key, model}（自定义端点直填）。Key 解析与运行时同序。
+        """
+        if isinstance(entry, str):
+            return {"base_url": self.base_url, "api_key": self.api_key, "model": entry.strip()}
+        if not isinstance(entry, dict):
+            print(f"[config] 提示：{label} 条目不是字符串或对象，已跳过")
+            return None
+        pid = str(entry.get("provider") or "").strip()
+        model = str(entry.get("model") or "").strip()
+        if pid:
+            preset = get_provider(pid)
+            block = self.providers.get(pid) or {}
+            if block is None and preset is None:
+                print(f"[config] 提示：{label} 的厂商 '{pid}' 未定义，已跳过")
+                return None
+            defaults = resolve_provider_defaults(pid, block, os.environ)
+            base_url = str(entry.get("base_url") or defaults["base_url"] or "").strip()
+            api_key = str(entry.get("api_key") or defaults["api_key"] or "").strip()
+        else:
+            base_url = str(entry.get("base_url") or "").strip()
+            api_key = str(entry.get("api_key") or "").strip()
+        if not model or not base_url:
+            print(f"[config] 提示：{label} 缺 model 或 base_url，已跳过")
+            return None
+        return {"base_url": base_url, "api_key": api_key, "model": model}
+
     def resolved_fallbacks(self) -> list[dict]:
         """把 fallbacks 配置解析成具体目标（llm.FallbackTarget 的输入，dict 形式）。
 
@@ -314,30 +346,9 @@ class Config:
         """
         targets: list[dict] = []
         for i, entry in enumerate(self.fallbacks or []):
-            if isinstance(entry, str):
-                targets.append({"base_url": self.base_url, "api_key": self.api_key, "model": entry.strip()})
-                continue
-            if not isinstance(entry, dict):
-                print(f"[config] 提示：fallbacks[{i}] 不是字符串或对象，已跳过")
-                continue
-            pid = str(entry.get("provider") or "").strip()
-            model = str(entry.get("model") or "").strip()
-            if pid:
-                preset = get_provider(pid)
-                block = self.providers.get(pid) or {}
-                if block is None and preset is None:
-                    print(f"[config] 提示：fallbacks[{i}] 的厂商 '{pid}' 未定义，已跳过")
-                    continue
-                defaults = resolve_provider_defaults(pid, block, os.environ)
-                base_url = str(entry.get("base_url") or defaults["base_url"] or "").strip()
-                api_key = str(entry.get("api_key") or defaults["api_key"] or "").strip()
-            else:
-                base_url = str(entry.get("base_url") or "").strip()
-                api_key = str(entry.get("api_key") or "").strip()
-            if not model or not base_url:
-                print(f"[config] 提示：fallbacks[{i}] 缺 model 或 base_url，已跳过")
-                continue
-            targets.append({"base_url": base_url, "api_key": api_key, "model": model})
+            resolved = self._resolve_entry(entry, f"fallbacks[{i}]")
+            if resolved:
+                targets.append(resolved)
         # 去重 + 去掉与主模型完全相同的条目（那不是备用，是重试）
         seen: set[tuple[str, str]] = {(self.base_url.rstrip("/"), self.model)}
         unique: list[dict] = []
@@ -348,6 +359,12 @@ class Config:
             seen.add(key)
             unique.append(t)
         return unique
+
+    def resolved_summary_model(self) -> dict | None:
+        """辅助模型（压缩摘要用）解析；未配置或无效返回 None（退回规则摘要）。"""
+        if self.summary_model in (None, ""):
+            return None
+        return self._resolve_entry(self.summary_model, "summary_model")
 
     def require_api_key(self) -> str:
         if self.api_key:

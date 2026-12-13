@@ -825,10 +825,12 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             return True
 
         if command.name == "/cost":
+            cache = session.usage.get("cache_hit_tokens", 0)
+            cache_note = f"  缓存命中={cache}" if cache else ""
             console.info(
                 f"prompt={session.usage['prompt_tokens']}  "
                 f"completion={session.usage['completion_tokens']}  "
-                f"total={session.usage['total_tokens']}  轮次={session.turn}"
+                f"total={session.usage['total_tokens']}{cache_note}  轮次={session.turn}"
             )
             return True
 
