@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.7**（2026-12-13，真机反馈五轮：终端单选菜单 + 向导定型/providers 数组化/已配置厂商路径/Key 环境变量兑底修复//provider 交互切换/--config 启动验证/长列表视口滚动）
-> 代码规模：实现 ~6,700 行 + 测试 ~4,200 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，336 个离线用例全绿
+> 基准版本：**v0.6.8**（2026-12-13，主备模型 fallbacks + 辅助模型摘要 + 评测离线回归（--validate/--record/--replay + GitHub Actions）+ 记忆防膨胀 + 中断续跑 + 发版半自动脚本）
+> 代码规模：实现 ~7,000 行 + 测试 ~4,600 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，376 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -22,13 +22,13 @@
 ```
 维度          得分   对标   已达标                              失分点
 ────────────────────────────────────────────────────────────────────────────
-上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治  prompt caching、辅助模型摘要
+上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治/辅助模型摘要(v0.6.8)  prompt caching（已确认前缀稳定可命中）、无对照实验
 工具暴露       9.0    9.5   13 内置+MCP 动态注册（tools/prompts/resources）/三层权限+项目级规则  未暴露图片类结果给模型
 验证回路       9.0    9.0   5 钩子/默认测试钩子/verifier 交叉审查/类型检查钩子/auto-review 门禁  审查门禁仅拦一次（防死循环的代价）
-状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
-记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
+状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry(v0.6.8) 无 worktree 并行（前置：可写子代理，见 roadmap）
+记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   336 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   376 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.8)  生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -79,40 +79,55 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.7 实测）
+## 模块与行数（v0.6.8 实测）
 
 ```
 miniagent/
-  loop.py         555 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁   ← 编排心脏
-  tools.py        622 行  13 个工具 + JSON Schema
-  cli.py          1,110 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
-  editor.py       586 行  输入框（边框、原始键事件、补全、历史、软折行）
-  mcp.py          553 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
-  session.py      309 行  JSONL 事件日志、快照、检查点、列表/fork
-  tui.py          273 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
-  hooks.py        270 行  生命周期钩子（5 事件、退出码语义、零开销）
-  config.py       304 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
-  policy.py       266 行  权限决策、路径沙箱、项目级规则、危险命令分级
-  memory.py       239 行  跨对话长期记忆（MEMORY.md + 每日日志增量落盘）
+  loop.py         700 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
+  tools.py        738 行  13 个工具 + JSON Schema
+  cli.py          1,155 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
+  editor.py       683 行  输入框（边框、原始键事件、补全、历史、软折行）
+  mcp.py          646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
+  tools_release   tools/release.py 发版半自动脚本（check/bump/tag/push，随仓库不随包）
+  session.py      355 行  JSONL 事件日志、快照、检查点、列表/fork
+  tui.py          310 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
+  hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
+  config.py       384 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
+  memory.py       384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
   providers.py    296 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
-  plugins.py      227 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
-  markdown.py     217 行  流式 Markdown 渲染
-  theme.py        211 行  颜色、CJK 宽字符、折行、路径中间省略
-  context.py      193 行  token 估算、截断、压缩、协议清理
   menu.py         289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
-  commands.py     163 行  斜杠命令表与补全（子序列模糊匹配）
-  llm.py          167 行  OpenAI 兼容客户端（SSE / tool_calls）
-  skills.py       124 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
-  subagent.py     117 行  只读子代理（白名单工具、轮数预算、摘要回灌）
-  highlight.py     96 行  代码块语法高亮（py/js/ts/json/bash）
-  filecommands.py  75 行  .mini-agent/commands 文件命令加载
+  plugins.py      270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
+  markdown.py     250 行  流式 Markdown 渲染
+  theme.py        252 行  颜色、CJK 宽字符、折行、路径中间省略
+  context.py      241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
+  llm.py          266 行  OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）
+  commands.py     193 行  斜杠命令表与补全（子序列模糊匹配）
+  skills.py       153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
+  subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
+  highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
+  filecommands.py  93 行  .mini-agent/commands 文件命令加载
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 121 / `test_providers.py` 41 / `test_tui.py` 53 / `test_menu.py` 43 /
-`test_hooks.py` 37 / `test_phase1.py` 16 / `test_evals.py` 16 / `test_editor_screen.py` 9，共 336 用例。
+测试：`test_core.py` 126 / `test_providers.py` 41 / `test_tui.py` 53 / `test_menu.py` 43 /
+`test_fallbacks.py` 18 / `test_evals.py` 24 / `test_hooks.py` 40 / `test_release.py` 9 /
+`test_phase1.py` 16 / `test_editor_screen.py` 9，共 376 用例（runner 实测）。
 
 ## 已交付（按版本）
+
+**v0.6.8（2026-12-13 · 主备模型 + 评测离线回归 + 记忆防膨胀 + 中断续跑）**
+
+- **主备模型 fallbacks**：429/5xx/402/404/网络不通自动按序降级（401/403/400 不降级），
+  配置顶层/厂商块 fallbacks（字符串/跨厂商/自定义端点三形态），请求级非粘性；
+  `/provider` 切厂商后备用重新解析
+- **辅助模型摘要**：summary_model 压缩走便宜模型（失败退规则摘要），缓存命中统计进 /cost
+- **评测离线回归**：--validate 自检 + --record 录制 LLM 轨迹 + --replay 离线回放
+  （工具真实执行），GitHub Actions 离线回归（单测 + 自检 + 回放）
+- **记忆防膨胀**：归一化去重 + 100 条滚动淘汰 + 日志 30 天清理 + /memory forget|dedupe
+- **中断续跑**：Ctrl-C 回滚到轮前 + /retry 重跑
+- **发版半自动脚本 tools/release.py**：check/bump/tag/push 四段，推送后 ls-remote 验证远端 SHA
+- 测试 336 → 376
 
 **v0.6.7（2026-12-13 · 真机反馈五轮）**
 
@@ -506,7 +521,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.7`，tag 至 `v0.6.7`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.8`，tag 至 `v0.6.8`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成

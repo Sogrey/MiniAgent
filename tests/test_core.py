@@ -499,6 +499,25 @@ class LoopTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.env.close()
 
+    def test_interrupt_rolls_back_and_reports_prompt(self):
+        """中断续跑（④）：Ctrl-C → messages 回滚到轮前 + 会话留 interrupt 事件 + 带出 prompt。"""
+        from miniagent.loop import InterruptedTurn
+
+        llm = FakeLLM([{"calls": [("read_file", {"path": "f.py"})]}, {"text": "done"}])
+        # 第一次模型调用就打断：轮次整体未完成
+        with unittest.mock.patch.object(type(llm), "stream", side_effect=KeyboardInterrupt):
+            loop = AgentLoop(
+                self.env.cfg, llm, self.env.session,
+                Approver(auto=True, console=SilentConsole()), SilentConsole(),
+            )
+            with self.assertRaises(InterruptedTurn) as ctx:
+                loop.run("把这四个文件都读一遍")
+        self.assertEqual(ctx.exception.prompt, "把这四个文件都读一遍")
+        # messages 回滚到轮前：用户消息已被移除
+        self.assertFalse(any(m.get("role") == "user" for m in loop.messages))
+        events = [json.loads(line) for line in self.env.session.dir.joinpath("transcript.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertIn("interrupt", [e.get("type") for e in events])
+
     def test_parallel_reads_keep_result_order(self):
         """批量读类调用并行执行：tool 结果与 tool_calls 的 id 顺序一致。"""
         files = {f"f{i}.py": f"value_{i} = {i}\n" for i in range(4)}
@@ -825,6 +844,49 @@ class LoopTests(unittest.TestCase):
         self.assertIn("跳过", note)
         text = memory.read_memory(self.env.workspace)
         self.assertEqual(text.count("pnpm"), 1)
+
+    def test_memory_normalized_dedupe(self):
+        """归一化去重（③）：同一条记忆换日期/空白/大小写仍认得出。"""
+        memory.append_to_memory(self.env.workspace, "构建必须用 pnpm")
+        note = memory.append_to_memory(self.env.workspace, "构建 必须用  PNPM")
+        self.assertIn("跳过", note)
+        text = memory.read_memory(self.env.workspace)
+        self.assertEqual(text.count("pnpm"), 1)
+
+    def test_memory_cap_evicts_oldest(self):
+        """条数上限（③）：超过 MEMORY_MAX_ITEMS 从最老的开始淘汰。"""
+        old_limit = memory.MEMORY_MAX_ITEMS
+        memory.MEMORY_MAX_ITEMS = 5
+        try:
+            for i in range(7):
+                memory.append_to_memory(self.env.workspace, f"要点第 {i} 号：独有内容 {i}")
+            text = memory.read_memory(self.env.workspace)
+            self.assertNotIn("要点第 0 号", text)  # 最老的被淘汰
+            self.assertNotIn("要点第 1 号", text)
+            self.assertIn("要点第 6 号", text)
+        finally:
+            memory.MEMORY_MAX_ITEMS = old_limit
+
+    def test_memory_forget(self):
+        memory.append_to_memory(self.env.workspace, "部署脚本在 scripts/deploy.py")
+        memory.append_to_memory(self.env.workspace, "测试必须用 pnpm")
+        note = memory.forget_memory(self.env.workspace, "deploy")
+        self.assertIn("已删除 1 条", note)
+        text = memory.read_memory(self.env.workspace)
+        self.assertNotIn("deploy.py", text)
+        self.assertIn("pnpm", text)
+        self.assertIn("没有包含", memory.forget_memory(self.env.workspace, "不存在词"))
+
+    def test_prune_logs_removes_expired(self):
+        """过期日志清理（③）：非日期命名的文件不动。"""
+        logs = memory.log_dir(self.env.workspace)
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "2020-01-01.md").write_text("过期", encoding="utf-8")
+        (logs / "notes.md").write_text("非日期命名，不动", encoding="utf-8")
+        removed = memory.prune_logs(self.env.workspace, retention_days=30)
+        self.assertEqual(removed, 1)
+        self.assertFalse((logs / "2020-01-01.md").exists())
+        self.assertTrue((logs / "notes.md").exists())
 
     def test_trivial_session_is_not_logged(self):
         """纯闲聊会话（无工具、无任务）不写日志。"""

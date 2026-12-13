@@ -5,20 +5,20 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-13 · v0.6.7）
+## 一句话现状（2026-12-13 · v0.6.8）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-07 连续七版均为真机使用反馈的可用性/交互修复。
-**v0.6.7 固化五轮真机反馈**：终端单选菜单 menu.py（↑↓/键入序号/视口滚动/
-帧高恒定防残影）、向导定型（Key 明文回显、401/403 本步重输、providers 数组化、
-删进门确认）、已配置厂商三路径、Key 环境变量兑底修复、/provider 无参交互切换、
---config 启动前验证配置有效性。336 离线用例全绿，main 与 dev 同步于 v0.6.7；
-厂商后续演进（fallbacks/anthropic/模型元数据等）见 roadmap「开发计划：模型厂商配置后续」。
+四期规划全部交付，v0.6.1-08 连续八版均为真机反馈与稳定性建设。
+**v0.6.8 交付**：主备模型 fallbacks、辅助模型摘要（summary_model）、评测离线回归
+（--validate/--record/--replay + GitHub Actions）、记忆防膨胀（归并遗忘）、
+中断续跑（/retry）、发版半自动脚本 tools/release.py（打包 A 阶段收官）。
+376 离线用例全绿，main 与 dev 同步于 v0.6.8；worktree 并行设计已定稿
+（前置：可写子代理），厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.7）
+- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.8）
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -118,11 +118,18 @@ providers 数组化、已配置厂商三路径、进门确认删除、Key 环境
 ## 当前待办快照
 
 - **无排期功能开发**——收官后的节奏是真机使用驱动；厂商配置后续演进
-  （fallbacks 主备模型 / anthropic 协议 / 模型元数据 / /model status / 清单缓存 /
-  向导 TUI 化等）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
-- **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付，剩「发版检查单技能」；
-  **包名暂时不改**（2026-12-13 用户定，Git 直装沿用现名），PyPI 改名讨论搁置；
-  B 阶段（Trusted Publishing / 元数据 / workflow）等命名与首发版本号定案后启动
+  中 **fallbacks 主备模型、辅助模型摘要（summary_model 压缩用便宜模型）、
+  评测离线子集（--validate/--record/--replay + GitHub Actions 离线回归）、
+  记忆归并遗忘（/memory forget / dedupe + 100 条上限 + 30 天日志清理）、
+  中断续跑（Ctrl-C 回滚 + /retry）已落地（2026-12-13，待随 v0.6.8 发版）**；
+  worktree 并行设计已定稿（前置：可写子代理，见 roadmap，未排期）；
+  剩余项（anthropic 协议 / 模型元数据 / /model status / 清单缓存 /
+  审查模型分工 / OpenClaw 配置导入）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
+- **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付；**发版半自动脚本
+  `tools/release.py` 已落地（2026-12-13，方案 A）**：--check 体检 / --bump 版本三处同步+
+  测试+基线数字 / --tag / --push（SOP 推送 + ls-remote 比对远端 SHA 验证成功，不检测 CI）；
+  docs 四件套仍由模型/人写；**包名暂时不改**（2026-12-13 用户定，Git 直装沿用现名），
+  PyPI 改名讨论搁置；B 阶段（Trusted Publishing / 元数据 / workflow）等命名与首发版本号定案后启动
 - WebSearch 可配置端点：设计定稿（SearXNG / 天翼搜索），未排期
 - README.en.md 已与中文版同步 0.6.6；后续发版只补当版更新日志段
 

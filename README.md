@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.8-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-336%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-376%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -354,6 +354,31 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.8（2026-12-13 · 主备模型 + 评测离线回归 + 记忆防膨胀 + 中断续跑）
+
+- **主备模型 fallbacks**（OpenClaw 对标）：主模型重试耗尽仍失败（429/5xx/402 超额/
+  404/网络不通）自动按序降级到备用（各有独立重试预算），401/403/400 不降级；
+  配置顶层 `fallbacks` 数组（字符串 = 同厂商另一模型 / `{provider, model}` 跨厂商 /
+  `{base_url, api_key, model}` 自定义端点），厂商块内声明块级优先；请求级降级非粘性，
+  恢复后自动回主模型；`/provider` 切厂商后备用重新解析
+- **辅助模型摘要**：`summary_model`（写法同 fallbacks 条目）——上下文压缩摘要改走
+  便宜模型，失败自动退回规则摘要；usage 缓存命中字段兼容三种端点并在 /cost 展示；
+  前缀稳定性确认（system prompt / 工具 schema 顺序 / 消息不重排，自动前缀缓存可命中）
+- **评测离线子集进 CI**：`evals.run --validate`（32 题规格/判定可装配自检）+
+  `--record`（真实 API 跑并录制 LLM 轨迹到 `evals/fixtures/`）+ `--replay`（离线回放，
+  工具真实执行、判定照常——评测编排层回归，不花钱不波动）；GitHub Actions 首个
+  workflow（单测全量 + 自检 + 回放，无需 API Key）
+- **记忆防膨胀**：归一化去重（换日期/空白/大小写仍认得出）+ `MEMORY_MAX_ITEMS=100`
+  条数上限滚动淘汰最老 + 每日日志 30 天过期清理（启动静默执行）；
+  `/memory forget <词>` 显式删除、`/memory dedupe` 手动归并
+- **中断续跑**：Ctrl-C 整轮回滚到轮前（已写文件用 /undo //rewind 回退），会话落
+  interrupt 事件，`/retry` 一键重跑被中断的轮次
+- **发版半自动脚本** `tools/release.py`（打包 A 阶段收官）：`--check` 体检 /
+  `--bump` 版本三处同步+测试+基线数字（失败回滚）/ `--tag` / `--push`（SOP 五步推送，
+  推送后 ls-remote 比对远端 SHA 验证成功）；四件套文档仍由模型/人写
+- .gitignore 显式忽略工具缓存（.ruff_cache/.mypy_cache/.pytest_cache）
+- 测试 336 → 376（fallbacks/评测/记忆/中断 + 发版脚本 9 例）
 
 ### 0.6.7（2026-12-13 · 真机反馈五轮 · 向导定型与厂商切换交互）
 

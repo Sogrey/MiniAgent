@@ -160,7 +160,7 @@ class RenderTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     def test_repro_mode_prints_command_only(self):
         with tempfile.TemporaryDirectory() as tmp:
-            trace = _make_trace(Path(tmp) / "tX01", ok=False)
+            _make_trace(Path(tmp) / "tX01", ok=False)
             with unittest.mock.patch.object(replay, "TRACES_DIR", Path(tmp)):
                 import io
                 buf = io.StringIO()
@@ -235,3 +235,95 @@ class SaveTraceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class ValidateTasksTests(unittest.TestCase):
+    """--validate：任务规格离线自检（评测离线子集进 CI 的第一层）。"""
+
+    def test_real_tasks_all_pass(self):
+        tasks = [json.loads(p.read_text(encoding="utf-8"))
+                 for p in sorted(run.TASKS_DIR.glob("*.json"))]
+        self.assertEqual(run.validate_tasks(tasks), [])  # 32 题规格必须始终可装配
+
+    def test_flags_missing_fields_and_unknown_check(self):
+        issues = run.validate_tasks([
+            {"id": "t001", "category": "", "prompt": "x", "check": {"type": "text_contains_all", "values": ["a"]}},
+            {"id": "t002", "category": "c", "prompt": "x", "check": {"type": "nope"}},
+            {"id": "t003", "category": "c", "prompt": "", "check": {"type": "files", "rules": {}}},
+            {"id": "t004", "category": "c", "prompt": "x", "check": {"type": "shell_ok"}},
+            {"id": "t001", "category": "c", "prompt": "x", "check": {"type": "files", "rules": {"f": {}}}},
+        ])
+        text = ";".join(issues)
+        self.assertIn("t001: id 重复", text)
+        self.assertIn("t001: 缺 category", text)
+        self.assertIn("t002: 未知判定类型 'nope'", text)
+        self.assertIn("t003: 缺 prompt", text)
+        self.assertIn("t004: shell_ok 缺 command", text)
+
+
+class ReplayRoundTripTests(unittest.TestCase):
+    """record/replay 回路：录制格式可回放，工具真实执行，判定照常。"""
+
+    TASK = {
+        "id": "tx01",
+        "category": "tools",
+        "difficulty": 1,
+        "prompt": "创建 hello.txt 内容 world",
+        "fixture": {},
+        "check": {"type": "files", "rules": {"hello.txt": {"contains": ["world"]}}},
+    }
+
+    RECORDED = [
+        {"content": "", "reasoning": "", "finish_reason": "tool_calls",
+         "usage": {"total_tokens": 100},
+         "tool_calls": [{"id": "1", "type": "function",
+                         "function": {"name": "write_file",
+                                      "arguments": json.dumps({"path": "hello.txt", "content": "world"})}}]},
+        {"content": "已创建 hello.txt", "reasoning": "", "finish_reason": "stop",
+         "usage": {"total_tokens": 50}, "tool_calls": []},
+    ]
+
+    def test_run_task_replay_executes_tools_and_judges(self):
+        ok, detail, meta = run.run_task_replay(self.TASK, recorded=self.RECORDED)
+        self.assertTrue(ok, detail)
+        self.assertEqual(meta["replayed"], 2)
+        self.assertEqual(meta["turns"], 2)
+
+    def test_replay_without_fixture_errors(self):
+        ok, detail, _ = run.run_task_replay({**self.TASK, "id": "tx_no_fixture"})
+        self.assertFalse(ok)
+        self.assertIn("无回放 fixture", detail)
+
+    def test_replay_script_exhaustion(self):
+        client = run.ReplayLLM(self.RECORDED[:1])
+        client.chat([])  # 第 1 次请求消费录制条目
+        with self.assertRaises(Exception):
+            client.chat([])  # 第 2 次请求耗尽脚本
+
+    def test_replay_llm_sequence_and_stream_events(self):
+        client = run.ReplayLLM(self.RECORDED)
+        first = client.chat([])
+        self.assertEqual(first.tool_calls[0]["function"]["name"], "write_file")
+        events = list(client.stream([]))
+        kinds = [e["type"] for e in events]
+        self.assertEqual(kinds, ["text", "done"])
+        self.assertEqual(events[-1]["response"].content, "已创建 hello.txt")
+
+    def test_serialize_roundtrip(self):
+        from miniagent.llm import LLMResponse
+
+        resp = LLMResponse(content="a", reasoning="r",
+                           tool_calls=[{"id": "1", "type": "function", "function": {"name": "x", "arguments": "{}"}}],
+                           usage={"total_tokens": 9}, finish_reason="tool_calls")
+        item = run._serialize_response(resp)
+        self.assertEqual(item["usage"], {"total_tokens": 9})
+        self.assertEqual(item["tool_calls"][0]["function"]["name"], "x")
+
+    def test_replay_env_needs_no_config(self):
+        """CI 里没有 config.json / API Key 也能装配回放环境。"""
+        import tempfile as _tf
+
+        with _tf.TemporaryDirectory() as tmp:
+            sandbox = Path(tmp)
+            cfg = run._replay_env(self.TASK, sandbox)
+            self.assertEqual(cfg.workspace, sandbox)
+            self.assertTrue(cfg.auto_approve)

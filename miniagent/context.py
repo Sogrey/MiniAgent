@@ -129,6 +129,14 @@ def _summarize_unit(unit: Unit) -> str:
     return f"- {role}: {_one_line(msg.get('content', ''), 100)}"
 
 
+def digest_messages(messages: list[dict]) -> str:
+    """把对话消息压成要点行（规则版摘要底稿）——压缩的兑底方案，
+    也是辅助模型摘要时喂给它的底稿。"""
+    body = messages[1:] if messages and messages[0].get("role") == "system" else messages
+    lines = [_summarize_unit(u) for u in split_units(body)]
+    return "以下步骤已从上下文中移除：\n" + "\n".join(lines)
+
+
 def compact(
     messages: list[dict],
     keep_recent_tokens: int = 24_000,
@@ -163,6 +171,7 @@ def compact(
     if summarizer:
         summary = summarizer([m for u in middle for m in u.messages])
     else:
+        # 规则摘要：middle 是 Unit 列表，直接逐单元要点化（不走 digest_messages 的二次切分）
         lines = [_summarize_unit(u) for u in middle]
         summary = "以下步骤已从上下文中移除：\n" + "\n".join(lines)
 

@@ -1,0 +1,24 @@
+name: tests
+
+# 离线回归：单元测试全量 + 评测 harness 自检 + LLM 轨迹回放子集。
+# 全部不需要 API Key；e2e 评测（真实 API）仍是本地手动跑，不进 CI。
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 单元测试全量
+        run: python -X utf8 -m unittest discover -s tests
+      - name: 评测 harness 自检（32 题规格/判定可装配）
+        run: python -X utf8 -m evals.run --validate
+      - name: 评测回放子集（有 fixture 的任务离线重放）
+        run: python -X utf8 -m evals.run --replay

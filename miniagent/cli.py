@@ -12,8 +12,8 @@ from . import __version__ as VERSION
 from . import commands, context, filecommands, memory, theme, tools
 from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
-from .llm import LLMClient
-from .loop import AgentLoop, Approver
+from .llm import FallbackTarget, LLMClient
+from .loop import AgentLoop, Approver, InterruptedTurn
 from .menu import select_from_list
 from .providers import (
     PROVIDERS,
@@ -576,6 +576,14 @@ def main(argv: list[str] | None = None) -> int:
         return code
 
 
+def _fallback_targets(cfg: Config) -> list[FallbackTarget]:
+    """把 cfg.fallbacks 解析成 LLMClient 的备用目标列表（v0.6.8 主备模型）。"""
+    return [
+        FallbackTarget(base_url=t["base_url"], api_key=t["api_key"], model=t["model"])
+        for t in cfg.resolved_fallbacks()
+    ]
+
+
 def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None]:
     """跑一个会话的完整 REPL。返回 (退出码, 待恢复的新会话 ID)。"""
     session = make_session(cfg, resume)
@@ -592,12 +600,22 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     color = not args.no_color and theme.supports_color()
     console = Console(color=color)
     approver = Approver(auto=cfg.auto_approve, console=console)
+    llm.fallbacks = _fallback_targets(cfg)
+    if cfg.fallbacks:
+        names = "、".join(t.label for t in llm.fallbacks) or "（无有效备用）"
+        console.hook_hint(f"[fallback] 已启用主备模型，备用：{names}")
+    llm.on_fallback = lambda frm, to, reason: console.hook_hint(
+        f"[fallback] 主模型 {frm} 调用失败（{reason}），切换备用 {to}"
+    )
     loop = AgentLoop(cfg, llm, session, approver, console)
     session_log = memory.SessionLog(cfg.workspace, session.id)
+    memory.prune_logs(cfg.workspace)  # 过期每日日志清理（遗忘机制，静默执行）
 
     def _next_turn_no() -> int:
         """下一个对话轮次号：messages 里已有 user 条数 + 1（resume 后也能续上）。"""
         return sum(1 for m in loop.messages if m.get("role") == "user") + 1
+
+    interrupted: list[str] = []  # 最近一次被 Ctrl-C 中断的轮次 prompt（/retry 重跑用）
 
     def run_turn(text: str) -> None:
         before = dict(session.usage)
@@ -610,6 +628,11 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             loop.run(text)
         except KeyboardInterrupt:
             console.info("\n[已中断当前轮次]")
+        except InterruptedTurn as exc:
+            # 中断续跑（v0.6.8）：loop 已回滚到轮前，/retry 可整轮重跑
+            interrupted.clear()
+            interrupted.append(exc.prompt)
+            console.info("\n[已中断当前轮次] 已回滚到轮前状态；输入 /retry 重跑这一轮")
         console.text_end()
         console.footer(
             time.time() - started,
@@ -810,10 +833,12 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             return True
 
         if command.name == "/cost":
+            cache = session.usage.get("cache_hit_tokens", 0)
+            cache_note = f"  缓存命中={cache}" if cache else ""
             console.info(
                 f"prompt={session.usage['prompt_tokens']}  "
                 f"completion={session.usage['completion_tokens']}  "
-                f"total={session.usage['total_tokens']}  轮次={session.turn}"
+                f"total={session.usage['total_tokens']}{cache_note}  轮次={session.turn}"
             )
             return True
 
@@ -863,7 +888,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 return True
             cfg.model = name
             llm.model = name
-            console.info(f"模型已切换为 {name}（本会话生效）")
+            console.info(f"模型已切换为 {name}（本会话生效；备用模型不变）")
             return True
 
         if command.name == "/provider":
@@ -875,6 +900,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                     llm.base_url = cfg.base_url.rstrip("/")
                     llm.api_key = cfg.api_key
                     llm.model = cfg.model
+                    llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
                 return True
             try:
                 display = cfg.select_provider(arg)
@@ -884,6 +910,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             llm.base_url = cfg.base_url.rstrip("/")
             llm.api_key = cfg.api_key
             llm.model = cfg.model
+            llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
             key_hint = ""
             if not cfg.api_key and "localhost" not in cfg.base_url and "127.0.0.1" not in cfg.base_url:
                 key_hint = "\n" + theme.sgr(theme.YELLOW, "  该厂商暂无 Key：miniagent --init 配置或设环境变量，否则调用会鉴权失败")
@@ -916,7 +943,25 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             )
             return True
 
+        if command.name == "/retry":
+            if not interrupted:
+                console.info("没有可重跑的中断轮次")
+                return True
+            text = interrupted.pop()
+            console.info(f"[retry] 重跑被中断的轮次：{' '.join(text.split())[:60]}")
+            run_turn(text)
+            return True
+
         if command.name == "/memory":
+            parts = rest.strip().split(None, 1)
+            if parts and parts[0] == "forget":
+                console.info(memory.forget_memory(cfg.workspace, parts[1] if len(parts) > 1 else ""))
+                return True
+            if parts and parts[0] == "dedupe":
+                deduped, evicted = memory.prune_memory(cfg.workspace)
+                logs = memory.prune_logs(cfg.workspace)
+                console.info(f"归并去重 {deduped} 条，淘汰最老 {evicted} 条，过期日志清理 {logs} 个文件")
+                return True
             console.info(memory.load_prompt_section(cfg.workspace) or "（记忆为空：模型会经 memory_append 积累，也可以直接编辑 MEMORY.md）")
             return True
 

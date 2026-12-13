@@ -129,6 +129,19 @@ class Approver:
         return answer in ("y", "yes", "是")
 
 
+class InterruptedTurn(Exception):
+    """一轮对话被 Ctrl-C 中断（v0.6.8 中断续跑）：
+
+    messages 已回滚到用户消息入列前，会话里留了 interrupt 事件；
+    prompt 交给 cli 存起来，/retry 可整轮重跑（文件已写部分可用 /undo 查看回退）。
+    """
+
+    def __init__(self, prompt: str, turn: int) -> None:
+        super().__init__(f"第 {turn} 轮被中断")
+        self.prompt = prompt
+        self.turn = turn
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -365,9 +378,21 @@ class AgentLoop:
             # 放行但钩子有提示：附在用户消息后，让模型看到 lint 警告类反馈
             user_input = user_input + "\n\n" + hint
 
+        start_len = len(self.messages)
         self.messages.append({"role": "user", "content": user_input})
         self.session.append({"type": "user", "content": user_input})
 
+        try:
+            return self._run_turns()
+        except KeyboardInterrupt:
+            # 中断续跑（v0.6.8）：整轮回滚到用户消息入列前（已写的文件用 /undo 查看回退），
+            # prompt 记入会话并交给 /retry 重跑
+            del self.messages[start_len:]
+            self.session.append({"type": "interrupt", "turn": self.session.turn, "prompt": user_input})
+            self.session.save_messages(self.messages)
+            raise InterruptedTurn(user_input, self.session.turn) from None
+
+    def _run_turns(self) -> str:
         for turn in range(1, self.config.max_turns + 1):
             self.session.turn += 1
             self._maybe_compact()
@@ -619,11 +644,57 @@ class AgentLoop:
         if not context.should_compact(self.messages, self.config.context_budget_tokens):
             return
         before = len(self.messages)
-        self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens)
+        summarizer = self._summarizer()
+        try:
+            self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens, summarizer)
+        except LLMError as exc:
+            # 辅助模型摘要失败（限流/网络/Key）：退回规则摘要，压缩不能被备用模型堵死
+            self.console.info(f"[compact] 辅助模型摘要失败（{str(exc).splitlines()[0][:80]}），改用规则摘要")
+            self.messages, info = context.compact(self.messages, self.config.keep_recent_tokens)
         if info.get("compacted"):
+            used = f" · 摘要：{info['summarizer']}" if info.get("summarizer") else " · 规则摘要"
             self.console.info(
                 f"\n[上下文压缩] {before} → {len(self.messages)} 条消息，"
-                f"约 {info['before_tokens']} → {info['after_tokens']} tokens"
+                f"约 {info['before_tokens']} → {info['after_tokens']} tokens{used}"
             )
             self.session.append({"type": "compact", **info})
             self.session.save_messages(self.messages)
+
+    # ---------- 辅助模型摘要（v0.6.8） ----------
+
+    SUMMARY_SYSTEM_PROMPT = (
+        "你是会话压缩助手。把给定对话摘要成要点，必须保留：任务目标、已完成步骤与结果、"
+        "关键决定、未完成事项、重要文件路径与命令。中文输出，500 字以内，纯文本。"
+    )
+
+    def _summary_client(self):
+        """辅助模型客户端（cfg.summary_model）；未配置返回 None（规则摘要兑底）。"""
+        target = self.config.resolved_summary_model()
+        if not target:
+            return None
+        return LLMClient(
+            base_url=target["base_url"],
+            api_key=target["api_key"] or self.llm.api_key,
+            model=target["model"],
+            temperature=self.config.temperature,
+            timeout=self.config.timeout,
+        )
+
+    def _summarizer(self):
+        """构造 compact() 的 summarizer 回调；未配置辅助模型返回 None（走规则摘要）。"""
+        client = self._summary_client()
+        if client is None:
+            return None
+
+        def summarize(middle_messages: list[dict]) -> str:
+            digest = context.digest_messages(middle_messages)
+            resp = client.chat([
+                {"role": "system", "content": self.SUMMARY_SYSTEM_PROMPT},
+                {"role": "user", "content": digest},
+            ])
+            text = (resp.content or "").strip()
+            if not text:
+                raise LLMError("辅助模型返回空摘要")
+            return text
+
+        return summarize

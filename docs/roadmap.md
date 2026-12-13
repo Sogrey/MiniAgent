@@ -258,6 +258,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.5 | 2026-12-13 | 真机反馈四轮：内置 find-skills（skills.sh 检索/评估/适配引入；Top10 序号候选表、铁律只查找不安装、项目级/用户级安装范围）；用户级技能目录 ~/.mini-agent/skills（内置 < 用户级 < 工作区 < 插件，/skills 标来源）；TUI 工具树并行结果 FIFO 修复 + Markdown 表格列对齐渲染（结论不读灰）+ 执行期转圈计时；真实 API 冒烟两场；测试 227 → 242 |
 | v0.6.6 | 2026-12-13 | 打包 A 阶段 + 模型厂商配置：用户级配置查找链（--init + 任意目录可启动）；10 厂商预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）+ providers 多厂商预留 + provider 选择；--init 厂商向导（选厂商 → 填 Key → /models 拉真实清单选模型）；--list-models 与 /model list；OpenClaw 风格临时参数（--provider/--custom-* 家族）；README 安装/信任段中英双版；真实端点冒烟：天翼AI /models 拉取 6 模型；测试 242 → 277 |
 | v0.6.7 | 2026-12-13 | 真机反馈五轮：终端单选菜单 menu.py（↑↓/回车/Esc/键入序号 + 视口滚动 + 帧高恒定防残影）；向导定型（Key 明文回显、401/403 本步重输、默认模型尾标随光标、providers 落盘数组化、删进门确认）；已配置厂商三路径（直接用验证/重配覆盖/坏 Key 退出）；Key 环境变量兑底修复（-/留空验证真用 env、值不落盘、提示标「已检测到」）；/provider 无参交互切换（未配置现场配置后直接用，已配置选默认模型即切换）；--config 启动前验证配置有效性（缺 Key/401 拒绝启动，网络失败放行）；测试 277 → 336 |
+| v0.6.8 | 2026-12-13 | 主备模型 fallbacks（429/5xx/402/404/网络不通按序降级，401/403/400 不降级，三形态配置，请求级非粘性）+ 辅助模型摘要（summary_model 压缩走便宜模型，失败退规则摘要，缓存命中统计进 /cost）+ 评测离线回归（--validate/--record/--replay + GitHub Actions 首个 workflow，无需 API Key）+ 记忆防膨胀（归一化去重/100 条滚动淘汰/日志 30 天清理//memory forget|dedupe）+ 中断续跑（Ctrl-C 回滚到轮前 + /retry）+ 发版半自动脚本 tools/release.py（打包 A 阶段收官）；测试 336 → 376 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 
@@ -265,15 +266,25 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 > OpenClaw 风格临时参数（参考 OpenClaw 配置过程，未照抄）。以下是对照 OpenClaw 能力面
 > 后梳理的后续演进项，按需排期，不承诺版本：
 
-- [ ] **主备模型 fallbacks**（OpenClaw agents.defaults.model.primary + fallbacks）：
-      主模型超限/故障时自动切备用（429/5xx/余额不足触发），至少配 1 个备选——
-      这是 OpenClaw 教程里“稳定可用 vs 能跑”的分水岭
+- [x] **主备模型 fallbacks**（2026-12-13 落地，待随 v0.6.8 发版；OpenClaw agents.defaults.model.primary + fallbacks）：
+      每个请求从主模型起试，重试耗尽仍失败（429/5xx/402 超额/404/网络不通）自动按序切
+      备用（各有独立重试预算），401/403/400 不降级；配置顶层 fallbacks 数组（字符串 =
+      同厂商另一模型 / {provider, model} 跨厂商 / {base_url, api_key, model} 自定义端点），
+      厂商块内声明块级优先；REPL 启动横幅 + 切换通知，/provider 切厂商后备用重新解析
+- [ ] **worktree 并行**（2026-12-13 设计定稿，前置未满足不排期）：当前子代理只读
+      （白名单工具、不写文件），隔离工作副本对只读代理无意义——本项的前置是
+      **可写子代理**（write 子代理 + 权限边界 + 合并策略）。定稿方案：
+      task 工具加 parallel 参数，派工时为每个子代理建 git worktree 隔离副本
+      （非 git 工作区降级回串行现状），子代理完成后主代理逐个审查 diff 再合并；
+      依赖 git，冲突以"主代理审查合并"为策略而非自动 rebase
 - [ ] **anthropic 协议兼容**：--compatibility 增加 anthropic-messages 适配层
       （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
       / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
-- [ ] **模型别名与多模型分工**（OpenClaw Model alias / agents defaults）：主模型、
-      便宜模型（小结/压缩用）、审查模型各配一个，同一 provider 多模型切换
+- [x] **模型别名与多模型分工**（2026-12-13 部分落地：辅助模型摘要 + 主备模型；主/便宜/
+      审查三模型的完整分工待续）：上下文压缩摘要可配 summary_model（写法同 fallbacks
+      条目），摘要失败自动退回规则摘要；usage 缓存命中字段兼容三种端点并在 /cost 展示；
+      system prompt / 工具 schema 顺序 / 消息前缀已确认稳定，自动前缀缓存可直接命中
 - [ ] **/model status 命令**：当前 primary/fallback、连通性、最近一次调用延迟
       一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）
 - [ ] **模型清单缓存与刷新**：/models 结果落盘（.mini-agent/models-cache.json），
@@ -330,8 +341,12 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       兼容文档早期写法 `~/.miniagent/`）；优先级 环境变量 > 工作区 `config.json` > 用户级 >
       旧 `.agent/config.json` 回退；文件间按字段合并（项目只写 model 也能继承全局 key），
       `--config` 显式路径不叠加；`--init` 交互写用户级配置，缺 key 报错直接引导 env / --init
-- [ ] 发版检查单技能（可挂 `.mini-agent/skills/`）：版本号同步、`python -m pytest`、
-      wheel 构建 + 附件 sha256、README 徽章版本核对
+- [x] 发版半自动脚本（2026-12-13，用户选型方案 A：脚本管机械步，四件套文档仍由模型/人写；
+      不检测 CI 部署结果）：`tools/release.py --check`（只读体检：分支/工作区/版本三处
+      一致/与远端分叉/测试）→ `--bump X.Y.Z`（三处同步 + 全量测试 + 打印基线数字，失败回滚）
+      → `--tag X.Y.Z`（前置检查：发版提交完成/测试绿/工作区干净）→ `--push X.Y.Z`
+      （SOP 五步推送，每步失败即停，最后 git ls-remote 比对远端 SHA 验证推送成功）；
+      pytest 换成 unittest discover（项目测试框架），wheel 构建与 sha256 留 B 阶段上架时补
 - [x] README 增「安装」段：`uv tool install git+https://github.com/Sogrey/MiniAgent`
       （过渡渠道，零账号成本）+ 权限模型/密钥只在本地/无遥测的信任说明 +
       `--yes` 自动批准风险提示（中英文双版）

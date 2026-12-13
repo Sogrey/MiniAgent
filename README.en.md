@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.8-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-336%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-376%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -392,6 +392,37 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.8 (2026-12-13 · primary/fallback models + offline eval regression + memory decay + interrupt resume)
+
+- **Primary/fallback models** (OpenClaw-style): when the primary model exhausts its retries
+  (429/5xx/402 quota/404/network), requests degrade through fallback targets in order (each with
+  its own retry budget); 401/403/400 never fall back. Configure a top-level `fallbacks` array
+  (string = another model of the same provider / `{provider, model}` cross-provider /
+  `{base_url, api_key, model}` custom endpoint); a provider block's own `fallbacks` wins.
+  Per-request fallback, not sticky — the next request starts from the primary again; switching
+  providers via `/provider` re-resolves the fallbacks
+- **Helper-model summarization**: `summary_model` (same entry format as fallbacks) — context
+  compaction summaries run on a cheap model, falling back to the rule-based digest on failure;
+  cache-hit usage fields from three endpoint styles are parsed and shown in /cost; prefix
+  stability confirmed (system prompt / tool schema order / message ordering never reshuffled)
+- **Offline eval subset in CI**: `evals.run --validate` (all 32 task specs assemble without an
+  API) + `--record` (run against the real API while recording the LLM transcript to
+  `evals/fixtures/`) + `--replay` (offline replay: tools execute for real, graders run as usual —
+  regression-tests the orchestration layer for free); first GitHub Actions workflow (full unit
+  tests + validation + replay, no API key needed)
+- **Memory decay**: normalized dedupe (same memory with a different date/whitespace/case is still
+  recognized) + `MEMORY_MAX_ITEMS=100` rolling eviction of the oldest + daily logs pruned after
+  30 days (silently at startup); `/memory forget <word>` and `/memory dedupe`
+- **Interrupt resume**: Ctrl-C rolls the whole turn back to its pre-turn state (files written so
+  far can be reverted via /undo //rewind), the session records an interrupt event, and `/retry`
+  re-runs the interrupted turn
+- **Semi-automated release script** `tools/release.py` (packaging phase A complete): `--check`
+  health check / `--bump` version sync + tests + baseline numbers (rollback on failure) /
+  `--tag` / `--push` (five SOP steps, then verifies the remote SHA via ls-remote); the four docs
+  files are still written by the model/human
+- .gitignore now ignores tool caches explicitly (.ruff_cache/.mypy_cache/.pytest_cache)
+- Tests 336 → 376
 
 ### 0.6.7 (2026-12-13 · five rounds of real-usage feedback · wizard finalization & provider switching)
 
