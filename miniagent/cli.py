@@ -426,10 +426,12 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 return True
             lines = [theme.sgr(theme.BOLD, f"可用技能（{len(loaded)}）")]
             for skill in loaded:
+                tag = theme.sgr(theme.GREY, f"（{skill.origin}）") if skill.origin != "工作区" else ""
                 desc = theme.sgr(theme.GREY, f"：{skill.description}") if skill.description else ""
-                lines.append(f"  {theme.sgr(theme.CYAN, skill.name)}{desc}")
+                lines.append(f"  {theme.sgr(theme.CYAN, skill.name)}{tag}{desc}")
             lines.append("")
             lines.append(theme.sgr(theme.GREY, "  模型会按描述自动用 skill_read 加载；索引已注入系统提示，正文不占上下文。"))
+            lines.append(theme.sgr(theme.GREY, "  （内置）= 随包兑底；（用户级）= ~/.mini-agent/skills/，跨项目；（插件）= 插件提供。工作区同名可覆盖。"))
             console.info("\n".join(lines))
             return True
 
