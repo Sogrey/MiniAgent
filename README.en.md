@@ -11,7 +11,7 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-227%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-229%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -253,7 +253,7 @@ auto-opened command menu lists file commands too.
 | **Turn snapshots** | A snapshot before every conversational turn; /tree lists nodes; /rewind (index optional, defaults to the latest turn, repeat to step back), by default replays file writes in reverse (with confirmation), chat-only mode rolls back just the conversation; new files are check pointed too, so you can undo fully |
 | **Subagents** | `task(description, agent_type)` dispatches read-only subagents: explore (survey and summarize) and review (cross-examination, automatically gets this session's change list, returns APPROVE / REQUEST_CHANGES + P0-P2 grading); whitelisted tools, no shell/network/nesting, independent messages and session directories, 15-turn budget; explore measured main context 19.0k → 6.5k tokens |
 | System prompt | Working style, tool usage, memory discipline, AGENTS.md project conventions |
-| **Skills** | `.mini-agent/skills/<name>/SKILL.md` registers a methodology; the system prompt injects only a one-line index, `skill_read` pulls the body on demand (progressive disclosure, costs no tokens when unused); `/skills` to view |
+| **Skills** | `.mini-agent/skills/<name>/SKILL.md` registers a methodology; the system prompt injects only a one-line index, `skill_read` pulls the body on demand (progressive disclosure, costs no tokens when unused); `/skills` to view; built-in **find-skills** searches skills.sh / `npx skills find` and adapts a found skill |
 | **MCP** | stdio + StreamableHTTP dual transport: configure external servers in settings.json `mcp_servers`, tools auto-register as `mcp__<server>__<tool>` (npx-launched servers work too); calls go through the same approval/truncation pipeline as built-in tools, confirmed per call by default; server crashes never break the main loop; subagents don't touch MCP; `/mcp` to view and pin servers (guided to /skill mcp-setup when unconfigured) |
 
 ## Tests
@@ -262,7 +262,7 @@ auto-opened command menu lists file commands too.
 python -m unittest discover -s tests -v
 ```
 
-All 227 cases run offline (kernel covers policy incl. project-level permissions /
+All 229 cases run offline (kernel covers policy incl. project-level permissions /
 tools / compression / memory / hooks and default hooks / type-check hooks /
 auto-review gate / subagents and reviewer isolation / Skills and /skill / full
 MCP incl. the /mcp command / plugin building blocks; evals cover trace
@@ -290,7 +290,7 @@ miniagent/
   subagent.py  Read-only subagents (whitelisted tools, turn budget, summary feedback)
   skills.py    Progressive skill disclosure (builtin fallbacks + workspace index + on-demand skill_read)
   plugins.py   Plugins (manifest + five building blocks: commands/skills/hooks/mcp/permissions)
-  builtin_skills/ Built-in skills (skill-creator / mcp-setup, shipped with the package, overridable)
+  builtin_skills/ Built-in skills (find-skills / skill-creator / mcp-setup, shipped with the package, overridable)
   mcp.py       MCP client (stdio + StreamableHTTP dual transport, dynamic registration, lifecycle)
   hooks.py     Lifecycle hooks (5 events, exit-code semantics, zero overhead)
   tui.py       Terminal output layer (banner, tool lines, reasoning state, footer)

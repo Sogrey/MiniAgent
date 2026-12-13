@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
 > 基准版本：**v0.6.4**（2026-12-13，实测反馈修复：聊天框 --resume 拦截 + 二次确认）
-> 代码规模：实现 ~6,800 行 + 测试 ~3,680 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，227 个离线用例全绿
+> 代码规模：实现 ~6,800 行 + 测试 ~3,680 行 + 评测运行器 ~500 行 / 32 题任务，零第三方依赖，229 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,7 +28,7 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离 无 worktree 并行、无中断续跑
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤         无自动归并去重、无遗忘机制
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   227 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   229 单测 + 32 题评测集 + 轨迹回放     生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -104,11 +104,28 @@ miniagent/
   subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
   highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
   filecommands.py  93 行  .mini-agent/commands 文件命令加载
-  builtin_skills/         随包内置技能（skill-creator / mcp-setup，工作区/插件同名可覆盖）
+  builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试：`test_core.py` 104 / `test_tui.py` 45 / `test_hooks.py` 37 / `test_phase1.py` 16 /
-`test_evals.py` 16 / `test_editor_screen.py` 9，共 227 用例。
+测试：`test_core.py` 106 / `test_tui.py` 45 / `test_hooks.py` 37 / `test_phase1.py` 16 /
+`test_evals.py` 16 / `test_editor_screen.py` 9，共 229 用例。
+
+## 打磨期改动（dev 未发版）
+
+**内置 find-skills（外部技能检索与引入）**
+
+- `miniagent/builtin_skills/find-skills/`：第三个随包兑底技能。本地索引覆盖不了任务时，
+  按方法论在 skills.sh 检索（`npx skills find <关键词>`，带关键词为非交互输出）、
+  评估（来源 / 安装量 / 安全审计 / 适配度），再落到 `.mini-agent/skills/`：优先用
+  raw.githubusercontent 直取原文，git clone 不通时不反复重试；改写 frontmatter
+  （description 必须单行）与工具名映射后写入，附来源行；只读正文、不执行夹带脚本、
+  不跳过审计
+- 真实 API 冒烟两场：① 检索 pdf 技能 → 只跑 `npx skills find` 并汇报候选与安装量，
+  首次撞上 PowerShell 执行策略（npx.ps1 被拦）自动改 `npx.cmd`（该坑已写进技能）；
+  ② 引入 anthropics/skills@pdf → skill_read → web_fetch 原文 → 改写落盘 → 复查，
+  产出 frontmatter 单行、工具名映射与来源行齐全
+- 测试 227 → 229（内置库三件套名单与正文非空；find-skills 描述单行、正文含检索/落盘/
+  来源三要素；补全清单含 find-skills）；版本号未动，随下个功能版发布
 
 ## 已交付（按版本）
 
@@ -394,7 +411,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 质量基线
 
-- 227 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
+- 229 个离线用例（`python -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带生态面 fixture）
 - 轨迹归档回放（`evals/traces/` + `python -m evals.replay`，git 忽略不入库）

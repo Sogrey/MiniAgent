@@ -11,7 +11,7 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 [![version](https://img.shields.io/badge/version-0.6.4-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-227%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-229%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -223,7 +223,7 @@ description: 部署到指定环境
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
 | **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
-| **Skills** | `.mini-agent/skills/<名字>/SKILL.md` 注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看 |
+| **Skills** | `.mini-agent/skills/<名字>/SKILL.md` 注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看；内置 **find-skills** 按方法论在 skills.sh / `npx skills find` 检索并适配引入外部技能 |
 | **MCP** | stdio + StreamableHTTP 双传输：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP；`/mcp` 查看与指定使用（未配置时引导接入 /skill mcp-setup） |
 
 ## 测试
@@ -232,7 +232,7 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-227 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
+229 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
 /自动审查门禁/子代理与审查者隔离/Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
 评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全（模糊匹配 + 自动弹菜单）、思考状态、工具树形合并、回车/换行键码翻译、
@@ -256,7 +256,7 @@ miniagent/
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   skills.py    技能渐进披露（内置兑底库 + 工作区索引 + skill_read 按需拉取）
   plugins.py   插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
-  builtin_skills/ 内置技能（skill-creator / mcp-setup，随包分发，同名可覆盖）
+  builtin_skills/ 内置技能（find-skills / skill-creator / mcp-setup，随包分发，同名可覆盖）
   mcp.py       MCP 客户端（stdio + StreamableHTTP 双传输、动态注册、生命周期）
   hooks.py     生命周期钩子（5 事件、退出码语义、零开销）
   tui.py       终端输出层（banner、工具行、思考状态、footer）
