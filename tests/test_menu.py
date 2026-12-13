@@ -287,27 +287,72 @@ class InitMenuAnnotationTests(unittest.TestCase):
             code = cli.init_config(home=self.home)
         return code, out.getvalue()
 
+    def _file_entries(self) -> dict:
+        """读取落盘 providers（数组或对象形式），归一成 {id: block}。"""
+        from miniagent.providers import providers_to_map
+
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return providers_to_map(data.get("providers")), data
+
     def test_menu_marks_configured_and_env_names(self):
-        code, out = self._init(["y", "1", "", ""])  # 选 1（天翼AI，未配置）
+        # 文件继续 y → 菜单 1（天翼AI，未配置）→ base 回车 → 模型菜单回车
+        code, out = self._init(["y", "1", "", ""])
         self.assertEqual(code, 0)
-        self.assertIn("已配置 · 回车沿用旧值", out)  # deepseek 行有已配置标注
+        self.assertIn("【已配置", out)  # deepseek 行有【已配置】标注
         self.assertIn("环境变量 TELEAI_API_KEY", out)  # 菜单详情直接给变量名
         self.assertIn("环境变量 DEEPSEEK_API_KEY", out)
 
     def test_model_step_lists_available_and_marks_default(self):
-        """模型步骤：列出该 Key 下可用模型，「（设为默认）」标在光标行（非终端退路同样标注）。"""
-        code, out = self._init(["y", "2", "", ""])  # deepseek，拉到两个模型，回车取默认
+        """新厂商：模型步骤列出该 Key 下可用模型，「（设为默认）」标在光标行。"""
+        code, out = self._init(["y", "1", "", ""])  # 天翼AI（未配置），拉到模型后回车取默认
         self.assertEqual(code, 0)
         self.assertIn("选择默认模型（该 Key 下可用）", out)
-        self.assertIn("●  1. deepseek-chat（设为默认）", out)
-        self.assertIn("○  2. deepseek-reasoner", out)
+        self.assertIn("（设为默认）", out)
         self.assertIn("/model <ID> 随时切换", out)  # 收尾提示会话内可换模型
 
-    def test_rechoosing_configured_provider_states_update_semantics(self):
-        code, out = self._init(["y", "2", "", ""])  # 选 2（deepseek，已配置）→ 更新
+    def test_configured_provider_direct_use_verifies_and_keeps_file(self):
+        """选已配置厂商 + 直接使用旧配置：验证一次、不改写厂商条目、provider 切过去。"""
+        code, out = self._init(["y", "2", "y"])  # 选 2（deepseek，已配置）→ 直接使用（y）
         self.assertEqual(code, 0)
-        self.assertIn("已有配置，本次为更新", out)
-        self.assertIn("回车沿用旧值，输入新值即覆盖", out)
+        self.assertIn("验证已有配置", out)  # 验证一次（prompt 文本不进 stdout，只断 print 行）
+        self.assertIn("验证通过：「deepseek」配置有效", out)
+        self.assertIn("未改动「deepseek」的端点与 Key", out)
+        self.assertIn("在项目目录运行 miniagent 即可用该配置开始对话", out)  # 直接用：不进模型选择
+        entries, data = self._file_entries()
+        self.assertEqual(entries["deepseek"]["api_key"], "sk-old")  # 旧 Key 原样
+        self.assertEqual(data["provider"], "deepseek")  # provider 指过去
+        # 直接用旧配置：厂商条目内容与旧配置等价（形式可能保持对象，不迁移）
+        self.assertEqual(
+            {k: entries["deepseek"][k] for k in ("base_url", "api_key", "model")},
+            {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"},
+        )
+
+    def test_configured_provider_reconfigure_walks_full_flow(self):
+        """选已配置厂商 + 重新配置：走完整新流程，新值覆盖旧块。"""
+        # 文件继续 y → 菜单 2（deepseek）→ 不直接用 n → base 回车 → Key mock → 模型菜单回车
+        code, out = self._init(["y", "2", "n", "", ""], key="sk-fresh")
+        self.assertEqual(code, 0)
+        self.assertIn("重新配置「deepseek」", out)
+        self.assertIn("选择默认模型", out)
+        entries, _ = self._file_entries()
+        self.assertEqual(entries["deepseek"]["api_key"], "sk-fresh")  # 新 Key 覆盖旧值
+
+    def test_configured_provider_direct_use_bad_key_offers_reconfigure(self):
+        """旧 Key 验证不过：提供转重新配置的出口，选 n 干净退出。"""
+        from miniagent import cli
+        from miniagent.providers import ProviderError
+
+        out = io.StringIO()
+        inputs = ["y", "2", "y", "n"]  # 选 deepseek → 直接使用 → 验证失败 → 不重配退出
+        with patch("builtins.input", side_effect=inputs), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败，检查 API Key）", code=401)), \
+             redirect_stdout(out):
+            code = cli.init_config(home=self.home)
+        self.assertEqual(code, 1)
+        text = out.getvalue()
+        self.assertIn("验证失败", text)  # _verify_provider 的失败提示（HTTP 401）
+        self.assertIn("未改动，退出", text)  # 选 n 后干净退出，不进入重配流程
+        self.assertNotIn("重新配置「deepseek」", text)  # 没走重新配置
 
     def test_key_prompt_plaintext_and_single_env_var(self):
         """Key 明文回显（不再 getpass），提示只给该厂商唯一环境变量名，不堆三个。"""
@@ -344,7 +389,8 @@ class InitMenuAnnotationTests(unittest.TestCase):
         from miniagent.providers import ProviderError
 
         out = io.StringIO()
-        inputs = ["y", "2", "", "sk-bad", "sk-good", ""]  # 更新→deepseek→base 默认→坏 Key→重输好 Key→模型默认
+        # 更新继续→选2（deepseek 已配置）→重新配置→base 回车→坏 Key→重输好 Key→模型默认
+        inputs = ["y", "2", "n", "", "sk-bad", "sk-good", ""]
         with patch("builtins.input", side_effect=inputs), \
              patch("miniagent.cli.fetch_models", side_effect=[
                  ProviderError("HTTP 401 Authorization Required（鉴权失败，检查 API Key）", code=401),
@@ -368,8 +414,10 @@ class InitMenuAnnotationTests(unittest.TestCase):
         from miniagent.providers import ProviderError
 
         out = io.StringIO()
-        inputs = ["y", "2", "", "", ""]  # 更新→deepseek→base 默认→Key 留空（保留 sk-old）→模型默认
+        # 更新继续→选1（天翼AI 未配置）→base 回车→Key 留空→模型默认（网络失败不卡死）
+        inputs = ["y", "1", "", "", ""]
         with patch("builtins.input", side_effect=inputs), \
+             patch("miniagent.cli._prompt_api_key", return_value=""), \
              patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
              redirect_stdout(out):
             code = cli.init_config(home=self.home)
@@ -377,7 +425,9 @@ class InitMenuAnnotationTests(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("拉取失败", text)
         self.assertIn("预设建议", text)
-        self.assertIn("（设为默认）", text)
         data = json.loads(self.path.read_text(encoding="utf-8"))
         entries = {e["id"]: e for e in data["providers"]}
-        self.assertEqual(entries["deepseek"]["api_key"], "sk-old")  # 留空沿用旧值
+        self.assertIn("teleai", entries)  # 新配了天翼AI
+        self.assertIn("deepseek", entries)  # 旧厂商保留
+        self.assertEqual(data["provider"], "teleai")
+        self.assertEqual(entries["teleai"]["model"], "Xing4.1-Preview")  # 模型菜单回到默认项（设为默认）
