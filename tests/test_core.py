@@ -968,6 +968,7 @@ class SkillsTests(unittest.TestCase):
         self.assertIn("只查找，不安装", skill.body)  # 铁律：查找阶段禁 add/use，用户确认后才装
         self.assertIn(".claude/skills/", skill.body)  # 先盘点其他 Agent 已装技能
         self.assertIn("最多 10 条", skill.body)  # 候选表汇总后等用户选，不擅自引入
+        self.assertIn("序号", skill.body)  # 首列序号：用户可直接回「装 2」选择
         self.assertIn(".mini-agent/skills/", skill.body)
         self.assertIn("来源：", skill.body)
 
