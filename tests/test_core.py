@@ -15,6 +15,7 @@ from miniagent.config import Config, save_user_config
 from miniagent.llm import LLMResponse
 from miniagent.loop import AgentLoop, Approver
 from miniagent.policy import Policy
+from miniagent.providers import ProviderError
 from miniagent.session import Session, recent_other
 
 
@@ -334,14 +335,21 @@ class InitCommandTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_init_writes_user_config(self):
-        with patch("builtins.input", side_effect=["https://api.example.com/v1", "my-model"]), \
+        # 厂商向导：菜单选 1（天翼AI）→ base_url 回车取默认 → 模型回车取默认
+        with patch("builtins.input", side_effect=["1", "", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value="sk-test"), \
+             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]), \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 0)
         path = self.home / ".mini-agent" / "config.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(data, {"base_url": "https://api.example.com/v1", "model": "my-model", "api_key": "sk-test"})
+        self.assertEqual(data["provider"], "teleai")
+        self.assertEqual(data["providers"]["teleai"], {
+            "base_url": "https://api-maas.teleai.com.cn/v1",
+            "api_key": "sk-test",
+            "model": "Xing4.1-Preview",
+        })
 
     def test_init_keeps_existing_when_declined(self):
         path = self.home / ".mini-agent" / "config.json"
@@ -353,13 +361,15 @@ class InitCommandTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"model": "keep-me"})
 
     def test_init_blank_key_stays_out_of_file(self):
-        with patch("builtins.input", side_effect=["", ""]), \
+        with patch("builtins.input", side_effect=["9", "", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value=""), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：offline")), \
              redirect_stdout(io.StringIO()):
-            code = cli.init_config(home=self.home)
+            code = cli.init_config(home=self.home)  # 菜单选 9（Ollama 本地）：Key 留空不落盘
         self.assertEqual(code, 0)
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
-        self.assertNotIn("api_key", data)
+        self.assertNotIn("api_key", data["providers"]["ollama"])
+        self.assertEqual(data["provider"], "ollama")
 
 
 class ContextTests(unittest.TestCase):

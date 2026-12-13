@@ -1,0 +1,351 @@
+"""厂商预设与模型列表拉取（v0.6.6）：预设、配置解析、--init 落盘、CLI 临时参数。"""
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+import urllib.error
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from miniagent import cli
+from miniagent.config import Config
+from miniagent.providers import (
+    ProviderError,
+    fetch_models,
+    get_provider,
+    merge_provider_block,
+    resolve_provider_defaults,
+)
+
+CLEAN_ENV = {
+    "MINIAGENT_API_KEY": "",
+    "OPENAI_API_KEY": "",
+    "MINIAGENT_BASE_URL": "",
+    "MINIAGENT_MODEL": "",
+    "TELEAI_API_KEY": "",
+    "DEEPSEEK_API_KEY": "",
+}
+
+
+class PresetTests(unittest.TestCase):
+    def test_teleai_preset_present(self):
+        preset = get_provider("teleai")
+        self.assertIsNotNone(preset)
+        self.assertEqual(preset.base_url, "https://api-maas.teleai.com.cn/v1")
+        self.assertIn("Xing4.1-Preview", preset.models)
+        self.assertEqual(preset.env_key, "TELEAI_API_KEY")
+
+    def test_unknown_provider_returns_none(self):
+        self.assertIsNone(get_provider("no-such-vendor"))
+
+    def test_resolve_defaults_block_first_then_env(self):
+        import os
+
+        with patch.dict(os.environ, {"TELEAI_API_KEY": "sk-env", "MINIAGENT_API_KEY": "sk-generic"}, clear=False):
+            block = {"base_url": "https://block.example/v1", "api_key": "sk-block", "model": "m-block"}
+            got = resolve_provider_defaults("teleai", block, os.environ)
+            self.assertEqual(got, {"base_url": "https://block.example/v1", "api_key": "sk-block", "model": "m-block"})
+            got = resolve_provider_defaults("teleai", {}, os.environ)
+            self.assertEqual(got["base_url"], "https://api-maas.teleai.com.cn/v1")
+            self.assertEqual(got["api_key"], "sk-env")
+            self.assertEqual(got["model"], "Xing4.1-Preview")
+
+    def test_merge_provider_block_keeps_others_and_drops_legacy_top_level(self):
+        existing = {
+            "temperature": 0.3,
+            "base_url": "https://legacy.example/v1",
+            "model": "legacy-model",
+            "api_key": "legacy-key",
+            "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-d"}},
+        }
+        merged = merge_provider_block(existing, "teleai", "https://api-maas.teleai.com.cn/v1", "sk-t", "Xing4.1-Preview")
+        self.assertEqual(merged["provider"], "teleai")
+        self.assertNotIn("base_url", merged)  # 顶层旧字段移除，避免压住 provider 选择
+        self.assertEqual(merged["temperature"], 0.3)  # 其他设置保留
+        self.assertIn("deepseek", merged["providers"])
+        self.assertEqual(merged["providers"]["teleai"]["model"], "Xing4.1-Preview")
+
+    def test_merge_provider_block_blank_key_not_stored(self):
+        merged = merge_provider_block({}, "ollama", "http://localhost:11434/v1", "", "qwen3-coder")
+        self.assertNotIn("api_key", merged["providers"]["ollama"])
+
+
+class _FakeResponse:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def read(self) -> bytes:
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FetchModelsTests(unittest.TestCase):
+    def test_openai_shape_dedup_and_sort(self):
+        payload = json.dumps({"data": [{"id": "zeta"}, {"id": "alpha"}, {"id": "alpha"}]}).encode("utf-8")
+        with patch("miniagent.providers.urllib.request.urlopen", return_value=_FakeResponse(payload)):
+            self.assertEqual(fetch_models("https://api.example.com/v1", "k"), ["alpha", "zeta"])
+
+    def test_ollama_models_shape_and_bare_ids(self):
+        payload = json.dumps({"models": [{"name": "qwen3-coder"}, {"name": "llama3.1"}]}).encode("utf-8")
+        with patch("miniagent.providers.urllib.request.urlopen", return_value=_FakeResponse(payload)):
+            self.assertEqual(fetch_models("http://localhost:11434/v1"), ["llama3.1", "qwen3-coder"])
+
+    def test_auth_header_sent_and_401_hint(self):
+        captured = {}
+
+        def fake_urlopen(req, timeout=15.0):
+            captured["auth"] = req.headers.get("Authorization")
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+
+        with patch("miniagent.providers.urllib.request.urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(ProviderError) as ctx:
+                fetch_models("https://api.example.com/v1", "sk-x")
+        self.assertEqual(captured["auth"], "Bearer sk-x")
+        self.assertIn("鉴权", str(ctx.exception))
+
+    def test_bad_scheme_rejected(self):
+        with self.assertRaises(ProviderError):
+            fetch_models("ftp://example.com")
+
+
+class ProviderConfigTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name).resolve()
+        self.home = self.ws / "home"
+        self.user_file = self.home / ".mini-agent" / "config.json"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _write_user(self, data: dict) -> None:
+        self.user_file.parent.mkdir(parents=True, exist_ok=True)
+        self.user_file.write_text(json.dumps(data), encoding="utf-8")
+
+    def _load(self, **overrides) -> Config:
+        merged = {"stream": False}
+        merged.update(overrides)
+        return Config.load(self.ws, {k: v for k, v in merged.items() if v is not None}, user_home=self.home)
+
+    def test_provider_block_supplies_endpoint_and_model(self):
+        self._write_user({
+            "provider": "teleai",
+            "providers": {"teleai": {"api_key": "sk-t"}},
+        })
+        with patch.dict("os.environ", CLEAN_ENV, clear=False):
+            cfg = self._load()
+        self.assertEqual(cfg.provider, "teleai")
+        self.assertEqual(cfg.base_url, "https://api-maas.teleai.com.cn/v1")
+        self.assertEqual(cfg.model, "Xing4.1-Preview")
+        self.assertEqual(cfg.api_key, "sk-t")
+
+    def test_toplevel_explicit_fields_beat_provider_block(self):
+        self._write_user({
+            "provider": "teleai",
+            "providers": {"teleai": {"model": "Xing4.1-Preview", "api_key": "sk-block"}},
+            "model": "my-model",
+        })
+        with patch.dict("os.environ", CLEAN_ENV, clear=False):
+            cfg = self._load()
+        self.assertEqual(cfg.model, "my-model")
+        self.assertEqual(cfg.api_key, "sk-block")
+
+    def test_unknown_provider_falls_back_with_warning(self):
+        self._write_user({"provider": "no-such-vendor", "base_url": "https://fallback.example/v1", "model": "m"})
+        with patch.dict("os.environ", CLEAN_ENV, clear=False), redirect_stdout(io.StringIO()):
+            cfg = self._load()
+        self.assertEqual(cfg.provider, "")
+        self.assertEqual(cfg.base_url, "https://fallback.example/v1")
+        self.assertEqual(cfg.model, "m")
+
+    def test_select_provider_switches_endpoint_model_key(self):
+        cfg = Config(workspace=self.ws)
+        cfg.providers = {
+            "custom": {"base_url": "https://gw.internal/v1", "model": "glm-internal", "api_key": "sk-gw"},
+            "deepseek": {"base_url": "https://api.deepseek.com/v1"},
+        }
+        cfg.base_url = "https://old.example/v1"
+        cfg.model = "old"
+        cfg.api_key = "sk-old"
+        with patch.dict("os.environ", CLEAN_ENV, clear=False):
+            name = cfg.select_provider("custom")
+            self.assertIn("自定义", name)
+            self.assertEqual(cfg.base_url, "https://gw.internal/v1")
+            self.assertEqual(cfg.model, "glm-internal")
+            self.assertEqual(cfg.api_key, "sk-gw")
+            # 预设厂商无块时用预设端点；key 解析不到就清空，避免拿旧厂 key 打新厂
+            cfg.select_provider("deepseek")
+            self.assertEqual(cfg.base_url, "https://api.deepseek.com/v1")
+            self.assertEqual(cfg.model, "deepseek-chat")
+            self.assertEqual(cfg.api_key, "")
+            # 同厂商再选一次：沿用现有 key（顶层字段/环境变量来的），不清空
+            cfg.api_key = "sk-toplevel"
+            cfg.select_provider("deepseek")
+            self.assertEqual(cfg.api_key, "sk-toplevel")
+
+    def test_select_provider_rejects_unknown_and_keyless_custom(self):
+        cfg = Config(workspace=self.ws)
+        with self.assertRaises(ValueError):
+            cfg.select_provider("no-such-vendor")
+        cfg.providers = {"custom-only": {}}
+        with self.assertRaises(ValueError):
+            cfg.select_provider("custom-only")  # 自定义厂商缺 base_url
+
+
+class ProviderCLITests(unittest.TestCase):
+    def test_openclaw_style_flags_parse(self):
+        args = cli.build_parser().parse_args([
+            "--custom-provider-id", "teleai",
+            "--custom-base-url", "http://localhost:8000/v1",
+            "--custom-model-id", "deepseek-coder-v2",
+            "--custom-api-key", "your-api-key",
+            "--custom-compatibility", "openai",
+            "--list-models",
+        ])
+        self.assertEqual(args.provider, "teleai")
+        self.assertEqual(args.base_url, "http://localhost:8000/v1")
+        self.assertEqual(args.model, "deepseek-coder-v2")
+        self.assertEqual(args.api_key, "your-api-key")
+        self.assertEqual(args.compatibility, "openai")
+        self.assertTrue(args.list_models)
+
+    def test_compatibility_only_openai(self):
+        with self.assertRaises(SystemExit):
+            cli.build_parser().parse_args(["--compatibility", "anthropic"])
+
+    def test_print_models_lists_and_hints(self):
+        cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="sk", model="m1")
+        with patch("miniagent.cli.fetch_models", return_value=["m1", "m2"]) as fake, \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._print_models(cfg)
+        fake.assert_called_once()
+        self.assertEqual(code, 0)
+        self.assertIn("m2", out.getvalue())
+
+    def test_transient_custom_provider_openclaw_style(self):
+        """--custom-provider-id + --custom-base-url：未登记的 id 也能临时成厂（不落盘）。"""
+        cfg = Config(workspace=Path("."))
+        registered = cli._register_transient_provider(cfg, "my-local-model", "http://localhost:8000/v1", "deepseek-coder-v2", "your-api-key")
+        self.assertTrue(registered)
+        name = cfg.select_provider("my-local-model")
+        self.assertEqual(name, "my-local-model")
+        self.assertEqual(cfg.base_url, "http://localhost:8000/v1")
+        self.assertEqual(cfg.model, "deepseek-coder-v2")
+        self.assertEqual(cfg.api_key, "your-api-key")
+
+    def test_transient_provider_requires_base_url(self):
+        cfg = Config(workspace=Path("."))
+        self.assertFalse(cli._register_transient_provider(cfg, "my-local", "", "m", "k"))
+        self.assertFalse(cli._register_transient_provider(cfg, "teleai", "http://x/v1", "m", "k"))  # 预设 id 不覆盖
+        self.assertNotIn("my-local", cfg.providers)
+
+    def test_print_models_failure_returns_one(self):
+        cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="", model="m1")
+        with patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._print_models(cfg)
+        self.assertEqual(code, 1)
+        self.assertIn("拉取失败", out.getvalue())
+
+
+
+
+class InitProviderTests(unittest.TestCase):
+    """--init 厂商向导：选预设、保留其他厂商、Key 保留/清除。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_init_teleai_by_menu_number(self):
+        with patch("builtins.input", side_effect=["1", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="sk-teleai"), \
+             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]) as fake, \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(home=self.home)
+        self.assertEqual(code, 0)
+        fake.assert_called_once()
+        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["provider"], "teleai")
+        self.assertEqual(data["providers"]["teleai"], {
+            "base_url": "https://api-maas.teleai.com.cn/v1",
+            "api_key": "sk-teleai",
+            "model": "Xing4.1-Preview",
+        })
+
+    def test_init_update_preserves_other_providers(self):
+        path = self.home / ".mini-agent" / "config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            "provider": "deepseek",
+            "providers": {
+                "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-d", "model": "deepseek-chat"},
+                "zhipu": {"base_url": "https://open.bigmodel.cn/api/paas/v4"},
+            },
+        }), encoding="utf-8")
+        with patch("builtins.input", side_effect=["y", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="sk-new"), \
+             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(provider_hint="teleai", home=self.home)
+        self.assertEqual(code, 0)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["provider"], "teleai")
+        self.assertIn("deepseek", data["providers"])  # 其他厂商保留
+        self.assertIn("zhipu", data["providers"])
+        self.assertEqual(data["providers"]["teleai"]["api_key"], "sk-new")
+
+    def test_init_keeps_saved_key_on_enter(self):
+        path = self.home / ".mini-agent" / "config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            "provider": "deepseek",
+            "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
+        }), encoding="utf-8")
+        with patch("builtins.input", side_effect=["y", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value=""), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(provider_hint="deepseek", home=self.home)
+        self.assertEqual(code, 0)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["providers"]["deepseek"]["api_key"], "sk-old")  # 回车保留
+
+    def test_init_dash_clears_saved_key(self):
+        path = self.home / ".mini-agent" / "config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            "provider": "deepseek",
+            "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
+        }), encoding="utf-8")
+        with patch("builtins.input", side_effect=["y", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="-"), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]), \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(provider_hint="deepseek", home=self.home)
+        self.assertEqual(code, 0)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertNotIn("api_key", data["providers"]["deepseek"])  # "-" 清除
+
+    def test_init_fetch_failure_falls_back_to_preset_models(self):
+        with patch("builtins.input", side_effect=["2", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="sk-ds"), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused")), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli.init_config(home=self.home)  # 菜单选 2 = DeepSeek；拉取失败退回预设模型
+        self.assertEqual(code, 0)
+        self.assertIn("拉取失败", out.getvalue())
+        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["provider"], "deepseek")
+        self.assertEqual(data["providers"]["deepseek"]["model"], "deepseek-chat")
