@@ -92,11 +92,14 @@ def select_from_list(
     details: list[str] | None = None,
     default: int = 0,
     reader=None,
+    selected_suffix: str = "",
 ) -> int | str | None:
     """单选菜单。
 
     返回：int = 选中下标；str = 用户键入的文本（序号越界时也按文本返回）；
     None = 取消（Esc / 退路 EOF）。空列表直接返回 None。
+    selected_suffix：选中项行尾标记（如「（设为默认）」），随光标同步移动，
+    让「行首的单选状态 + 行尾的角色说明」始终指向同一项。
     非 TTY 且未注入 reader 时走编号 input() 退路；Ctrl-C 以 KeyboardInterrupt 上抛。
     """
     if not items:
@@ -105,18 +108,19 @@ def select_from_list(
     details = details or [""] * len(items)
     if reader is None:
         if not _is_tty():
-            return _fallback_input(prompt, items, details, default)
+            return _fallback_input(prompt, items, details, default, selected_suffix)
         theme.enable_vt()
         reader = _win_events() if os.name == "nt" else _posix_events()
-    return _loop_tty(prompt, items, details, default, reader)
+    return _loop_tty(prompt, items, details, default, reader, selected_suffix)
 
 
-def _fallback_input(prompt: str, items: list[str], details: list[str], default: int) -> int | str | None:
+def _fallback_input(prompt, items, details, default, selected_suffix="") -> int | str | None:
     """非终端退路：打印编号列表后读一行。"""
     print(prompt)
     for i, title in enumerate(items):
         mark = "●" if i == default else "○"
-        print(f"  {mark} {i + 1:>2}. {title}")
+        suffix = selected_suffix if i == default else ""
+        print(f"  {mark} {i + 1:>2}. {title}{suffix}")
         if details[i]:
             print(theme.sgr(theme.GREY, f"        {details[i]}"))
     try:
@@ -132,23 +136,28 @@ def _fallback_input(prompt: str, items: list[str], details: list[str], default: 
     return raw
 
 
-def _loop_tty(prompt: str, items: list[str], details: list[str], cursor: int, reader) -> int | str | None:
-    """真终端交互循环：原地重绘，缓冲行支持键入序号 / 自定义 id / 退格。"""
+def _loop_tty(prompt, items, details, cursor, reader, selected_suffix="") -> int | str | None:
+    """真终端交互循环：原地重绘，缓冲行支持键入序号 / 自定义 id / 退格。
+
+    行数按块实际计算（有详情行两项一行，无详情一行）：print 补的最后一个换行
+    让光标停在块下方，重绘上移 = len(rows)，与块结构无关地稳定。
+    """
     n = len(items)
     buffer = ""
-    # 每行截到终端宽度以内：换行折行会让块高不再等于 2n+2，重绘必然错位漂移
-    width = theme.terminal_width()
+    width = theme.terminal_width()  # 超宽折行会破坏行高假设，一律截断
 
     def block() -> list[str]:
         parts = ["\r\x1b[K" + theme.sgr(theme.BOLD, theme.truncate(prompt, width))]
         for i, (title, detail) in enumerate(zip(items, details)):
-            mark = "▶" if i == cursor else " "
-            line = theme.truncate(f" {mark} {i + 1:>2}. {title}", width)
+            mark = "●" if i == cursor else "○"
+            suffix = selected_suffix if i == cursor else ""
+            line = theme.truncate(f" {mark} {i + 1:>2}. {title}{suffix}", width)
             if i == cursor:
                 line = theme.sgr(theme.BOLD, line)
             parts.append("\r\x1b[K" + line)
             plain_detail = theme.truncate(f"        {detail}", width) if detail else ""
-            parts.append("\r\x1b[K" + (theme.sgr(theme.GREY, plain_detail) if plain_detail else ""))
+            if plain_detail:
+                parts.append("\r\x1b[K" + theme.sgr(theme.GREY, plain_detail))
         tip = theme.truncate(f"  {HINT}   输入：{buffer}" if buffer else f"  {HINT}", width)
         parts.append("\r\x1b[K" + theme.sgr(theme.GREY, tip))
         return parts
@@ -183,6 +192,8 @@ def _loop_tty(prompt: str, items: list[str], details: list[str], cursor: int, re
         elif kind == "text":
             buffer += ch
         # 上移序列必须单独发、不能拼进 join：跟在它后面的换行会把光标再压回一行，
-        # 每帧净上移少一行 → 「选择厂商」漂移重影（真机反馈踩坑，测试已钉死）
-        print(f"\x1b[{2 * n + 2}A", end="", flush=True)
-        print("\n".join(block()), flush=True)
+        # 每帧净上移少一行 → 「选择厂商」漂移重影（真机反馈踩坑，测试已钉死）。
+        # print 补的末换行让光标停在块下一行，故上移量 = 块实际行数。
+        rows = block()
+        print(f"\x1b[{len(rows)}A", end="", flush=True)
+        print("\n".join(rows), flush=True)
