@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.5-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.6-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-242%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-277%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -45,42 +45,74 @@ is available.
 
 ## Quick Start
 
-Requires Python 3.10+, no dependencies to install.
+Requires Python 3.10+, no third-party dependencies.
+
+### Install (transition channel before PyPI)
 
 ```bash
-git clone <repo> && cd mini-agent
-
-# 1) Configure the model (pick one)
-cp config.example.json config.json   # then fill in api_key (config.json is git-ignored)
-export MINIAGENT_API_KEY=sk-xxx      # or use env vars (higher priority than the file)
-export MINIAGENT_BASE_URL=https://api.example.com/v1   # OpenAI by default
-export MINIAGENT_MODEL=qwen3-coder-plus
-
-# 2) Interactive
-python -m miniagent -C /path/to/repo
-
-# config.json is expected next to the run directory; use --config if it lives elsewhere
-python -m miniagent --config config.json -C /path/to/repo
-
-# 3) One-shot execution (for CI)
-python -m miniagent --config config.json -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
-
-# 4) Read-only / plan mode: look but don't touch
-python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the auth flow of this project"
+uv tool install git+https://github.com/Sogrey/MiniAgent
+# without uv:
+pip install git+https://github.com/Sogrey/MiniAgent
 ```
+
+The installed command is `miniagent`; running from source with
+`python -m miniagent` still works.
+
+> Once published on PyPI, networks in mainland China can use a mirror:
+> `pip install mini-agent -i https://pypi.tuna.tsinghua.edu.cn/simple` (final package name TBD).
+
+### First-run configuration (pick one)
+
+```bash
+miniagent --init   # interactive wizard: pick a provider (TeleAI / DeepSeek / … / custom) → paste key →
+                   # fetch the model list from the endpoint; writes user-level ~/.mini-agent/config.json;
+                   # re-run to configure more providers (previous ones are kept)
+```
+
+- Env vars: `MINIAGENT_API_KEY` / `OPENAI_API_KEY` (highest priority)
+- Project config: `cp config.example.json config.json`, then fill in api_key (git-ignored)
+- Lookup chain: env vars > workspace `config.json` > user-level `~/.mini-agent/config.json` >
+  legacy `.agent/config.json` (fallback only when neither user-level nor root config exists).
+  Files merge per key, so a project can override just `model` and inherit a global key;
+  `--config <path>` reads only that file, no layering
+
+### Run
+
+```bash
+# Interactive (current directory is the workspace by default)
+miniagent
+miniagent -C /path/to/repo
+
+# Explicit config file outside the lookup chain
+miniagent --config config.json -C /path/to/repo
+
+# One-shot execution (for CI)
+miniagent -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
+
+# Read-only / plan mode: look but don't touch
+miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
+```
+
+### Trust & safety
+
+- Keys stay on your machine (config.json or env vars); no telemetry, no relay — requests go only to your base_url
+- All tools run locally; writes and routine commands are confirmed by default, sensitive paths (`.env`, `.ssh`, …) are hard-denied
+- `--yes` skips write/routine-command confirmations; use it only in controlled repos or CI (high-risk commands are still confirmed)
 
 > `config.example.json` is a secret-free sample; `config.json` holds real keys
 > and is excluded via `.gitignore`. Configs at the legacy path
-> `.agent/config.json` are still read (backward compatible). Session data lives
+> `.agent/config.json` are still read (fallback). Session data lives
 > under `.mini-agent/sessions/`.
 
 ### Configuration Reference
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `base_url` | OpenAI official | OpenAI-compatible endpoint (TeleAI MaaS / DeepSeek / Qwen / Ollama / vLLM) |
-| `model` | gpt-4o-mini | Model name |
-| `api_key` | empty | Secret; env vars `MINIAGENT_API_KEY` / `OPENAI_API_KEY` take priority |
+| `provider` | empty | Active provider id (teleai / deepseek / …); empty = top-level fields |
+| `providers` | {} | Reserved per-provider blocks `{id: {base_url, api_key, model}}`; `--init` merges into it |
+| `base_url` | OpenAI official | OpenAI-compatible endpoint (TeleAI MaaS / DeepSeek / Qwen / Ollama / vLLM); explicit top-level beats the provider block |
+| `model` | gpt-4o-mini | Model name; fetch the real list via `/model list` or `--list-models` |
+| `api_key` | empty | Secret; can also come from the provider block or a provider-specific env var (e.g. `TELEAI_API_KEY`); `MINIAGENT_API_KEY` / `OPENAI_API_KEY` win |
 | `temperature` | 0.1 | Sampling temperature |
 | `timeout` | 120 | Per-request timeout (seconds) |
 | `stream` | true | Streaming output; disable with `--no-stream` |
@@ -106,6 +138,58 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "outline the
 Fields starting with `_` are comments and ignored; other unknown fields are
 reported as ignored at startup.
 
+Config files merge per key: env vars > workspace `config.json` > user-level
+`~/.mini-agent/config.json` > legacy `.agent/config.json` (read only when neither
+user-level nor root config exists); `/config` shows which files were actually loaded.
+
+### Model providers
+
+Ten built-in presets (pick by number in `--init`):
+
+| id | Provider | OpenAI-compatible base URL | Provider env var |
+| --- | --- | --- | --- |
+| `teleai` | TeleAI (Xingchen MaaS, recommended) | `https://api-maas.teleai.com.cn/v1` | `TELEAI_API_KEY` |
+| `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
+| `dashscope` | Alibaba Cloud Bailian (Qwen) | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
+| `zhipu` | Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` |
+| `moonshot` | Kimi (Moonshot) | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
+| `siliconflow` | SiliconFlow | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` |
+| `volcengine` | Volcano Ark (Doubao) | `https://ark.cn-beijing.volces.com/api/v3` | `ARK_API_KEY` |
+| `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `ollama` | Ollama (local) | `http://localhost:11434/v1` | none |
+| `custom` | Custom (any OpenAI-compatible endpoint) | your own | — |
+
+Config structure (same as `config.example.json`):
+
+```json
+{
+  "provider": "teleai",
+  "providers": {
+    "teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
+    "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
+  }
+}
+```
+
+- Multiple providers can be reserved under `providers`; `provider` picks the active one; `--init` can be re-run to add more without wiping the others
+- Precedence: env vars > top-level `base_url` / `model` / `api_key` (explicit override) > `providers.<id>` block > preset defaults
+- Provider-specific env vars (e.g. `TELEAI_API_KEY`) are recognized automatically
+- In-session: `/provider` lists/switches providers, `/model list` fetches the real model list from the endpoint (GET `/models`), `/model <ID>` switches
+
+One-shot overrides (not persisted; flag names follow the OpenClaw habit):
+
+```bash
+miniagent --provider teleai --model Xing4.1-Preview
+miniagent --custom-provider-id my-local-model \
+         --custom-base-url http://localhost:8000/v1 \
+         --custom-model-id deepseek-coder-v2 \
+         --custom-api-key "your-api-key-if-needed" \
+         --custom-compatibility openai
+miniagent --list-models   # fetch and print the endpoint's model list, then exit
+```
+
+> `--compatibility` currently accepts `openai` only (anthropic is reserved on the roadmap); `--api-key` applies to this process only.
+
 Slash commands: typing `/` auto-opens the command menu (with descriptions,
 filters as you type, ↑↓ to select, Enter to accept, Esc to close); matching is
 not prefix-only — `/cst` hits `/cost` (subsequence fuzzy matching, prefix hits
@@ -119,10 +203,10 @@ Ctrl-D exits; typing `/` auto-opens the command menu (Tab also works).
 /help     command list      /clear    clear context
 /compact  compress now      /undo     undo last file change
 /cost     token usage       /todo     show task list
-/config   current config    /model    view or switch model
-/plan     read-only mode    /auto     auto-approve toggle
-/skills   skill list        /skill    run with a named skill
-/mcp      server list       /mcp srv  do things with a server
+/config   current config    /model    view or switch model (list = fetch)
+/provider provider switch  /auto     auto-approve toggle
+/plan     read-only mode    /skills   skill list
+/skill    run with skill    /mcp      server list
 /think    reasoning toggle  /exit     exit (Ctrl-D)
 ```
 
@@ -302,6 +386,15 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.6 (2026-12-13 · packaging phase A + model providers)
+
+- User-level config lookup chain: `~/.mini-agent/config.json` as the base layer, workspace `config.json` merges on top per key; legacy `.agent/config.json` only as a fallback; explicit `--config` reads a single file; `/config` shows which files were loaded; missing-key errors guide you to env / `--init`
+- Model providers: ten presets (TeleAI/Xingchen MaaS, DeepSeek, Bailian, Zhipu, Kimi, SiliconFlow, Volcano Ark, OpenAI, Ollama, custom); `providers` blocks reserve multiple vendors and `provider` selects the active one; key resolution: block > provider-specific env var > generic env var
+- `--init` wizard: numbered provider menu → base_url (Enter = default) → key (not echoed; Enter keeps the saved one, `-` clears) → fetch the real model list via GET `/models` and pick from it (falls back to preset suggestions on failure); re-run to add providers, existing blocks kept
+- Model list fetching: `--list-models` and in-session `/model list`; `/provider <id>` switches the active provider in-session (same endpoint keeps the current key, cross-provider clears it)
+- OpenClaw-style one-shot flags: `--provider/--custom-provider-id`, `--base-url/--custom-base-url`, `--model/--custom-model-id`, `--api-key/--custom-api-key`, `--compatibility` (openai only for now)
+- README install section (uv/pip from Git, trust & safety, `--yes` warning, mirror hint); tests 242 → 277; real-endpoint smoke: fetched 6 models from TeleAI `/models`
 
 > The changelog below is a summary of each release; the authoritative,
 > detailed log is in the Chinese [README.md](README.md#更新日志).

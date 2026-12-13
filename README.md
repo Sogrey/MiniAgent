@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.5-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.6-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-242%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-277%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -36,40 +36,69 @@ Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与�
 
 ## 快速开始
 
-需要 Python 3.10+，无需安装依赖。
+需要 Python 3.10+，零第三方依赖。
+
+### 安装（PyPI 上架前的过渡渠道）
 
 ```bash
-git clone <repo> && cd mini-agent
-
-# 1) 配置模型（三选一）
-cp config.example.json config.json   # 然后填入 api_key（config.json 已被 git 忽略）
-export MINIAGENT_API_KEY=sk-xxx      # 或走环境变量（优先级高于文件）
-export MINIAGENT_BASE_URL=https://api.example.com/v1   # 默认 OpenAI
-export MINIAGENT_MODEL=qwen3-coder-plus
-
-# 2) 交互式
-python -m miniagent -C /path/to/repo
-
-# 配置默认在运行目录的 config.json，不在目标工作区时用 --config 指定
-python -m miniagent --config config.json -C /path/to/repo
-
-# 3) 一次性执行（适合 CI）
-python -m miniagent --config config.json -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
-
-# 4) 只读/计划模式：只看不改
-python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
+uv tool install git+https://github.com/Sogrey/MiniAgent
+# 没有 uv 时：
+pip install git+https://github.com/Sogrey/MiniAgent
 ```
 
+装好后命令是 `miniagent`；也可以从源码直接 `python -m miniagent` 运行。
+
+> PyPI 上架后国内网络可换镜像：
+> `pip install mini-agent -i https://pypi.tuna.tsinghua.edu.cn/simple`（包名以正式发布为准）。
+
+### 首次配置（三选一）
+
+```bash
+miniagent --init   # 交互向导：选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key → 从端点拉取模型清单选模型
+                   # 写入用户级 ~/.mini-agent/config.json，之后任意目录可用；可反复运行配置多家厂商
+```
+
+- 环境变量：`MINIAGENT_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
+- 项目配置：`cp config.example.json config.json`，在 `providers` 块内填 api_key（config.json 已被 git 忽略）
+- 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.mini-agent/config.json` >
+  旧 `.agent/config.json`（仅在用户级与根配置都缺失时回退）；文件间按字段合并，
+  项目只写 `model` 也能继承全局密钥；`--config <路径>` 指定后只读该文件、不叠加
+
+### 运行
+
+```bash
+# 交互式（默认当前目录为工作区）
+miniagent
+miniagent -C /path/to/repo
+
+# 配置文件不在查找链里时显式指定
+miniagent --config config.json -C /path/to/repo
+
+# 一次性执行（适合 CI）
+miniagent -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
+
+# 只读/计划模式：只看不改
+miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
+```
+
+### 信任与安全
+
+- 密钥只存本机（config.json 或环境变量），无遥测、无中转；模型请求只发往你配置的 base_url
+- 所有工具在本机执行；写入与普通命令默认逐次确认，`.env` / `.ssh` 等敏感路径硬拒绝
+- `--yes` 跳过写入与普通命令的确认，建议只在受控仓库或 CI 使用；高风险命令仍逐次确认
+
 > `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
-> 旧版放在 `.agent/config.json` 的配置仍会被读取（兼容回退）。会话数据在 `.mini-agent/sessions/`。
+> 旧版放在 `.agent/config.json` 的配置仍会被读取（回退）。会话数据在 `.mini-agent/sessions/`。
 
 ### 配置项一览
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `base_url` | OpenAI 官方 | OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM） |
-| `model` | gpt-4o-mini | 模型名 |
-| `api_key` | 空 | 密钥；环境变量 `MINIAGENT_API_KEY` / `OPENAI_API_KEY` 优先级更高 |
+| `provider` | 空 | 当前生效的厂商 id（teleai / deepseek / …）；空 = 走顶层字段 |
+| `providers` | {} | 多厂商预留配置块 `{id: {base_url, api_key, model}}`，`--init` 会写入并保留其他厂商 |
+| `base_url` | OpenAI 官方 | OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）；顶层显式字段优先于厂商块 |
+| `model` | gpt-4o-mini | 模型名；`/model list` 或 `--list-models` 可从端点拉取清单 |
+| `api_key` | 空 | 密钥；厂商块内同名字段或专属环境变量（如 `TELEAI_API_KEY`）也可提供；`MINIAGENT_API_KEY` / `OPENAI_API_KEY` 优先级最高 |
 | `temperature` | 0.1 | 采样温度 |
 | `timeout` | 120 | 单次请求超时（秒） |
 | `stream` | true | 流式输出；`--no-stream` 关闭 |
@@ -94,6 +123,57 @@ python -m miniagent --config config.json -C /path/to/repo --plan -p "梳理这�
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
+配置文件按字段合并：环境变量 > 工作区 `config.json` > 用户级 `~/.mini-agent/config.json` >
+旧 `.agent/config.json`（仅在用户级与根配置都缺失时读取）；`/config` 会显示本次实际读到的文件。
+
+### 模型厂商与多厂商配置
+
+内置 10 个厂商预设（选型不用查文档，`--init` 直接选）：
+
+| id | 厂商 | OpenAI 兼容根地址 | 专属环境变量 |
+| --- | --- | --- | --- |
+| `teleai` | 天翼AI（星辰 MaaS，推荐） | `https://api-maas.teleai.com.cn/v1` | `TELEAI_API_KEY` |
+| `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
+| `dashscope` | 阿里云百炼（Qwen） | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
+| `zhipu` | 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` |
+| `moonshot` | Kimi（月之暗面） | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
+| `siliconflow` | 硅基流动 | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` |
+| `volcengine` | 火山方舟（豆包） | `https://ark.cn-beijing.volces.com/api/v3` | `ARK_API_KEY` |
+| `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `ollama` | Ollama（本地） | `http://localhost:11434/v1` | 无需 Key |
+| `custom` | 自定义（任意 OpenAI 兼容端点） | 自填 | — |
+
+配置结构（`config.example.json` 同款）：
+
+```json
+{
+  "provider": "teleai",
+  "providers": {
+    "teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
+    "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
+  }
+}
+```
+
+- 多厂商预留：`providers` 下可存多家，`provider` 选当前生效的；`--init` 可反复运行配置不同厂商，旧的保留
+- 取值优先级：环境变量 > 顶层 `base_url` / `model` / `api_key`（显式覆盖） > `providers.<id>` 块 > 预设默认值
+- 厂商专属环境变量（如 `TELEAI_API_KEY`）按厂商自动识别，一家一个变量互不干扰
+- 会话内 `/provider` 查看与切换厂商、`/model list` 拉取端点真实模型清单（GET `/models`）、`/model <ID>` 切换模型
+
+临时参数（不落盘，适合 CI / 多端点；参数名兼容 OpenClaw 习惯）：
+
+```bash
+miniagent --provider teleai --model Xing4.1-Preview   # 按预设 id 切厂商
+miniagent --custom-provider-id my-local-model \
+         --custom-base-url http://localhost:8000/v1 \
+         --custom-model-id deepseek-coder-v2 \
+         --custom-api-key "your-api-key-if-needed" \
+         --custom-compatibility openai              # 与 OpenClaw 同形
+miniagent --list-models                              # 拉取当前端点模型清单后退出
+```
+
+> `--compatibility` 目前仅接受 `openai`（anthropic 协议在路线图预留）；`--api-key` 只在本进程生效，不落盘。
+
 交互命令：输入 `/` 自动弹出命令菜单（带描述，继续输入过滤，↑↓ 选择、Enter 采纳、
 Esc 关闭）；匹配不限首字母——`/cst` 能命中 `/cost`（子序列模糊匹配，前缀命中
 永远排最前）；↑↓ 翻历史。
@@ -105,10 +185,10 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；输入 `/` 自动弹�
 /help     命令列表          /clear    清空上下文
 /compact  立即压缩          /undo     回滚最近一次文件修改
 /cost     token 用量        /todo     查看任务清单
-/config   当前配置          /model    查看或切换模型
-/plan     只读/计划模式      /auto     自动批准开关
-/skills   技能列表          /skill    指定技能执行任务
-/mcp      服务器列表        /mcp srv  指定服务器做事
+/config   当前配置          /model    查看或切换模型（list 拉清单）
+/provider 厂商列表与切换    /auto     自动批准开关
+/plan     只读/计划模式      /skills   技能列表
+/skill    指定技能执行      /mcp      服务器列表
 /think    思考链展开/折叠    /exit     退出（Ctrl-D）
 ```
 
@@ -207,6 +287,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
+| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（选厂商 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型；key 解析顺序 块 > 厂商专属 env > 通用 env |
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
@@ -251,7 +332,8 @@ miniagent/
   policy.py    权限与路径沙箱
   context.py   token 估算、截断、压缩、协议清理
   session.py   会话、事件日志、检查点
-  config.py    配置加载
+  config.py    配置加载（用户级/工作区合并 + 厂商解析）
+  providers.py 厂商预设、多厂商配置合并、端点模型清单拉取
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
   subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
   skills.py    技能渐进披露（内置兑底库 + 工作区索引 + skill_read 按需拉取）
@@ -268,6 +350,30 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.6（2026-12-13 · 打包 A 阶段 + 模型厂商配置）
+
+- **用户级配置查找链**：`~/.mini-agent/config.json`（与用户级技能同根）打底，工作区
+  `config.json` 按字段覆盖，旧 `.agent/config.json` 仅在两者都缺失时回退；文件间按字段
+  合并，项目只写 `model` 也能继承全局密钥；`--config` 显式路径不叠加；`/config` 显示
+  本次实际读到的文件；缺 Key 报错直接引导 env / `--init` / 项目配置
+- **模型厂商配置**（对齐 OpenClaw 配置过程）：内置 10 个厂商预设（**天翼AI/星辰 MaaS**
+  、DeepSeek、阿里云百炼、智谱、Kimi、硅基流动、火山方舟、OpenAI、Ollama、自定义）；
+  配置文件 `providers` 多厂商预留 + `provider` 选择；key 解析顺序 块 > 厂商专属环境变量
+  （如 `TELEAI_API_KEY`） > 通用环境变量
+- **`--init` 厂商向导**：编号选厂商 → base_url（回车取默认）→ Key（不回显，回车保留、
+  `-` 清除）→ 从端点 `GET /models` 拉取真实模型清单选模型（拉取失败退回预设建议）；
+  可反复运行配置多家厂商，旧厂商块保留
+- **模型列表获取更新**：`miniagent --list-models` 与会话内 `/model list` 实时拉取端点
+  模型清单（OpenAI `data` / Ollama `models` 双格式，401 带鉴权提示）；`/provider <id>`
+  会话内切换厂商（同端点沿用现有 key，跨厂商清空防拿错 key）
+- **OpenClaw 风格启动临时参数**（不落盘）：`--provider/--custom-provider-id`、
+  `--base-url/--custom-base-url`、`--model/--custom-model-id`、`--api-key/--custom-api-key`、
+  `--compatibility/--custom-compatibility`（当前仅 openai，anthropic 路线图预留）
+- README 安装段（uv/pip Git 直装过渡渠道、信任与安全、`--yes` 风险、清华镜像）；
+  发版检查单等后续项见 roadmap 打包分发计划
+- 测试 242 → 277（providers 25 例 + 配置链 10 例）；真实端点冒烟：天翼AI `/models`
+  拉取 6 个模型成功
 
 ### 0.6.5（2026-12-13 · 真机反馈四轮）
 

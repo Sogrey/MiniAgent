@@ -2,16 +2,28 @@
 from __future__ import annotations
 
 import argparse
+import getpass
+import json
+import os
 import sys
 import time
 from pathlib import Path
 
 from . import __version__ as VERSION
 from . import commands, context, filecommands, memory, theme, tools
-from .config import Config
+from .config import Config, save_user_config, user_config_path
 from .editor import LineEditor
 from .llm import LLMClient
 from .loop import AgentLoop, Approver
+from .providers import (
+    PROVIDERS,
+    ProviderError,
+    default_provider_id,
+    fetch_models,
+    get_provider,
+    merge_provider_block,
+    model_choices,
+)
 from .session import Session, fork_session, latest, list_sessions, recent_other
 from .tui import Console
 
@@ -19,9 +31,14 @@ from .tui import Console
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="miniagent", description="命令行编程智能体（最小实现）")
     p.add_argument("-C", "--workspace", default=".", help="工作区目录，默认当前目录")
-    p.add_argument("--config", help="配置文件路径，默认 <workspace>/config.json")
-    p.add_argument("-m", "--model", help="模型名，覆盖配置")
-    p.add_argument("--base-url", help="OpenAI 兼容端点，如 https://api.example.com/v1")
+    p.add_argument("--config", help="配置文件路径；指定后只读该文件，默认按 工作区 config.json > ~/.mini-agent/config.json > .agent/config.json 合并查找")
+    p.add_argument("--init", action="store_true", help="首次配置：交互式生成用户级 ~/.mini-agent/config.json（选厂商、填 key、拉取模型列表）")
+    p.add_argument("-m", "--model", "--custom-model-id", dest="model", help="模型名，临时覆盖配置")
+    p.add_argument("--base-url", "--custom-base-url", dest="base_url", help="OpenAI 兼容端点，如 https://api.example.com/v1；临时覆盖")
+    p.add_argument("--provider", "--custom-provider-id", dest="provider", help="临时指定厂商：预设 id（teleai/deepseek/…）或 providers 中的自定义 id")
+    p.add_argument("--api-key", "--custom-api-key", dest="api_key", help="临时指定 API Key（仅本进程，不落盘；勿写入会被分享的脚本）")
+    p.add_argument("--compatibility", "--custom-compatibility", dest="compatibility", choices=["openai"], help="端点协议兼容性（兼容 OpenClaw 参数名）；当前仅支持 openai，anthropic 在路线图预留")
+    p.add_argument("--list-models", action="store_true", help="从当前端点拉取模型列表（GET /models）后退出，不发对话")
     p.add_argument("-p", "--print", dest="prompt", help="一次性执行后退出")
     p.add_argument("--resume", nargs="?", const="latest", help="恢复会话（默认最近一个；可传序号如 3 或完整 ID）")
     p.add_argument("--max-turns", type=int, help="最大工具轮数")
@@ -33,6 +50,175 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--plugin", action="append", default=[], metavar="PATH", help="加载插件目录（可重复）；仓库内 .mini-agent/plugins 也始终扫描")
     p.add_argument("--version", action="version", version=f"MiniAgent {VERSION}")
     return p
+
+
+def _prompt_api_key(keep: bool = False) -> str:
+    """读 Key：真终端不回显；管道/CI 退回普通 input（getpass 在管道下会卡控制台）。
+
+    keep=True 表示已有保存的 Key，回车保留；输入 - 表示清除（回到环境变量）。
+    """
+    tip = "回车保留已保存的 Key，输入 - 清除" if keep else "留空则走环境变量"
+    if sys.stdin is not None and sys.stdin.isatty():
+        return getpass.getpass(f"API Key（{tip}，输入不回显）：").strip()
+    return input(f"API Key（{tip}）：").strip()
+
+
+def _choose_provider(current: str, configured: dict, raw: str) -> str:
+    """解析用户输入的厂商选择：序号 / 预设 id / 已配置 id / 新自定义 id。"""
+    raw = raw.strip()
+    if not raw:
+        return current or default_provider_id()
+    if raw.isdigit() and 1 <= int(raw) <= len(PROVIDERS):
+        return PROVIDERS[int(raw) - 1].id
+    if get_provider(raw) is not None or raw in configured:
+        return raw
+    return raw  # 新自定义 id：登记为 custom provider 块
+
+
+def init_config(provider_hint: str | None = None, home: Path | None = None) -> int:
+    """首次配置：选厂商 → 填端点与 key → 拉取模型清单 → 写用户级 config.json。
+
+    配置结构是 provider + providers 多厂商预留：再次运行 --init 配置另一个厂商，
+    旧的厂商块保留，provider 指向本次选择的厂商。home 仅供测试注入。
+    更新已有文件按惯例二次确认（回车默认确认）。
+    """
+    path = user_config_path(home)
+    print(f"[init] 用户级配置：{path}")
+    existing: dict = {}
+    if path.is_file():
+        try:
+            ans = input("配置已存在，更新？（保留其他厂商与设置）[y]是 / [n]否：").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\n[init] 已取消，未改动。")
+            return 1
+        if ans not in ("y", "yes", ""):
+            print("[init] 保留原配置，未改动。")
+            return 0
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            existing = payload if isinstance(payload, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+
+    configured = {k: v for k, v in (existing.get("providers") or {}).items() if isinstance(v, dict)}
+    current = str(existing.get("provider") or "").strip()
+    pid = (provider_hint or "").strip()
+    if pid:
+        if get_provider(pid) is None and pid not in configured:
+            print(f"[init] 未知厂商 {pid}，按自定义 Provider 处理")
+    else:
+        default_pid = current or default_provider_id()
+        print("\n厂商列表（回车 = 默认；可输入预设 id 或新的自定义 id）：")
+        for i, preset in enumerate(PROVIDERS, 1):
+            mark = "●" if preset.id == default_pid else "○"
+            state = theme.sgr(theme.GREY, "（已配置）") if preset.id in configured else ""
+            print(f"  {mark} {i:>2}. {preset.name}{state}")
+            print(f"        {preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}")
+        try:
+            pid = _choose_provider(current, configured, input(f"选择厂商 [回车 = {default_pid}]："))
+        except (EOFError, KeyboardInterrupt):
+            print("\n[init] 已取消，未写入。")
+            return 1
+
+    preset = get_provider(pid)
+    block = configured.get(pid) or {}
+    default_base = str(block.get("base_url") or (preset.base_url if preset else "")).strip()
+    saved_key = str(block.get("api_key") or "").strip()
+    default_model = str(block.get("model") or (preset.models[0] if preset and preset.models else "")).strip()
+
+    try:
+        base = input(f"API 端点 base_url [{default_base or '必填'}]: ").strip() or default_base
+        if not base:
+            print("[init] base_url 必填，已取消。")
+            return 1
+        raw_key = _prompt_api_key(keep=bool(saved_key))
+        if raw_key == "-":
+            key = ""
+        elif raw_key:
+            key = raw_key
+        else:
+            key = saved_key
+        models: list[str] = []
+        print(f"[init] 正在拉取 {base}/models …")
+        try:
+            models = fetch_models(base, key, timeout=10)
+            print(f"[init] 端点返回 {len(models)} 个模型")
+        except ProviderError as exc:
+            print(f"[init] 拉取失败（可手填模型 ID）：{exc}")
+
+        choices = model_choices(models, preset.models if preset else ())
+        model = ""
+        if choices:
+            for i, name in enumerate(choices, 1):
+                mark = " ●" if name == default_model else "  "
+                print(f"  {i:>3}.{mark} {name}")
+            fallback = default_model or choices[0]
+            raw_model = input(f"模型序号或 ID [回车 = {fallback}]: ").strip()
+            if raw_model.isdigit() and 1 <= int(raw_model) <= len(choices):
+                model = choices[int(raw_model) - 1]
+            else:
+                model = raw_model or fallback
+        else:
+            model = input(f"模型 ID [{default_model or '必填'}]: ").strip() or default_model
+        if not model:
+            print("[init] 模型 ID 必填，已取消。")
+            return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\n[init] 已取消，未写入。")
+        return 1
+
+    merged = merge_provider_block(existing, pid, base, key, model)
+    written = save_user_config(merged, home)
+    print(f"[init] 已写入 {written}")
+    print(f"[init] 当前厂商：{pid}（{preset.name if preset else '自定义'}）· {model} @ {base}")
+    others = [k for k in merged.get("providers", {}) if k != pid]
+    if others:
+        print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}")
+    if not key and not (os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY")):
+        print("[init] 注意：未配置 Key，运行前请设置环境变量（或该厂商专属变量），或重新运行 --init。")
+    print("[init] 优先级：环境变量 > 工作区 config.json > 用户级；临时切换用 --provider / -m，会话内 /provider、/model。")
+    return 0
+
+
+def _register_transient_provider(
+    cfg: Config,
+    provider_id: str | None,
+    base_url: str | None,
+    model: str | None,
+    api_key: str | None,
+) -> bool:
+    """OpenClaw 式临时自定义厂商：id 不在预设/配置里但带了 base_url 时本进程登记一个块。
+
+    不落盘（Config 内存对象）；--custom-provider-id + --custom-base-url 组合
+    因此可直接用，与 OpenClaw 非交互命令同形。返回是否登记。
+    """
+    pid = (provider_id or "").strip()
+    if not pid or get_provider(pid) is not None or pid in cfg.providers:
+        return False
+    if not (base_url or "").strip():
+        return False
+    cfg.providers[pid] = {
+        "base_url": base_url.strip(),
+        "model": (model or "").strip(),
+        "api_key": (api_key or "").strip(),
+    }
+    return True
+
+
+def _print_models(cfg: Config) -> int:
+    """--list-models：拉取当前端点模型清单后退出。"""
+    try:
+        models = fetch_models(cfg.base_url, cfg.api_key, timeout=20)
+    except ProviderError as exc:
+        print(f"[models] 拉取失败：{exc}")
+        return 1
+    print(f"[models] {cfg.base_url} · {len(models)} 个模型")
+    for i, name in enumerate(models, 1):
+        print(f"  {i:>3}  {name}")
+    if not models:
+        print("[models] 端点返回空列表")
+    print("[models] 临时切换：miniagent -m <ID>；会话内切换：/model <ID>")
+    return 0
 
 
 def make_session(cfg: Config, resume: str | None) -> Session:
@@ -69,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     args = build_parser().parse_args(argv)
+    if args.init:
+        return init_config(provider_hint=args.provider)
     workspace = Path(args.workspace).expanduser().resolve()
     if not workspace.is_dir():
         raise SystemExit(f"工作区不存在: {workspace}")
@@ -78,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         {
             "model": args.model,
             "base_url": args.base_url,
+            "api_key": args.api_key,
+            "provider": args.provider,
             "max_turns": args.max_turns,
             "auto_approve": True if args.yes else None,
             "read_only": True if args.plan else None,
@@ -87,6 +277,18 @@ def main(argv: list[str] | None = None) -> int:
         },
         config_path=args.config,
     )
+
+    # --provider 显式选择：切换厂商要压过顶层旧字段（临时选择优先级最高）
+    if args.provider:
+        _register_transient_provider(cfg, args.provider, args.base_url, args.model, args.api_key)
+        try:
+            cfg.select_provider(args.provider)
+        except ValueError as exc:
+            raise SystemExit(f"[config] {exc}") from exc
+
+    # --list-models：只拉清单，不进 REPL、不建会话
+    if args.list_models:
+        return _print_models(cfg)
 
     # --plugin 指定的目录先验存在性：让用户立刻看到拼错的路径
     for path in cfg.plugin_paths:
@@ -349,9 +551,13 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             return True
 
         if command.name == "/config":
+            files = " + ".join(str(p) for p in cfg.config_files) if cfg.config_files else "（未找到配置文件，使用内置默认值）"
+            provider_line = cfg.provider or "（未选择，走顶层字段）"
             console.info(
                 f"model      {cfg.model}\n"
                 f"base_url   {cfg.base_url}\n"
+                f"provider   {provider_line}\n"
+                f"config     {files}\n"
                 f"workspace  {cfg.workspace}\n"
                 f"shell      {cfg.effective_shell}\n"
                 f"max_turns  {cfg.max_turns}\n"
@@ -362,12 +568,76 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
 
         if command.name == "/model":
             name = rest.strip()
+            if name.lower() in ("list", "-l", "ls"):
+                # 拉取当前端点的真实模型清单（GET /models）
+                try:
+                    models = fetch_models(cfg.base_url, cfg.api_key, timeout=20)
+                except ProviderError as exc:
+                    console.info(theme.sgr(theme.YELLOW, f"[models] 拉取失败：{exc}"))
+                    return True
+                lines = [theme.sgr(theme.BOLD, f"端点模型（{len(models)} 个）：{cfg.base_url}")]
+                if not models:
+                    lines.append(theme.sgr(theme.GREY, "  （端点返回空列表）"))
+                for i, item in enumerate(models, 1):
+                    mark = " ●" if item == cfg.model else "  "
+                    lines.append(f"  {i:>3}.{mark} {theme.sgr(theme.CYAN, item)}")
+                lines.append("")
+                lines.append(theme.sgr(theme.GREY, "  切换：/model <ID>（本会话）；miniagent -m <ID>（启动临时）"))
+                console.info("\n".join(lines))
+                return True
             if not name:
-                console.info(f"当前模型：{cfg.model}  @ {cfg.base_url}")
+                provider_tag = f"  ·  {cfg.provider}" if cfg.provider else ""
+                console.info(f"当前模型：{cfg.model}  @ {cfg.base_url}{provider_tag}")
+                console.info(theme.sgr(theme.GREY, "  /model list 拉取端点模型清单；/model <ID> 切换；/provider 切换厂商"))
                 return True
             cfg.model = name
             llm.model = name
             console.info(f"模型已切换为 {name}（本会话生效）")
+            return True
+
+        if command.name == "/provider":
+            arg = rest.strip().lower()
+            if not arg:
+                custom_ids = [pid for pid in cfg.providers if get_provider(pid) is None]
+                lines = [theme.sgr(theme.BOLD, f"厂商（预设 {len(PROVIDERS)} 个 + 自定义 {len(custom_ids)} 个）"), ""]
+                shown: list[tuple[str, str, str, str]] = []
+                for preset in PROVIDERS:
+                    block = cfg.providers.get(preset.id)
+                    if cfg.provider == preset.id:
+                        state = theme.sgr(theme.GREEN, "● 当前")
+                    elif block:
+                        state = "已配置"
+                    elif preset.env_key and os.environ.get(preset.env_key):
+                        state = "环境变量"
+                    else:
+                        state = ""
+                    shown.append((preset.name, preset.base_url or "自定义端点", "、".join(preset.models) or "模型自填", state))
+                for pid in custom_ids:
+                    block = cfg.providers.get(pid) or {}
+                    state = theme.sgr(theme.GREEN, "● 当前") if cfg.provider == pid else "已配置"
+                    shown.append((pid, str(block.get("base_url") or "?"), str(block.get("model") or "模型自填"), state))
+                for name_, base_, models_, state_ in shown:
+                    line = f"  {theme.sgr(theme.CYAN, name_)}"
+                    if state_:
+                        line += "  " + state_
+                    lines.append(line)
+                    lines.append(theme.sgr(theme.GREY, f"        {base_} · {models_}"))
+                lines.append("")
+                lines.append(theme.sgr(theme.GREY, "  切换：/provider <id>（本会话生效）；配置 Key：miniagent --init；拉模型：/model list"))
+                console.info("\n".join(lines))
+                return True
+            try:
+                display = cfg.select_provider(arg)
+            except ValueError as exc:
+                console.info(theme.sgr(theme.YELLOW, f"[provider] {exc}"))
+                return True
+            llm.base_url = cfg.base_url.rstrip("/")
+            llm.api_key = cfg.api_key
+            llm.model = cfg.model
+            key_hint = ""
+            if not cfg.api_key and "localhost" not in cfg.base_url and "127.0.0.1" not in cfg.base_url:
+                key_hint = "\n" + theme.sgr(theme.YELLOW, "  该厂商暂无 Key：miniagent --init 配置或设环境变量，否则调用会鉴权失败")
+            console.info(f"已切换厂商：{display}\n  {cfg.model}  @  {cfg.base_url}（本会话生效）{key_hint}")
             return True
 
         if command.name == "/plan":

@@ -256,12 +256,40 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.3 | 2026-12-13 | 补全体验：输入 / 自动弹命令菜单 + 子序列模糊匹配（前缀优先）；修复 mypy 真跑用例全量偶发失败（陈旧缓存命中，拨后 mtime）；测试 216 → 226 |
 | v0.6.4 | 2026-12-13 | 实测反馈修复：聊天框 --resume 就地拦截（不再发给模型瞎忙）+ 切换前二次确认；CLI 启动参数直接恢复；测试 226 → 227 |
 | v0.6.5 | 2026-12-13 | 真机反馈四轮：内置 find-skills（skills.sh 检索/评估/适配引入；Top10 序号候选表、铁律只查找不安装、项目级/用户级安装范围）；用户级技能目录 ~/.mini-agent/skills（内置 < 用户级 < 工作区 < 插件，/skills 标来源）；TUI 工具树并行结果 FIFO 修复 + Markdown 表格列对齐渲染（结论不读灰）+ 执行期转圈计时；真实 API 冒烟两场；测试 227 → 242 |
+| v0.6.6 | 2026-12-13 | 打包 A 阶段 + 模型厂商配置：用户级配置查找链（--init + 任意目录可启动）；10 厂商预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）+ providers 多厂商预留 + provider 选择；--init 厂商向导（选厂商 → 填 Key → /models 拉真实清单选模型）；--list-models 与 /model list；OpenClaw 风格临时参数（--provider/--custom-* 家族）；README 安装/信任段中英双版；真实端点冒烟：天翼AI /models 拉取 6 模型；测试 242 → 277 |
 
-## 待办：打包分发准备（包名待定，不设版本号）
+## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
+
+> 背景：v0.6.6 已落地厂商预设、多厂商预留、Key 解析链、--init 向导、模型清单拉取与
+> OpenClaw 风格临时参数（参考 OpenClaw 配置过程，未照抄）。以下是对照 OpenClaw 能力面
+> 后梳理的后续演进项，按需排期，不承诺版本：
+
+- [ ] **主备模型 fallbacks**（OpenClaw agents.defaults.model.primary + fallbacks）：
+      主模型超限/故障时自动切备用（429/5xx/余额不足触发），至少配 1 个备选——
+      这是 OpenClaw 教程里“稳定可用 vs 能跑”的分水岭
+- [ ] **anthropic 协议兼容**：--compatibility 增加 anthropic-messages 适配层
+      （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
+- [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
+      / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
+- [ ] **模型别名与多模型分工**（OpenClaw Model alias / agents defaults）：主模型、
+      便宜模型（小结/压缩用）、审查模型各配一个，同一 provider 多模型切换
+- [ ] **/model status 命令**：当前 primary/fallback、连通性、最近一次调用延迟
+      一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）
+- [ ] **模型清单缓存与刷新**：/models 结果落盘（.mini-agent/models-cache.json），
+      --list-models --refresh 强拉；预设建议与端点真实清单合并去重
+- [ ] **向导 TUI 化**：--init 的厂商菜单接入现有输入框补全菜单（↑↓ 选择而非编号），
+      与 OpenClaw onboard 体验对齐
+- [ ] **--auth-choice 兼容**：接收并忽略 OpenClaw 的 --auth-choice custom-api-key，
+      脚本可直接复用；providerAuthEnvVars 声明式鉴权探测
+- [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
+      （baseUrl/apiKey/api/models 字段名不同）
+
+## 待办：打包分发准备（包名暂不改，不设版本号）
 
 > 背景（2026-12-13 讨论）：打包骨架已可用（wheel 109KB 实测生成，入口 + 内置技能均打进包），
 > 阻塞项是**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单，
 > 命名定稿后按 A → B → C 顺序推进。
+> 2026-12-13 更新：A 阶段配置链、--init 厂商向导与安装段已完成，随 v0.6.6 发布。
 
 ### 命名现状（2026-12-13 查证，发布前需复核）
 
@@ -275,15 +303,16 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 
 ### A. 最小可分发（不依赖任何账号，命名定稿即可做）
 
-- [ ] 配置查找链补齐（**阻塞项**）：查找顺序加入 `~/.miniagent/config.json` 用户级配置，
-      优先级 工作区 `config.json` > 用户级 > 旧 `.agent/config.json` 回退；
-      全局安装后在任意目录可启动，缺 key 时给出首启引导（提示 env / 交互式 init）
+- [x] 配置查找链补齐（原**阻塞项**）：用户级 `~/.mini-agent/config.json`（与用户级技能同根，
+      兼容文档早期写法 `~/.miniagent/`）；优先级 环境变量 > 工作区 `config.json` > 用户级 >
+      旧 `.agent/config.json` 回退；文件间按字段合并（项目只写 model 也能继承全局 key），
+      `--config` 显式路径不叠加；`--init` 交互写用户级配置，缺 key 报错直接引导 env / --init
 - [ ] 发版检查单技能（可挂 `.mini-agent/skills/`）：版本号同步、`python -m pytest`、
       wheel 构建 + 附件 sha256、README 徽章版本核对
-- [ ] README 增「安装」段：`uv tool install git+https://github.com/Sogrey/MiniAgent`
+- [x] README 增「安装」段：`uv tool install git+https://github.com/Sogrey/MiniAgent`
       （过渡渠道，零账号成本）+ 权限模型/密钥只在本地/无遥测的信任说明 +
-      `--yes` 自动批准风险提示
-- [ ] 墙内安装文档：清华/阿里 PyPI 镜像一行命令
+      `--yes` 自动批准风险提示（中英文双版）
+- [x] 墙内安装文档：清华 PyPI 镜像一行命令（已并入 README 安装段）
 
 ### B. 正式上架 PyPI（主路径）
 
@@ -308,7 +337,8 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 
 ### 决策待定项
 
-- 命名：发行名候选 `mini-agent`（两平台均空闲），最终由苏朝恒拍板
+- 命名：发行名候选 `mini-agent`（两平台均空闲）；**2026-12-13 用户定：包名暂时不改**，
+      Git 直装渠道沿用现名，PyPI 上架前的改名讨论搁置
 - 首发版本号：0.7.0（延续 minor 节奏）还是 1.0.0（对外承诺语义稳定），待定
 
 > AI生成

@@ -1,7 +1,17 @@
-"""配置加载：默认值 → config.json → 环境变量 → 命令行。
+"""配置加载：默认值 → 用户级 config → 工作区 config → 环境变量 → 命令行。
 
-config.json 放在项目根目录（含真实密钥，git 忽略），样例是 config.example.json；
-旧的 .agent/config.json 仍会被读取（兼容回退）。
+查找与合并顺序（优先级从低到高）：
+1) 用户级 ``~/.mini-agent/config.json``：跨项目共享，全局安装后在任意目录可启动
+   （兼容 roadmap 早期写法 ``~/.miniagent/config.json``，只读）；
+2) 工作区 ``config.json``：项目配置，按字段覆盖用户级；
+3) 工作区旧位置 ``.agent/config.json``：仅在用户级与根目录都没有配置时回退（v0.2.0 前格式）；
+4) 环境变量（MINIAGENT_* 等）最高，便于 CI / 临时切换；
+5) 命令行参数。
+
+按字段合并不是整份替换：项目里只写 model 也能继承用户级的 base_url / api_key。
+``--config`` 显式指定时只用该文件、不叠加用户级——显式路径必须所见即所得。
+密钥可以完全不入文件，放环境变量即可。
+
 设计原则：零第三方依赖，只用标准库，保证 clone 下来就能跑。
 """
 from __future__ import annotations
@@ -11,16 +21,51 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .providers import get_provider, resolve_provider_defaults
+
 CONFIG_REL = Path("config.json")
 CONFIG_LEGACY = Path(".agent/config.json")
+# 用户级：与用户级技能同根（~/.mini-agent/），避免两个近义目录并存
+USER_CONFIG = Path(".mini-agent/config.json")
+USER_CONFIG_ALT = Path(".miniagent/config.json")  # 早期文档写法，只读兼容
 
 
-def _find_config(workspace: Path) -> Path:
-    """优先根目录 config.json；只有旧位置存在时才回退到 .agent/config.json。"""
-    root = workspace / CONFIG_REL
-    if root.is_file() or not (workspace / CONFIG_LEGACY).is_file():
-        return root
-    return workspace / CONFIG_LEGACY
+def user_config_paths(home: Path | None = None) -> list[Path]:
+    """用户级配置候选（首选在前）。home 可注入，便于测试隔离。"""
+    base = Path(home).expanduser() if home is not None else Path.home()
+    return [base / USER_CONFIG, base / USER_CONFIG_ALT]
+
+
+def user_config_path(home: Path | None = None) -> Path:
+    """用户级配置的写入位置（--init 用）。"""
+    return user_config_paths(home)[0]
+
+
+def _read_config(path: Path) -> dict:
+    """读一份 JSON 配置；坏文件给出可定位的报错，不静默吞掉。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"配置文件解析失败 {path}: {exc}") from exc
+    except OSError as exc:
+        raise SystemExit(f"配置文件读取失败 {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"配置文件格式错误（应为 JSON 对象）: {path}")
+    return data
+
+
+def save_user_config(data: dict, home: Path | None = None) -> Path:
+    """写用户级配置（--init 用）：自动建目录，POSIX 下收敛为 0600。"""
+    path = user_config_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {k: v for k, v in data.items() if v not in ("", None)}
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    path.write_text(text, encoding="utf-8")
+    try:
+        path.chmod(0o600)  # POSIX 上限制他人可读；Windows 无此概念，忽略失败
+    except OSError:
+        pass
+    return path
 
 
 def _env(name: str, default: str = "") -> str:
@@ -33,6 +78,9 @@ class Config:
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini"
     api_key: str = ""
+    # 厂商预留（v0.6.6）：provider = 当前生效的厂商 id；providers = 多厂商配置块
+    provider: str = ""
+    providers: dict = field(default_factory=dict)
     temperature: float = 0.1
     timeout: int = 120
 
@@ -85,6 +133,9 @@ class Config:
     session_root: Path = field(default_factory=lambda: Path(".mini-agent/sessions"))
     stream: bool = True
 
+    # 本次实际读取的配置文件（优先级从低到高；/config 展示用，不从 JSON 读）
+    config_files: list[Path] = field(default_factory=list)
+
     @property
     def effective_shell(self) -> str:
         if self.shell:
@@ -95,20 +146,40 @@ class Config:
     def key_env_hint(self) -> str:
         return "MINIAGENT_API_KEY 或 OPENAI_API_KEY"
     @classmethod
-    def load(cls, workspace: Path, overrides: dict | None = None, config_path: str | Path | None = None) -> "Config":
+    def load(
+        cls,
+        workspace: Path,
+        overrides: dict | None = None,
+        config_path: str | Path | None = None,
+        user_home: Path | None = None,
+    ) -> "Config":
+        """加载配置。user_home 仅供测试注入，正常走 Path.home()。"""
         workspace = workspace.resolve()
         data: dict = {}
+        files: list[Path] = []
         if config_path:
+            # 显式路径：只用这一份，不叠加用户级（所见即所得）
             cfg_file = Path(config_path).expanduser().resolve()
             if not cfg_file.is_file():
                 raise SystemExit(f"配置文件不存在: {cfg_file}")
+            data.update(_read_config(cfg_file))
+            files.append(cfg_file)
         else:
-            cfg_file = _find_config(workspace)
-        if cfg_file.is_file():
-            try:
-                data = json.loads(cfg_file.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                raise SystemExit(f"配置文件解析失败 {cfg_file}: {exc}") from exc
+            # 用户级打底，工作区按字段覆盖：项目只写 model 也能继承全局 key
+            for candidate in user_config_paths(user_home):
+                if candidate.is_file():
+                    data.update(_read_config(candidate))
+                    files.append(candidate)
+                    break
+            root = workspace / CONFIG_REL
+            legacy = workspace / CONFIG_LEGACY
+            if root.is_file():
+                data.update(_read_config(root))
+                files.append(root)
+            elif not files and legacy.is_file():
+                # 旧位置只是回退：用户级已配置时以用户级为准（roadmap A 优先级）
+                data.update(_read_config(legacy))
+                files.append(legacy)
 
         # 环境变量优先级高于文件，便于 CI/临时切换
         env_map = {
@@ -124,13 +195,39 @@ class Config:
                 data[key] = value
 
         data.setdefault("api_key", _env("OPENAI_API_KEY"))
+
+        # 厂商选择（v0.6.6）：顶层显式字段优先；缺失项由 providers.<id> / 预设补齐
+        provider_override = (overrides or {}).get("provider")
+        provider_id = str(provider_override or data.get("provider") or "").strip()
+        blocks = data.get("providers") if isinstance(data.get("providers"), dict) else {}
+        if provider_id:
+            block = blocks.get(provider_id)
+            preset = get_provider(provider_id)
+            if block is not None or preset is not None:
+                defaults = resolve_provider_defaults(provider_id, block, os.environ)
+                for key in ("base_url", "api_key", "model"):
+                    if not str(data.get(key) or "").strip():
+                        data[key] = defaults[key]
+            else:
+                # CLI --provider 会自己做登记/校验（含临时自定义厂商），这里不重复警告
+                if not provider_override:
+                    print(f"[config] 提示：provider '{provider_id}' 未在 providers 中定义，回退顶层 base_url/model")
+                provider_id = ""
+        data["provider"] = provider_id
+
         data.update({k: v for k, v in (overrides or {}).items() if v is not None})
 
         known = cls.__dataclass_fields__
+        data.pop("config_files", None)  # 只由加载结果决定，不接受 JSON 注入
         cfg = cls(**{k: v for k, v in data.items() if k in known})
         unknown = sorted(k for k in data if k not in known and not k.startswith("_"))
         if unknown:
             print(f"[config] 提示：以下配置项不被识别，已忽略 {', '.join(unknown)}")
+        cfg.provider = str(cfg.provider or "").strip()
+        if not isinstance(cfg.providers, dict):
+            cfg.providers = {}
+        else:
+            cfg.providers = {str(k): v for k, v in cfg.providers.items() if isinstance(v, dict)}
         cfg.workspace = workspace
         cfg.temperature = float(cfg.temperature)
         cfg.max_turns = int(cfg.max_turns)
@@ -160,7 +257,34 @@ class Config:
         legacy = workspace / ".agent" / "sessions"
         if not cfg.session_root.is_dir() and legacy.is_dir():
             cfg.session_root = legacy
+        cfg.config_files = files
         return cfg
+
+    def select_provider(self, provider_id: str) -> str:
+        """切换当前厂商（CLI --provider / /provider）：覆盖端点、模型与 key。
+
+        返回厂商展示名；未知厂商抛 ValueError，由 CLI 层转成可读报错。
+        key 按 块 → 厂商专属环境变量 → 通用环境变量 解析；解析不到时，
+        同厂商/同端点沿用现有 key（顶层字段或 env 来的），跨厂商才清空——
+        避免拿上一家的 key 去打新端点。
+        """
+        pid = (provider_id or "").strip()
+        preset = get_provider(pid)
+        block = self.providers.get(pid)
+        if block is None and preset is None:
+            raise ValueError(f"未知厂商 '{provider_id}'（/provider 查看预设，或在 providers 里自定义）")
+        defaults = resolve_provider_defaults(pid, block, os.environ)
+        if not defaults["base_url"]:
+            raise ValueError(f"厂商 '{pid}' 缺少 base_url（自定义厂商必须配置端点）")
+        same_target = pid == self.provider or defaults["base_url"].rstrip("/") == self.base_url.rstrip("/")
+        self.provider = pid
+        self.base_url = defaults["base_url"]
+        self.model = defaults["model"] or self.model
+        if defaults["api_key"]:
+            self.api_key = defaults["api_key"]
+        elif not same_target:
+            self.api_key = ""
+        return preset.name if preset else pid
 
     def require_api_key(self) -> str:
         if self.api_key:
@@ -168,7 +292,13 @@ class Config:
         # 本地推理通常不校验 key，给一个占位符以免客户端报错
         if "localhost" in self.base_url or "127.0.0.1" in self.base_url:
             return "local"
+        preset = get_provider(self.provider)
+        hint = self.key_env_hint
+        if preset and preset.env_key and preset.env_key not in hint:
+            hint = f"{preset.env_key} / {hint}"
         raise SystemExit(
-            f"缺少 API Key：请设置 {self.key_env_hint}，"
-            f"或复制 config.example.json 为 config.json 后填入 api_key（config.json 已被 git 忽略）。"
+            "缺少 API Key。任选其一即可：\n"
+            f"  1) 环境变量：{hint}\n"
+            f"  2) 首次配置：miniagent --init（写入用户级 {user_config_path()}，之后任意目录可用）\n"
+            "  3) 项目配置：复制 config.example.json 为 config.json 并填入 api_key（已被 git 忽略）"
         )

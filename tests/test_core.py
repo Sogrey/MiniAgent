@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
-from miniagent import context, memory, tools
-from miniagent.config import Config
+from miniagent import cli, context, memory, tools
+from miniagent.config import Config, save_user_config
 from miniagent.llm import LLMResponse
 from miniagent.loop import AgentLoop, Approver
 from miniagent.policy import Policy
+from miniagent.providers import ProviderError
 from miniagent.session import Session, recent_other
 
 
@@ -229,38 +233,143 @@ class ToolTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.ws = Path(self.tmp.name)
+        self.ws = Path(self.tmp.name).resolve()
+        # 用户级配置隔离：绝不读真机 ~/.mini-agent，避免测试被本机配置污染
+        self.home = self.ws / "home"
+        self.user_file = self.home / ".mini-agent" / "config.json"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def _load(self) -> Config:
+        return Config.load(self.ws, user_home=self.home)
+
+    def _write(self, path: Path, data: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
 
     def test_config_at_root(self):
         (self.ws / "config.json").write_text(
             json.dumps({"model": "test-model", "api_key": ""}), encoding="utf-8"
         )
-        cfg = Config.load(self.ws)
+        cfg = self._load()
         self.assertEqual(cfg.model, "test-model")
 
     def test_legacy_agent_dir_fallback(self):
-        legacy = self.ws / ".agent"
-        legacy.mkdir()
-        (legacy / "config.json").write_text(
-            json.dumps({"model": "legacy-model"}), encoding="utf-8"
-        )
-        cfg = Config.load(self.ws)
+        self._write(self.ws / ".agent" / "config.json", {"model": "legacy-model"})
+        cfg = self._load()
         self.assertEqual(cfg.model, "legacy-model")
 
     def test_root_config_wins_over_legacy(self):
-        legacy = self.ws / ".agent"
-        legacy.mkdir()
-        (legacy / "config.json").write_text(
-            json.dumps({"model": "legacy"}), encoding="utf-8"
-        )
-        (self.ws / "config.json").write_text(
-            json.dumps({"model": "root"}), encoding="utf-8"
-        )
-        cfg = Config.load(self.ws)
+        self._write(self.ws / ".agent" / "config.json", {"model": "legacy"})
+        self._write(self.ws / "config.json", {"model": "root"})
+        cfg = self._load()
         self.assertEqual(cfg.model, "root")
+
+    def test_user_config_used_without_workspace_config(self):
+        """全局安装后任意目录可启动：无项目配置时读用户级。"""
+        self._write(self.user_file, {"model": "user-model", "api_key": "user-key"})
+        cfg = self._load()
+        self.assertEqual(cfg.model, "user-model")
+        self.assertEqual(cfg.api_key, "user-key")
+        self.assertEqual(cfg.config_files, [self.user_file])
+
+    def test_workspace_config_overrides_user_per_key(self):
+        """项目只写 model，也应继承用户级的 base_url（按字段合并）。"""
+        self._write(self.user_file, {"model": "user", "base_url": "https://user.example/v1"})
+        self._write(self.ws / "config.json", {"model": "root"})
+        cfg = self._load()
+        self.assertEqual(cfg.model, "root")
+        self.assertEqual(cfg.base_url, "https://user.example/v1")
+        self.assertEqual(cfg.config_files, [self.user_file, self.ws / "config.json"])
+
+    def test_user_config_wins_over_legacy(self):
+        self._write(self.user_file, {"model": "user-model"})
+        self._write(self.ws / ".agent" / "config.json", {"model": "legacy-model"})
+        cfg = self._load()
+        self.assertEqual(cfg.model, "user-model")
+
+    def test_legacy_user_dir_name_still_read(self):
+        """兼容 roadmap 早期写法 ~/.miniagent/config.json。"""
+        old = self.home / ".miniagent" / "config.json"
+        self._write(old, {"model": "old-dir-model"})
+        cfg = self._load()
+        self.assertEqual(cfg.model, "old-dir-model")
+
+    def test_explicit_config_path_does_not_merge_user(self):
+        """--config 是所见即所得：只读指定文件，不偷偷叠加用户级。"""
+        self._write(self.user_file, {"model": "user"})
+        explicit = self.ws / "explicit.json"
+        self._write(explicit, {"model": "explicit"})
+        cfg = Config.load(self.ws, config_path=explicit, user_home=self.home)
+        self.assertEqual(cfg.model, "explicit")
+        self.assertEqual(cfg.config_files, [explicit])
+
+    def test_save_user_config_roundtrip(self):
+        path = save_user_config({"base_url": "https://saved.example/v1", "model": "saved", "api_key": "sk-x"}, home=self.home)
+        self.assertEqual(path, self.user_file)
+        self.assertTrue(path.is_file())
+        cfg = self._load()
+        self.assertEqual(cfg.model, "saved")
+        self.assertEqual(cfg.base_url, "https://saved.example/v1")
+        self.assertEqual(cfg.api_key, "sk-x")
+
+    def test_missing_key_guides_init(self):
+        cfg = Config(workspace=self.ws)
+        with self.assertRaises(SystemExit) as ctx:
+            cfg.require_api_key()
+        message = str(ctx.exception)
+        self.assertIn("--init", message)
+        self.assertIn("MINIAGENT_API_KEY", message)
+        self.assertIn("config.example.json", message)
+
+
+class InitCommandTests(unittest.TestCase):
+    """--init 首启引导：交互写用户级配置，覆盖前二次确认。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_init_writes_user_config(self):
+        # 厂商向导：菜单选 1（天翼AI）→ base_url 回车取默认 → 模型回车取默认
+        with patch("builtins.input", side_effect=["1", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value="sk-test"), \
+             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]), \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(home=self.home)
+        self.assertEqual(code, 0)
+        path = self.home / ".mini-agent" / "config.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["provider"], "teleai")
+        self.assertEqual(data["providers"]["teleai"], {
+            "base_url": "https://api-maas.teleai.com.cn/v1",
+            "api_key": "sk-test",
+            "model": "Xing4.1-Preview",
+        })
+
+    def test_init_keeps_existing_when_declined(self):
+        path = self.home / ".mini-agent" / "config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"model": "keep-me"}), encoding="utf-8")
+        with patch("builtins.input", return_value="n"), redirect_stdout(io.StringIO()):
+            code = cli.init_config(home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"model": "keep-me"})
+
+    def test_init_blank_key_stays_out_of_file(self):
+        with patch("builtins.input", side_effect=["9", "", ""]), \
+             patch("miniagent.cli._prompt_api_key", return_value=""), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：offline")), \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(home=self.home)  # 菜单选 9（Ollama 本地）：Key 留空不落盘
+        self.assertEqual(code, 0)
+        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("api_key", data["providers"]["ollama"])
+        self.assertEqual(data["provider"], "ollama")
 
 
 class ContextTests(unittest.TestCase):
