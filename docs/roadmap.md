@@ -94,6 +94,10 @@ Plugins
 - 截断：原文 400KB 上限 + 渲染后 8k 字符（复用 truncate_text）；超时 30s
 - 安全边界：仅 http/https；本地/链路本地地址（127.0.0.1/localhost/169.254.169.254 等）硬拒绝，防 SSRF 探内网
 - 验收已达成：外网真实抓取（httpbin HTML）验证剝壳与截断；协议/本地地址拒绝有单测覆盖
+- **P2 两项已落地（2026-12-14，dev 攒批，随 v0.6.11 发版）**：① mtime/cf-mitigated——
+  Cloudflare 挑战诊断（响应头 + 挑战页特征）、Last-Modified/ETag 透出、if_modified_since
+  条件请求 304 短路；② 换源续传 relink——重定向标注最终地址 + 目标主机二次校验（SSRF
+  闭环）、offset Range 续传（206 标注字节段/下一段 offset，忽略 Range 明确告知）
 
 ---
 

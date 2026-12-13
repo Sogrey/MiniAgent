@@ -5,22 +5,22 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-13 · v0.6.10）
+## 一句话现状（2026-12-14 · v0.6.10 已发 + dev 攒批 1 笔）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-10 连续十版均为真机反馈与稳定性建设。
-**v0.6.10 交付**：CI 修复——Linux 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽
-（根因：pyc 秒级 mtime + size 失效检查的陷阱，假 LLM 毫秒级循环内同秒同长度改写，
-第二次 Stop discover 读陈旧 pyc 仍失败被再拦；Windows 慢启动跨秒所以本地一直全绿）；
-用例注入 PYTHONDONTWRITEBYTECODE=1 隔离 + FakeLLM 耗尽可诊断报错 +
-HTTPServer 补 server_close()。测试数不变 384。
-384 离线用例全绿，main 与 dev 同步于 v0.6.10；worktree 并行设计已定稿
+**v0.6.10 已发（CI 全绿）**：修 Linux CI 上假 LLM 测试的 pyc 同秒陷阱（详见「已知坑」）。
+**dev 攒批 1 笔（未发版）**：`d2ddab8` web_fetch 健壮性两项（P2）——cf-mitigated
+挑战诊断 + mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+
+重定向换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392，dev CI success。
+随下版（v0.6.11）发版。main 与 dev 历史同步于 v0.6.10；worktree 并行设计已定稿
 （前置：可写子代理），厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.10）
+- 质量基线：392 离线用例（382 + web_fetch 8 例）全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -70,21 +70,16 @@ HTTPServer 补 server_close()。测试数不变 384。
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.6.2 | /mcp 命令 + 提示行右侧工作区路径 | 真机反馈 |
-| v0.6.3 | 输入 / 自动弹命令菜单 + 子序列模糊匹配；mypy 偶发失败根因修复 | 真机反馈 |
-| v0.6.4 | 聊天框 --resume 拦截 + 二次确认 | 真机反馈（模型空转 Bug） |
-| v0.6.5 | 内置 find-skills + 用户级技能目录 + TUI 三修（工具树 FIFO / 表格对齐 / 执行期转圈） | 真机反馈（四轮） |
 | v0.6.6 | 用户级配置查找链 + 模型厂商配置（10 预设含天翼AI / providers 多厂商预留 / --init 向导 / /models 拉取 / OpenClaw 风格临时参数）+ README 安装段 | 打包 A 阶段 + 用户需求 |
 | v0.6.7 | 终端单选菜单（视口滚动 + 防残影）+ 向导定型 + 已配置厂商三路径 + Key 环境变量兑底修复 + /provider 交互切换 + --config 启动验证 | 真机反馈（五轮） |
-
-**v0.6.7 已发版**：上一版（v0.6.6）之后的九轮真机反馈全部随本版发布——
-终端单选菜单及漂移/截断修复、向导定型（Key 明文回显/401 重输/默认模型尾标）、
-providers 数组化、已配置厂商三路径、进门确认删除、Key 环境变量兑底修复、
-/provider 无参交互切换、--config 启动验证、长列表视口滚动 + 帧高恒定防残影。
-测试 277 → 336。发版提交与推送记录见 git log / tag v0.6.7。
+| v0.6.8 | 主备模型 fallbacks + 辅助模型摘要 + 评测离线回归（--validate/--record/--replay + GitHub Actions）+ 记忆防膨胀 + 中断续跑 + 发版半自动脚本 | 四项短板 + 打包 A 阶段收官 |
+| v0.6.9 | 发版脚本六项优化（badge 自动化 / runner 实测计数 / 行数表生成 / 绿标记缓存 / --no-ff / 单数正则）+ 评测回放扩充（报告分离 / fixture 通过才落盘 / fixtures 1→7 题）；测试 376 → 384 | v0.6.8 发版复盘 |
+| v0.6.10 | CI 修复：pyc 同秒陷阱（假 LLM 测试在 Linux 上脚本耗尽）+ FakeLLM 可诊断报错 + HTTPServer server_close | CI 红屏根因分析 |
 
 **打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交（本地）→
 攒若干笔或用户要求时发版、届时统一推送。v0.6.2-06 五版两天内完成，均为此模式。
+发版工具已是半自动：`python -X utf8 tools/release.py --check / --bump X.Y.Z / --tag / --push`
+（四件套文档仍由模型写）。
 
 ## 重要设计决策（改动前先看，别推翻）
 
@@ -107,6 +102,11 @@ providers 数组化、已配置厂商三路径、进门确认删除、Key 环境
 
 ## 已知坑（踩过的，别再踩）
 
+- **pyc 同秒陷阱（CI 炸、本地全绿）**：CPython 的 pyc 失效检查只用秒级 mtime + size。
+  假 LLM 毫秒级循环里「写坏测试 → discover 写 pyc → 同秒改写且文件长度不变 → 再 discover
+  读陈旧 pyc」会稳定失败；Windows 子进程启动慢跨秒蒙混过关，Linux CI 快机器稳定复现
+  （v0.6.10 根因）。写「写文件 → 钩子跑测试」类用例时注入 PYTHONDONTWRITEBYTECODE=1；
+  两处 FakeLLM 脚本耗尽已改为抛带步数与最后一条消息的 AssertionError
 - **mypy 增量缓存陈旧命中**：两次写入字节数相同时，(mtime, size) 快速信任路径可能
   命中旧缓存（测试里已用拨后 mtime 免疫；真机场景触发条件极苛可忽略）
 - **Windows 编码**：Python 直跑不加 -X utf8 时测试输出可能乱码甚至偶发干扰断言；
@@ -119,21 +119,17 @@ providers 数组化、已配置厂商三路径、进门确认删除、Key 环境
 
 ## 当前待办快照
 
-- **无排期功能开发**——收官后的节奏是真机使用驱动；厂商配置后续演进
-  中 **fallbacks 主备模型、辅助模型摘要（summary_model 压缩用便宜模型）、
-  评测离线子集（--validate/--record/--replay + GitHub Actions 离线回归）、
-  记忆归并遗忘（/memory forget / dedupe + 100 条上限 + 30 天日志清理）、
-  中断续跑（Ctrl-C 回滚 + /retry）已落地（2026-12-13，随 v0.6.8 发版）**；
-  worktree 并行设计已定稿（前置：可写子代理，见 roadmap，未排期）；
-  剩余项（anthropic 协议 / 模型元数据 / /model status / 清单缓存 /
-  审查模型分工 / OpenClaw 配置导入）已入 roadmap「开发计划：模型厂商配置后续」，按需取用
-- **打包分发**：A 阶段（配置链 / --init / 安装段）随 v0.6.6 交付；**发版半自动脚本
-  `tools/release.py` 已落地（2026-12-13，方案 A）**：--check 体检 / --bump 版本三处同步+
-  测试+基线数字 / --tag / --push（SOP 推送 + ls-remote 比对远端 SHA 验证成功，不检测 CI）；
-  docs 四件套仍由模型/人写；**包名暂时不改**（2026-12-13 用户定，Git 直装沿用现名），
-  PyPI 改名讨论搁置；B 阶段（Trusted Publishing / 元数据 / workflow）等命名与首发版本号定案后启动
-- WebSearch 可配置端点：设计定稿（SearXNG / 天翼搜索），未排期
-- README.en.md 已与中文版同步 0.6.6；后续发版只补当版更新日志段
+- **web_fetch P2 两项已落地（2026-12-14，dev 攒批 `d2ddab8`，随 v0.6.11 发版）**：
+  cf-mitigated 挑战诊断（含挑战页 body 特征）+ mtime 条件请求（last-modified/ETag 透出、
+  if_modified_since、304 短路）+ 重定向换源标注与目标主机二次校验（SSRF 闭环）+
+  offset Range 续传（206 Content-Range 标注、服务器忽略 Range 明确告知）；测试 392 全绿
+- **下一步候选**：① v0.6.11 发版（只带这 1 笔，四件套写好即可走 release.py）；
+  ② B 阶段 PyPI（等发布名拍板）；③ WebSearch（设计定稿未排期）；
+  ④ worktree 并行（前置：可写子代理，未排期，见 roadmap）
+- **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
+  模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
+- **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
+  **包名暂不改**（Git 直装沿用现名），PyPI 改名讨论搁置
 
 ## 接手新对话的推荐开场
 

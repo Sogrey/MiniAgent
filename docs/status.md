@@ -118,6 +118,15 @@ miniagent/
 
 ## 已交付（按版本）
 
+**v0.6.11（dev 攒批中 · web_fetch 健壮性 P2 两项）**
+
+- **mtime / cf-mitigated**：HTTPError 识别 Cloudflare 人机挑战（cf-mitigated 头 + 挑战页
+  body 特征）给可读诊断；Last-Modified/ETag 透出，if_modified_since 条件请求 304 短路
+- **换源 / 续传**：重定向自动跟随并标注最终地址，目标主机二次校验（公开站点 302 到
+  本地地址一律拒绝，SSRF 闭环）；offset 参数 Range 续传，206 标注字节段与下一段 offset，
+  服务器忽略 Range 明确告知
+- 测试 384 → 392
+
 **v0.6.10（2026-12-13 · CI 修复）**
 
 - **修 Linux CI 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽**：pyc 失效检查只用秒级
