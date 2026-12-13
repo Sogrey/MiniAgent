@@ -537,6 +537,7 @@ OS 级沙箱、prompt caching、辅助模型摘要。MCP 与 Plugins 已在 v0.5
 
 详细文档见 [docs/](docs/)：
 
+- [DEV-STATUS.md](DEV-STATUS.md) — 开发交接文档：当前状态、提交/发版规则、设计决策与踩坑（**新对话/协作者从这里开始**）
 - [docs/status.md](docs/status.md) — 开发状态：能力盘点、模块清单、质量基线
 - [docs/architecture.md](docs/architecture.md) — 当前执行流程与架构：五个平面、单轮流程、设计决策
 - [docs/roadmap.md](docs/roadmap.md) — 里程碑与排期：三期补齐计划（对标 Claude Code 能力清单）
