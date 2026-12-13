@@ -23,6 +23,7 @@ from .providers import (
     get_provider,
     merge_provider_block,
     model_choices,
+    providers_to_map,
 )
 from .session import Session, fork_session, latest, list_sessions, recent_other
 from .tui import Console
@@ -113,7 +114,8 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         except (OSError, json.JSONDecodeError):
             existing = {}
 
-    configured = {k: v for k, v in (existing.get("providers") or {}).items() if isinstance(v, dict)}
+    # 兼容旧对象形式读入；merge_provider_block 落盘时一律迁移成数组（每条带 id）
+    configured = providers_to_map(existing.get("providers"))
     current = str(existing.get("provider") or "").strip()
     pid = (provider_hint or "").strip()
     if pid:
@@ -217,9 +219,10 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
     written = save_user_config(merged, home)
     print(f"[init] 已写入 {written}")
     print(f"[init] 当前厂商：{pid}（{preset.name if preset else '自定义'}）· {model} @ {base}")
-    others = [k for k in merged.get("providers", {}) if k != pid]
+    # merged["providers"] 是数组（每条带 id）；其他厂商保留提示按 id 列
+    others = [str(e.get("id")) for e in merged.get("providers", []) if isinstance(e, dict) and e.get("id") != pid]
     if others:
-        print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}")
+        print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}（/provider 可切换）")
     if not key and not (os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY")):
         print(f"[init] 注意：未配置 Key，运行前请设置环境变量（{_key_env_hint(pid)}），或重新运行 --init。")
     print("[init] 优先级：环境变量 > 工作区 config.json > 用户级；临时切换用 --provider / -m，会话内 /provider、/model。")
