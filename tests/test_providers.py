@@ -30,6 +30,14 @@ CLEAN_ENV = {
 }
 
 
+def _entries(data: dict) -> dict:
+    """--init 落盘断言辅助：数组形式 providers → {id: block}（兼容旧对象形式）。"""
+    providers = data["providers"]
+    if isinstance(providers, list):
+        return {e["id"]: e for e in providers}
+    return providers
+
+
 class PresetTests(unittest.TestCase):
     def test_teleai_preset_present(self):
         preset = get_provider("teleai")
@@ -65,12 +73,50 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(merged["provider"], "teleai")
         self.assertNotIn("base_url", merged)  # 顶层旧字段移除，避免压住 provider 选择
         self.assertEqual(merged["temperature"], 0.3)  # 其他设置保留
-        self.assertIn("deepseek", merged["providers"])
-        self.assertEqual(merged["providers"]["teleai"]["model"], "Xing4.1-Preview")
+        # 落盘格式是数组（每条带 id），旧对象形式自动迁移
+        self.assertIsInstance(merged["providers"], list)
+        entries = {e["id"]: e for e in merged["providers"]}
+        self.assertIn("deepseek", entries)
+        self.assertEqual(entries["deepseek"]["api_key"], "sk-d")
+        self.assertEqual(entries["teleai"]["model"], "Xing4.1-Preview")
+        self.assertEqual(sorted(entries["teleai"].keys()), ["api_key", "base_url", "id", "model"])
+
+    def test_merge_provider_block_array_input_stays_array(self):
+        """新数组形式输入：保持数组、顺序不变，新厂商追加到末尾。"""
+        existing = {
+            "provider": "deepseek",
+            "providers": [
+                {"id": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-d", "model": "deepseek-chat"},
+            ],
+        }
+        merged = merge_provider_block(existing, "teleai", "https://api-maas.teleai.com.cn/v1", "sk-t", "Xing4.1-Preview")
+        self.assertEqual(merged["provider"], "teleai")
+        self.assertIsInstance(merged["providers"], list)
+        self.assertEqual([e["id"] for e in merged["providers"]], ["deepseek", "teleai"])  # 先配置的在前
 
     def test_merge_provider_block_blank_key_not_stored(self):
         merged = merge_provider_block({}, "ollama", "http://localhost:11434/v1", "", "qwen3-coder")
-        self.assertNotIn("api_key", merged["providers"]["ollama"])
+        entries = {e["id"]: e for e in merged["providers"]}
+        self.assertNotIn("api_key", entries["ollama"])
+
+    def test_providers_to_map_forms(self):
+        from miniagent.providers import providers_to_list, providers_to_map
+
+        array_form = [
+            {"id": "teleai", "base_url": "https://api-maas.teleai.com.cn/v1"},
+            {"id": "deepseek", "base_url": "https://api.deepseek.com/v1"},
+            "垃圾条目",
+            {"no_id": True},  # 无 id 的条目跳过
+        ]
+        mapping = providers_to_map(array_form)
+        self.assertEqual(sorted(mapping), ["deepseek", "teleai"])
+        self.assertNotIn("id", mapping["teleai"])  # id 剥离
+        # 旧对象形式兼容
+        legacy = providers_to_map({"teleai": {"base_url": "u"}, "bad": 1})
+        self.assertEqual(legacy, {"teleai": {"base_url": "u"}})
+        # 往返：map → list 带 id；顺序保留
+        self.assertEqual([e["id"] for e in providers_to_list(mapping)], ["teleai", "deepseek"])
+        self.assertEqual(providers_to_map(None), {})  # 缺字段不炸
 
 
 class _FakeResponse:
@@ -138,7 +184,7 @@ class ProviderConfigTests(unittest.TestCase):
     def test_provider_block_supplies_endpoint_and_model(self):
         self._write_user({
             "provider": "teleai",
-            "providers": {"teleai": {"api_key": "sk-t"}},
+            "providers": {"teleai": {"api_key": "sk-t"}},  # 旧对象形式：兼容读取
         })
         with patch.dict("os.environ", CLEAN_ENV, clear=False):
             cfg = self._load()
@@ -146,6 +192,29 @@ class ProviderConfigTests(unittest.TestCase):
         self.assertEqual(cfg.base_url, "https://api-maas.teleai.com.cn/v1")
         self.assertEqual(cfg.model, "Xing4.1-Preview")
         self.assertEqual(cfg.api_key, "sk-t")
+
+    def test_provider_array_form_loads(self):
+        """落盘主格式：数组（每条带 id），多厂商预留、provider 选当前生效的一个。"""
+        self._write_user({
+            "provider": "deepseek",
+            "providers": [
+                {"id": "teleai", "base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-t", "model": "Xing4.1-Preview"},
+                {"id": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-d", "model": "deepseek-chat"},
+            ],
+        })
+        with patch.dict("os.environ", CLEAN_ENV, clear=False):
+            cfg = self._load()
+        self.assertEqual(cfg.provider, "deepseek")
+        self.assertEqual(cfg.base_url, "https://api.deepseek.com/v1")
+        self.assertEqual(cfg.model, "deepseek-chat")
+        self.assertEqual(cfg.api_key, "sk-d")
+        # 会话内切换到数组里另一家：端点/模型/key 一起换
+        cfg.select_provider("teleai")
+        self.assertEqual(cfg.base_url, "https://api-maas.teleai.com.cn/v1")
+        self.assertEqual(cfg.api_key, "sk-t")
+        self.assertEqual(cfg.provider, "teleai")
+        with self.assertRaises(ValueError):
+            cfg.select_provider("nope")  # 数组外的未知 id 拒绝
 
     def test_toplevel_explicit_fields_beat_provider_block(self):
         self._write_user({
@@ -278,7 +347,10 @@ class InitProviderTests(unittest.TestCase):
         fake.assert_called_once()
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "teleai")
-        self.assertEqual(data["providers"]["teleai"], {
+        entries = _entries(data)
+        self.assertIsInstance(data["providers"], list)  # 落盘是数组
+        self.assertEqual(entries["teleai"], {
+            "id": "teleai",
             "base_url": "https://api-maas.teleai.com.cn/v1",
             "api_key": "sk-teleai",
             "model": "Xing4.1-Preview",
@@ -302,9 +374,11 @@ class InitProviderTests(unittest.TestCase):
         self.assertEqual(code, 0)
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "teleai")
-        self.assertIn("deepseek", data["providers"])  # 其他厂商保留
-        self.assertIn("zhipu", data["providers"])
-        self.assertEqual(data["providers"]["teleai"]["api_key"], "sk-new")
+        entries = _entries(data)
+        self.assertIn("deepseek", entries)  # 其他厂商保留（旧对象形式已迁移成数组）
+        self.assertIn("zhipu", entries)
+        self.assertEqual(entries["teleai"]["api_key"], "sk-new")
+        self.assertIsInstance(data["providers"], list)  # 更新时自动迁移成数组
 
     def test_init_keeps_saved_key_on_enter(self):
         path = self.home / ".mini-agent" / "config.json"
@@ -320,7 +394,7 @@ class InitProviderTests(unittest.TestCase):
             code = cli.init_config(provider_hint="deepseek", home=self.home)
         self.assertEqual(code, 0)
         data = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["providers"]["deepseek"]["api_key"], "sk-old")  # 回车保留
+        self.assertEqual(_entries(data)["deepseek"]["api_key"], "sk-old")  # 回车保留
 
     def test_init_dash_clears_saved_key(self):
         path = self.home / ".mini-agent" / "config.json"
@@ -336,7 +410,7 @@ class InitProviderTests(unittest.TestCase):
             code = cli.init_config(provider_hint="deepseek", home=self.home)
         self.assertEqual(code, 0)
         data = json.loads(path.read_text(encoding="utf-8"))
-        self.assertNotIn("api_key", data["providers"]["deepseek"])  # "-" 清除
+        self.assertNotIn("api_key", _entries(data)["deepseek"])  # "-" 清除
 
     def test_init_fetch_failure_falls_back_to_preset_models(self):
         with patch("builtins.input", side_effect=["2", "", ""]), \
@@ -348,4 +422,4 @@ class InitProviderTests(unittest.TestCase):
         self.assertIn("拉取失败", out.getvalue())
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "deepseek")
-        self.assertEqual(data["providers"]["deepseek"]["model"], "deepseek-chat")
+        self.assertEqual(_entries(data)["deepseek"]["model"], "deepseek-chat")

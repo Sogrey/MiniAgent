@@ -251,7 +251,8 @@ class InitMenuIntegrationTests(unittest.TestCase):
             self.assertEqual(code, 0)
             data = json.loads((home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
             self.assertEqual(data["provider"], "teleai")
-            self.assertEqual(data["providers"]["teleai"]["model"], "Xing4.1-Preview")
+            entries = {e["id"]: e for e in data["providers"]}  # 落盘为数组（每条带 id）
+            self.assertEqual(entries["teleai"]["model"], "Xing4.1-Preview")
 
 
 class InitMenuAnnotationTests(unittest.TestCase):
@@ -358,7 +359,8 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.assertIn("请重新输入", text)
         self.assertIn("验证通过", text)  # 第二次 Key 通过后才进入模型列表
         data = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(data["providers"]["deepseek"]["api_key"], "sk-good")  # 坏 Key 没被写盘
+        entries = {e["id"]: e for e in data["providers"]}
+        self.assertEqual(entries["deepseek"]["api_key"], "sk-good")  # 坏 Key 没被写盘
 
     def test_non_auth_failure_still_allows_proceed(self):
         """网络类失败不卡死：跳过验证走预设建议（与鉴权失败区分开）。"""
@@ -377,4 +379,5 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.assertIn("预设建议", text)
         self.assertIn("（设为默认）", text)
         data = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(data["providers"]["deepseek"]["api_key"], "sk-old")  # 留空沿用旧值
+        entries = {e["id"]: e for e in data["providers"]}
+        self.assertEqual(entries["deepseek"]["api_key"], "sk-old")  # 留空沿用旧值

@@ -345,7 +345,9 @@ class InitCommandTests(unittest.TestCase):
         path = self.home / ".mini-agent" / "config.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "teleai")
-        self.assertEqual(data["providers"]["teleai"], {
+        entries = {e["id"]: e for e in data["providers"]}  # 落盘为数组（每条带 id）
+        self.assertEqual(entries["teleai"], {
+            "id": "teleai",
             "base_url": "https://api-maas.teleai.com.cn/v1",
             "api_key": "sk-test",
             "model": "Xing4.1-Preview",
@@ -368,7 +370,8 @@ class InitCommandTests(unittest.TestCase):
             code = cli.init_config(home=self.home)  # 菜单选 9（Ollama 本地）：Key 留空不落盘
         self.assertEqual(code, 0)
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
-        self.assertNotIn("api_key", data["providers"]["ollama"])
+        entries = {e["id"]: e for e in data["providers"]}
+        self.assertNotIn("api_key", entries["ollama"])
         self.assertEqual(data["provider"], "ollama")
 
 
