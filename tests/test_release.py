@@ -231,3 +231,7 @@ class ReleaseHelpersTests(unittest.TestCase):
         # 直接读源码钉死：--push 的 merge 步必须 --no-ff（main 每版本一个 merge 节点）
         source = Path(release_tools.__file__).read_text(encoding="utf-8")
         self.assertIn('"--no-ff", "dev"', source)
+
+
+if __name__ == "__main__":
+    unittest.main()
