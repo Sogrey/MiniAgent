@@ -64,17 +64,20 @@ def _key_env_hint(provider_id: str) -> str:
     return preset.env_key if preset and preset.env_key else "MINIAGENT_API_KEY"
 
 
-def _prompt_api_key(keep: str = "", env_hint: str = "MINIAGENT_API_KEY") -> str:
+def _prompt_api_key(keep: str = "", env_hint: str = "MINIAGENT_API_KEY", env_detected: bool = False) -> str:
     """读 Key（明文回显）。
 
     2026-12-13 真机反馈：getpass 不回显没必要——Key 只在本机终端/文件里，
     风险可控，回显反而便于确认是否粘错（鉴权失败重输的场景刚需）。
+    env_detected：已检测到环境变量有值时在提示里标出来（2026-12-13 反馈：
+    「- 清除改走环境变量」用户不知道环境变量到底有没有配）。
     返回：非空 = 新 Key；"-" = 清除改走环境变量；空 = 保留已存（keep 非空）
     或读环境变量 env_hint。
     """
+    note = f"（已检测到 {env_hint}）" if env_detected else ""
     if keep:
-        return input(f"API Key [{keep}]（回车保留 / - 清除改走环境变量 {env_hint} / 新值覆盖）：").strip()
-    return input(f"API Key（留空则用环境变量 {env_hint}）：").strip()
+        return input(f"API Key [{keep}]（回车保留 / - 清除改走环境变量 {env_hint}{note} / 新值覆盖）：").strip()
+    return input(f"API Key（留空则用环境变量 {env_hint}{note}）：").strip()
 
 
 def _choose_provider(current: str, configured: dict, raw: str) -> str:
@@ -205,16 +208,27 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         # 验证与拉模型一体：Key 不对就在这一步重输（401/403），不再跳过去选模型
         models: list[str] = []
         while True:
-            raw_key = _prompt_api_key(keep=saved_key, env_hint=_key_env_hint(pid))
+            env_name = _key_env_hint(pid)
+            # 环境变量兑底与运行时解析同序（块 > 厂商专属 env > 通用 env）：
+            # 2026-12-13 真机反馈：输入 - 清除/留空后，验证一步必须真的用上环境变量，
+            # 否则拿空 Key 连云端必 401，「改走环境变量」的承诺没兑现
+            env_value = (os.environ.get(env_name) or os.environ.get("MINIAGENT_API_KEY")
+                         or os.environ.get("OPENAI_API_KEY") or "").strip()
+            raw_key = _prompt_api_key(keep=saved_key, env_hint=env_name, env_detected=bool(env_value))
             if raw_key == "-":
                 key = ""
             elif raw_key:
                 key = raw_key
             else:
                 key = saved_key
+            # 验证用 verify_key（可兑环境变量）；落盘仍用 key（空 = 不落盘，运行时再解析）
+            verify_key = key
+            if not verify_key and env_value:
+                verify_key = env_value
+                print(f"[init] 未输入 Key：用环境变量 {env_name} 验证")
             print(f"[init] 正在连接 {base}/models 验证 Key 并获取可用模型清单 …")
             try:
-                models = fetch_models(base, key, timeout=10)
+                models = fetch_models(base, verify_key, timeout=10)
                 print(f"[init] 验证通过：该 Key 下可用模型 {len(models)} 个")
                 break
             except ProviderError as exc:
