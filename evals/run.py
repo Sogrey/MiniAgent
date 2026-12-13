@@ -308,9 +308,12 @@ def run_task_e2e(task: dict, keep_trace: bool = False, record: bool = False) -> 
         if crashed:
             ok, detail = False, f"执行异常: {crashed}"
         elif record and recorder is not None:
-            if recorder.items:
+            # fixture 只在任务真正通过时落盘——失败的录制回放到 CI 里也永远 FAIL，没有价值
+            if ok and recorder.items:
                 _save_llm_fixture(task["id"], recorder.items)
                 detail = f"{detail}（已录制 {len(recorder.items)} 轮 LLM 轨迹）"
+            elif recorder.items:
+                detail = f"{detail}（任务未通过，不落 fixture——修题后重录）"
             else:
                 detail = f"{detail}（录制为空：模型一次调用都没有，不落 fixtures）"
         meta = {
@@ -523,15 +526,17 @@ def main(argv: list[str]) -> int:
     passed = sum(1 for r in results if r["ok"] is True)
     failed = sum(1 for r in results if r["ok"] is False)
     skipped = sum(1 for r in results if r["ok"] is None)
+    # 回放与 e2e 分报告文件：离线回放不覆盖真实 API 的 32 题报告（v0.6.8 发版复盘）
+    report_path = ROOT / "evals" / "last_report.replay.json" if replay_mode else REPORT_PATH
     report = {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "model": _report_model(),
         "total": len(results), "passed": passed, "failed": failed, "skipped": skipped,
         "results": results,
     }
-    REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n通过 {passed} / 失败 {failed} / 跳过 {skipped}（{report['model']}，"
-          f"通过率 {passed / max(1, passed + failed):.0%}）→ {REPORT_PATH.name}")
+          f"通过率 {passed / max(1, passed + failed):.0%}）→ {report_path.name}")
     return 0 if failed == 0 else 1
 
 
