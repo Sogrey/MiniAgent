@@ -161,20 +161,23 @@ Ten built-in presets (pick by number in `--init`):
 | `ollama` | Ollama (local) | `http://localhost:11434/v1` | none |
 | `custom` | Custom (any OpenAI-compatible endpoint) | your own | — |
 
-Config structure (same as `config.example.json`):
+Config structure (same as `config.example.json`) — reserved providers form an array
+(one entry per provider, each with an `id`); a conversation talks to exactly the one
+picked by `provider`:
 
 ```json
 {
   "provider": "teleai",
-  "providers": {
-    "teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
-    "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
-  }
+  "providers": [
+    {"id": "teleai", "base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
+    {"id": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
+  ]
 }
 ```
 
-- Multiple providers can be reserved under `providers`; `provider` picks the active one; `--init` can be re-run to add more without wiping the others
-- Precedence: env vars > top-level `base_url` / `model` / `api_key` (explicit override) > `providers.<id>` block > preset defaults
+- `providers` is an array (one entry per provider); `--init` appends and keeps the others;
+  the legacy object form `{"teleai": {…}}` still loads and migrates to the array on the next `--init` update
+- Precedence: env vars > top-level `base_url` / `model` / `api_key` (explicit override) > the `providers` entry whose `id` matches > preset defaults
 - Provider-specific env vars (e.g. `TELEAI_API_KEY`) are recognized automatically
 - In-session: `/provider` lists/switches providers, `/model list` fetches the real model list from the endpoint (GET `/models`), `/model <ID>` switches
 

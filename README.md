@@ -145,20 +145,21 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `ollama` | Ollama（本地） | `http://localhost:11434/v1` | 无需 Key |
 | `custom` | 自定义（任意 OpenAI 兼容端点） | 自填 | — |
 
-配置结构（`config.example.json` 同款）：
+配置结构（`config.example.json` 同款）——多厂商预留为数组（每条带 `id`），对话同一时刻只走 `provider` 指定的那一家：
 
 ```json
 {
   "provider": "teleai",
-  "providers": {
-    "teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
-    "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
-  }
+  "providers": [
+    {"id": "teleai", "base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-…", "model": "Xing4.1-Preview"},
+    {"id": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-…", "model": "deepseek-chat"}
+  ]
 }
 ```
 
-- 多厂商预留：`providers` 下可存多家，`provider` 选当前生效的；`--init` 可反复运行配置不同厂商，旧的保留
-- 取值优先级：环境变量 > 顶层 `base_url` / `model` / `api_key`（显式覆盖） > `providers.<id>` 块 > 预设默认值
+- `providers` 是数组：一条一个厂商（`--init` 往里追加并保留其他厂商）；旧对象形式
+  `{"teleai": {…}}` 仍可读入，下次 `--init` 更新时自动迁移成数组
+- 取值优先级：环境变量 > 顶层 `base_url` / `model` / `api_key`（显式覆盖） > `providers` 中 `id` 匹配的条目 > 预设默认值
 - 厂商专属环境变量（如 `TELEAI_API_KEY`）按厂商自动识别，一家一个变量互不干扰
 - 会话内 `/provider` 查看与切换厂商、`/model list` 拉取端点真实模型清单（GET `/models`）、`/model <ID>` 切换模型
 
