@@ -89,19 +89,32 @@ def _choose_provider(current: str, configured: dict, raw: str) -> str:
     return raw  # 新自定义 id：登记为 custom provider 块
 
 
-def init_config(provider_hint: str | None = None, home: Path | None = None) -> int:
-    """首次配置：选厂商 → 填端点与 key → 拉取模型清单 → 写用户级 config.json。
+def _verify_provider(pid: str, base: str, key: str) -> bool:
+    """用已有配置连一次 /models：能通 = 旧配置仍有效（不改动任何文件）。"""
+    print(f"[init] 验证已有配置：{base}/models …")
+    try:
+        models = fetch_models(base, key, timeout=10)
+    except ProviderError as exc:
+        print(f"[init] 验证失败：{exc}")
+        return False
+    print(f"[init] 验证通过：「{pid}」配置有效，该 Key 下可用模型 {len(models)} 个。")
+    return True
 
-    配置结构是 provider + providers 多厂商预留：再次运行 --init 配置另一个厂商，
-    旧的厂商块保留，provider 指向本次选择的厂商。home 仅供测试注入。
-    更新已有文件按惯例二次确认（回车默认确认）。
+
+def init_config(provider_hint: str | None = None, home: Path | None = None) -> int:
+    """首次配置：选厂商 → [已配置→ 直接用/verify 或 重新配置] → 填端点与 key →
+    验证并拉取模型清单 → 选默认模型 → 写用户级 config.json。
+
+    已配置厂商的特殊路径：选「直接使用旧配置」就只验证一次不改文件，验证通过
+    provider 指过去即可开始对话；选「重新配置」走与新厂商完全相同的流程（覆盖该块）。
+    provider + providers 数组多厂商预留；home 仅供测试注入。
     """
     path = user_config_path(home)
     print(f"[init] 用户级配置：{path}")
     existing: dict = {}
     if path.is_file():
         try:
-            ans = input("配置已存在，更新？（保留其他厂商与设置）[y]是 / [n]否：").strip().lower()
+            ans = input("配置文件已存在：选择厂商后将确认是「直接用旧配置」还是「重新配置」。[y]继续 / [n]退出：").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print("\n[init] 已取消，未改动。")
             return 1
@@ -129,9 +142,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         details: list[str] = []
         for preset in PROVIDERS:
             if preset.id in configured:
-                state = "（已配置 · 回车沿用旧值）"
-            elif preset.id == current:
-                state = "（当前生效）"
+                state = "【已配置】" if preset.id != current else "【已配置 · 当前生效】"
             else:
                 state = ""
             items.append(f"{preset.name}{state}")
@@ -150,12 +161,45 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
             return 1
         pid = PROVIDERS[result].id if isinstance(result, int) else _choose_provider(current, configured, result)
 
-    if pid in configured:
-        # 选中已配置过的厂商 = 更新该块：明确「覆盖」语义，防止误以为是新增
-        print(f"[init] 「{pid}」已有配置，本次为更新：回车沿用旧值，输入新值即覆盖（其他厂商与设置不受影响）")
-
     preset = get_provider(pid)
     block = configured.get(pid) or {}
+
+    if block and not provider_hint:
+        # 已配置厂商分叉：直接用旧配置（验证一次，不改文件） or 重新配置（同一套新增流程）
+        try:
+            ans = input(f"「{pid}」已配置（{block.get('model') or '模型自填'} @ {block.get('base_url') or '?'}）。"
+                        "直接使用旧配置？[y]是（验证后开始对话） / [n]重新配置：").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\n[init] 已取消，未改动。")
+            return 1
+        if ans in ("y", "yes", ""):
+            old_base = str(block.get("base_url") or "").strip()
+            old_key = str(block.get("api_key") or "").strip()
+            if not old_key:
+                preset_env = get_provider(pid)
+                old_key = str(os.environ.get(preset_env.env_key) if preset_env and preset_env.env_key else "") \
+                    or str(os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+            if _verify_provider(pid, old_base, old_key) and str(block.get("model") or "").strip():
+                # 验证通过且模型在：只把 provider 切过去，端点/Key/模型原样
+                merged = dict(existing)
+                merged["provider"] = pid
+                written = save_user_config(merged, home)
+                print(f"[init] 已写入 {written}（未改动「{pid}」的端点与 Key）")
+                print(f"[init] 当前厂商：{pid} · {block.get('model')} @ {old_base}")
+                others = [str(e.get("id")) for e in merged.get("providers", []) if isinstance(e, dict) and e.get("id") != pid]
+                if others:
+                    print(f"[init] 其他厂商配置：{'、'.join(sorted(others))}（/provider 可切换）")
+                print("[init] 在项目目录运行 miniagent 即可用该配置开始对话。")
+                return 0
+            # 验证未通过或缺默认模型：问是否转重新配置
+            reason = "验证未通过" if str(block.get("model") or "").strip() else "缺默认模型"
+            retry = input(f"「{pid}」旧配置{reason}。重新配置？[y]是 / [n]退出：").strip().lower()
+            if retry not in ("y", "yes", ""):
+                print("[init] 未改动，退出。")
+                return 1
+        # 重新配置：默认值为旧配置，回车沿用、输入新值即覆盖——与新增厂商同一流程
+        print(f"[init] 重新配置「{pid}」：回车沿用旧值，输入新值即覆盖。")
+
     default_base = str(block.get("base_url") or (preset.base_url if preset else "")).strip()
     saved_key = str(block.get("api_key") or "").strip()
     default_model = str(block.get("model") or (preset.models[0] if preset and preset.models else "")).strip()
