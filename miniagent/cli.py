@@ -53,12 +53,28 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _prompt_api_key(keep: bool = False) -> str:
+def _key_env_hint(provider_id: str) -> str:
+    """提示用的环境变量名：厂商专属在前，通用兑底在后，去重。"""
+    names: list[str] = []
+    preset = get_provider(provider_id)
+    if preset and preset.env_key:
+        names.append(preset.env_key)
+    for generic in ("MINIAGENT_API_KEY", "OPENAI_API_KEY"):
+        if generic not in names:
+            names.append(generic)
+    return " / ".join(names)
+
+
+def _prompt_api_key(keep: bool = False, env_hint: str = "MINIAGENT_API_KEY / OPENAI_API_KEY") -> str:
     """读 Key：真终端不回显；管道/CI 退回普通 input（getpass 在管道下会卡控制台）。
 
-    keep=True 表示已有保存的 Key，回车保留；输入 - 表示清除（回到环境变量）。
+    keep=True 表示已有保存的 Key（回车保留，输入 - 清除）；留空则读环境变量，
+    提示里直接给出变量名（厂商专属优先），不留「走环境变量」这种猜谜。
     """
-    tip = "回车保留已保存的 Key，输入 - 清除" if keep else "留空则走环境变量"
+    if keep:
+        tip = f"回车保留已存 Key，输入 - 清除；留空之外也可用环境变量 {env_hint}"
+    else:
+        tip = f"留空则读环境变量 {env_hint}"
     if sys.stdin is not None and sys.stdin.isatty():
         return getpass.getpass(f"API Key（{tip}，输入不回显）：").strip()
     return input(f"API Key（{tip}）：").strip()
@@ -114,9 +130,17 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         items: list[str] = []
         details: list[str] = []
         for preset in PROVIDERS:
-            state = "（已配置）" if preset.id in configured else ""
+            if preset.id in configured:
+                state = "（已配置 · 回车沿用旧值）"
+            elif preset.id == current:
+                state = "（当前生效）"
+            else:
+                state = ""
             items.append(f"{preset.name}{state}")
-            details.append(f"{preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}")
+            env_note = f" · 环境变量 {preset.env_key}" if preset.env_key else ""
+            details.append(
+                f"{preset.base_url or '自定义端点'} · {'、'.join(preset.models) or '模型 ID 自填'}{env_note}"
+            )
         print()
         try:
             result = select_from_list("选择厂商", items, details, default=preset_index)
@@ -127,6 +151,10 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
             print("\n[init] 已取消，未写入。")
             return 1
         pid = PROVIDERS[result].id if isinstance(result, int) else _choose_provider(current, configured, result)
+
+    if pid in configured:
+        # 选中已配置过的厂商 = 更新该块：明确「覆盖」语义，防止误以为是新增
+        print(f"[init] 「{pid}」已有配置，本次为更新：回车沿用旧值，输入新值即覆盖（其他厂商与设置不受影响）")
 
     preset = get_provider(pid)
     block = configured.get(pid) or {}
@@ -139,7 +167,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
         if not base:
             print("[init] base_url 必填，已取消。")
             return 1
-        raw_key = _prompt_api_key(keep=bool(saved_key))
+        raw_key = _prompt_api_key(keep=bool(saved_key), env_hint=_key_env_hint(pid))
         if raw_key == "-":
             key = ""
         elif raw_key:
@@ -183,7 +211,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
     if others:
         print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}")
     if not key and not (os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY")):
-        print("[init] 注意：未配置 Key，运行前请设置环境变量（或该厂商专属变量），或重新运行 --init。")
+        print(f"[init] 注意：未配置 Key，运行前请设置环境变量（{_key_env_hint(pid)}），或重新运行 --init。")
     print("[init] 优先级：环境变量 > 工作区 config.json > 用户级；临时切换用 --provider / -m，会话内 /provider、/model。")
     return 0
 
@@ -616,7 +644,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                     elif block:
                         state = "已配置"
                     elif preset.env_key and os.environ.get(preset.env_key):
-                        state = "环境变量"
+                        state = f"环境变量 {preset.env_key}"  # 直接给变量名，不留猜谜
                     else:
                         state = ""
                     shown.append((preset.name, preset.base_url or "自定义端点", "、".join(preset.models) or "模型自填", state))
