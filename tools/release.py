@@ -13,12 +13,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+GREEN_MARKER = ROOT / ".temp" / "release-green.json"  # 测试全绿指纹（.temp 已 gitignore）
 
 # 版本号三处：文件 → (提取正则, 替换模板)
 VERSION_PATTERNS = {
@@ -28,6 +32,40 @@ VERSION_PATTERNS = {
 }
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+
+# README 双语徽章：--bump 顺带同步（v0.6.8 发版复盘：手工改 4 处 badge 易漏）
+BADGE_VERSION = re.compile(r"version-\d+\.\d+\.\d+-olive\.svg")
+BADGE_TESTS = re.compile(r"tests-\d+%20passing-brightgreen\.svg")
+BADGE_FILES = ("README.md", "README.en.md")
+
+# status.md 模块行数表的描述映射：--bump 直接生成可粘贴文本块（根治手工搬运/链式编辑事故）
+MODULE_DESC = {
+    "loop.py": "Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏",
+    "tools.py": "13 个工具 + JSON Schema",
+    "cli.py": "命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换",
+    "editor.py": "输入框（边框、原始键事件、补全、历史、软折行）",
+    "mcp.py": "MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）",
+    "session.py": "JSONL 事件日志、快照、检查点、列表/fork",
+    "tui.py": "终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）",
+    "hooks.py": "生命周期钩子（5 事件、退出码语义、零开销）",
+    "config.py": "配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）",
+    "policy.py": "权限决策、路径沙箱、项目级规则、危险命令分级",
+    "memory.py": "跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）",
+    "providers.py": "厂商预设、多厂商配置合并、端点 /models 清单拉取",
+    "menu.py": "终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）",
+    "plugins.py": "插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）",
+    "markdown.py": "流式 Markdown 渲染",
+    "theme.py": "颜色、CJK 宽字符、折行、路径中间省略",
+    "context.py": "token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理",
+    "llm.py": "OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）",
+    "commands.py": "斜杠命令表与补全（子序列模糊匹配）",
+    "skills.py": "技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）",
+    "subagent.py": "只读子代理（白名单工具、轮数预算、摘要回灌）",
+    "highlight.py": "代码块语法高亮（py/js/ts/json/bash）",
+    "filecommands.py": ".mini-agent/commands 文件命令加载",
+    "__init__.py": "包入口（版本号单一来源之一）",
+    "__main__.py": "python -m miniagent 入口",
+}
 
 
 def run(cmd: list[str], cwd: Path = ROOT) -> tuple[int, str]:
@@ -118,7 +156,7 @@ def check(root: Path = ROOT, with_tests: bool = False) -> int:
 
     if with_tests:
         code, out = run([sys.executable, "-X", "utf8", "-m", "unittest", "discover", "-s", "tests"], root)
-        ran = re.search(r"Ran (\d+) tests", out)
+        ran = re.search(r"Ran (\d+) tests?", out)
         status = "OK" if code == 0 else "FAILED"
         print(f"[check] 测试：{ran.group(1) if ran else '?'} 例 {status}")
         if code != 0:
@@ -131,6 +169,105 @@ def check(root: Path = ROOT, with_tests: bool = False) -> int:
         return 1
     print("\n[check] 通过：具备发版条件。")
     return 0
+
+
+def replace_badges(root: Path, version: str, tests_count: int) -> int:
+    """README 双语徽章同步（version + tests）；返回更新文件数，异常模式缺失不阻塞。"""
+    updated = 0
+    for rel in BADGE_FILES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        new_text = BADGE_VERSION.sub(f"version-{version}-olive.svg", text)
+        new_text = BADGE_TESTS.sub(f"tests-{tests_count}%20passing-brightgreen.svg", new_text)
+        if new_text != text:
+            path.write_text(new_text, encoding="utf-8")
+            updated += 1
+    return updated
+
+
+def runner_counts(root: Path = ROOT) -> tuple[int, dict[str, int]]:
+    """跑一次 unittest discover -v，解析每模块真实用例数（v0.6.8 复盘：
+    def test_ 静态计数会被重名覆盖，与 runner 差 3——只认 runner 实测）。"""
+    code, out = run([sys.executable, "-X", "utf8", "-m", "unittest", "discover", "-s", "tests", "-v"], root)
+    per_module: dict[str, int] = {}
+    for m in re.finditer(r"\((?:tests\.)?(test_\w+)\.", out):
+        per_module[m.group(1)] = per_module.get(m.group(1), 0) + 1
+    ran = re.search(r"Ran (\d+) tests?", out)
+    total = int(ran.group(1)) if ran else sum(per_module.values())
+    return total, per_module
+
+
+def module_table(root: Path = ROOT) -> str:
+    """生成 status.md 模块行数表整块文本（描述映射固化，可粘贴，不手工拼）。"""
+    lines = ["miniagent/"]
+    unknown = []
+    for path in sorted((root / "miniagent").glob("*.py"), key=lambda p: -len(p.read_text(encoding="utf-8").splitlines())):
+        name = path.name
+        count = len(path.read_text(encoding="utf-8").splitlines())
+        desc = MODULE_DESC.get(name)
+        if desc is None:
+            unknown.append(name)
+            desc = "（新模块：请补描述）"
+        pad = max(1, 16 - len(name) - 1)
+        lines.append("  " + name + " " * pad + f"{count} 行  {desc}")
+    if unknown:
+        lines.append(f"  （未在 MODULE_DESC 里的模块：{', '.join(unknown)}）")
+    return "\n".join(lines)
+
+
+def code_fingerprint(root: Path = ROOT) -> str:
+    """代码内容指纹：miniagent/tests/evals 全部 .py + pyproject——
+    tag/push 判断「自上次全绿后代码是否变过」，变了才重跑测试。"""
+    h = hashlib.sha256()
+    for base in ("miniagent", "tests", "evals"):
+        for p in sorted((root / base).rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            h.update(p.relative_to(root).as_posix().encode())
+            h.update(p.read_bytes())
+    h.update((root / "pyproject.toml").read_bytes())
+    # evals fixtures 是回放测试的直接输入（tests/test_evals.py 读它），必须进指纹；
+    # 但只扫 fixtures/——evals/ 下的报告与 traces 是运行产物，进来会把缓存变成每次重跑
+    for p in sorted((root / "evals" / "fixtures").glob("*.json")):
+        h.update(p.relative_to(root).as_posix().encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def _read_green_marker(root: Path = ROOT) -> dict | None:
+    try:
+        return json.loads((root / ".temp" / "release-green.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _write_green_marker(root: Path, version: str, total: int = 0) -> None:
+    try:
+        (root / ".temp").mkdir(exist_ok=True)
+        (root / ".temp" / "release-green.json").write_text(
+            json.dumps({"version": version, "fingerprint": code_fingerprint(root),
+                        "total": total, "ts": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+    except OSError:
+        pass  # 标记写不进去只是退化成每次重跑测试
+
+
+def run_full_tests(root: Path = ROOT, version: str = "", force: bool = False) -> tuple[bool, int]:
+    """全量测试 + 全绿指纹缓存：代码指纹与版本号未变且非 force 则复用上次结果。"""
+    marker = _read_green_marker(root)
+    if not force and marker and marker.get("fingerprint") == code_fingerprint(root) \
+            and marker.get("version") == version:
+        print(f"[tests] 代码指纹未变且版本一致，复用 {marker.get('ts', '?')} 的全绿结果（--force-tests 可强制重跑）")
+        return True, int(marker.get("total") or 0)
+    code, out = run([sys.executable, "-X", "utf8", "-m", "unittest", "discover", "-s", "tests"], root)
+    ran = re.search(r"Ran (\d+) tests?", out)
+    total = int(ran.group(1)) if ran else 0
+    if code != 0:
+        print(out[-1500:])  # 失败时回传输出尾部，免得另花一轮全量重跑去定位
+        return False, total
+    _write_green_marker(root, version, total)
+    return True, total
 
 
 def bump(root: Path = ROOT, version: str = "", skip_tests: bool = False) -> int:
@@ -170,31 +307,29 @@ def bump(root: Path = ROOT, version: str = "", skip_tests: bool = False) -> int:
         return 1
     print(f"[bump] 版本号三处已同步：{old_versions['pyproject.toml']} → {version}")
 
+    total = 0
     if not skip_tests:
         print("[bump] 跑全量测试 …")
-        code, out = run([sys.executable, "-X", "utf8", "-m", "unittest", "discover", "-s", "tests"], root)
-        ran = re.search(r"Ran (\d+) tests", out)
-        total = ran.group(1) if ran else "?"
-        if code != 0:
-            print(f"[bump] 测试未全绿（{total} 例）。版本号已改未提交：修复后重跑 --bump，或 git checkout 撤销三处版本号。")
-            print(out[-1500:])
+        ok_tests, total = run_full_tests(root, version)
+        if not ok_tests:
+            print("[bump] 测试未全绿。版本号已改未提交：修复后重跑 --bump，或 git checkout 撤销三处版本号。")
             return 1
         print(f"[bump] 测试 {total} 例全绿")
+        replaced = replace_badges(root, version, total)
+        print(f"[bump] README 双语徽章已同步（{replaced} 个文件）")
 
-    print("\n[bump] 文档基线数字（写 README/status/DEV-STATUS 时直接引用）：")
-    for path in sorted((root / "tests").glob("test_*.py")):
-        count = len(re.findall(r"def test_", path.read_text(encoding="utf-8")))
-        print(f"  {path.name}: {count} 例（def test_ 静态计数）")
-    print("  模块行数：")
-    for path in sorted((root / "miniagent").glob("*.py")):
-        lines = len(path.read_text(encoding="utf-8").splitlines())
-        print(f"  {path.name}: {lines} 行")
+    print("\n[bump] 文档基线数字（runner 实测，写 README/status/DEV-STATUS 直接引用）：")
+    _, per_module = runner_counts(root)
+    for name, count in sorted(per_module.items()):
+        print(f"  {name}: {count} 例")
+    print("\n[bump] status.md 模块行数表（整块可粘贴，替换 ``` 围栏内内容）：")
+    print(module_table(root))
     print(f"\n[bump] 完成。下一步：写 docs 四件套（README 双语/status/roadmap/DEV-STATUS）→ 提交 → --tag {version} → --push")
     return 0
 
 
-def _require_release_state(root: Path, version: str) -> list[str]:
-    """tag/push 前置检查，返回阻塞项。"""
+def _require_release_state(root: Path, version: str, force_tests: bool = False) -> list[str]:
+    """tag/push 前置检查，返回阻塞项。测试用全绿指纹缓存：代码未变则复用。"""
     blockers: list[str] = []
     branch = git_branch(root)
     if branch != "dev":
@@ -206,17 +341,17 @@ def _require_release_state(root: Path, version: str) -> list[str]:
         blockers.append("版本号三处不一致")
     elif version and versions and next(v for v in versions.values() if v) != version:
         blockers.append(f"版本号三处 = {next(v for v in versions.values() if v)}，与参数 {version} 不一致")
-    code, out = run([sys.executable, "-X", "utf8", "-m", "unittest", "discover", "-s", "tests"], root)
-    if code != 0:
+    tests_ok, _ = run_full_tests(root, version, force=force_tests)
+    if not tests_ok:
         blockers.append("测试未全绿（tag/push 前必须全绿）")
     return blockers
 
 
-def tag(root: Path = ROOT, version: str = "") -> int:
+def tag(root: Path = ROOT, version: str = "", force_tests: bool = False) -> int:
     if not SEMVER.match(version):
         print(f"[tag] 版本号必须是 X.Y.Z 数字格式，当前：{version!r}")
         return 1
-    blockers = _require_release_state(root, version)
+    blockers = _require_release_state(root, version, force_tests=force_tests)
     if blockers:
         print("[tag] 阻塞项：")
         for item in blockers:
@@ -244,9 +379,9 @@ def local_sha(root: Path, ref: str) -> str:
     return out if code == 0 else ""
 
 
-def push(root: Path = ROOT, version: str = "") -> int:
+def push(root: Path = ROOT, version: str = "", force_tests: bool = False) -> int:
     """SOP 推送 + 推送成功检测（ls-remote 比对 SHA，不检测 CI 部署）。失败即停。"""
-    blockers = _require_release_state(root, version)
+    blockers = _require_release_state(root, version, force_tests=force_tests)
     if blockers:
         print("[push] 阻塞项：")
         for item in blockers:
@@ -259,7 +394,7 @@ def push(root: Path = ROOT, version: str = "") -> int:
 
     steps = [
         (["git", "checkout", "main"], "切到 main"),
-        (["git", "merge", "dev"], "merge dev"),
+        (["git", "merge", "--no-ff", "dev"], "merge dev（--no-ff 保证 main 每版本一个 merge 节点）"),
         (["git", "push", "origin", "main", "--tags"], "推送 main + tags"),
         (["git", "checkout", "dev"], "切回 dev"),
         (["git", "push", "origin", "dev"], "推送 dev"),
@@ -306,6 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-tests", action="store_true", help="--bump 时跳过测试（迭代用）")
     parser.add_argument("--tag", metavar="X.Y.Z", help="打 tag vX.Y.Z（前置：发版提交完成、测试绿）")
     parser.add_argument("--push", metavar="X.Y.Z", help="SOP 推送 main+tag+dev 并验证远端 SHA")
+    parser.add_argument("--force-tests", action="store_true", help="tag/push 强制重跑全量测试（默认代码指纹未变则复用全绿结果）")
     args = parser.parse_args(argv)
 
     if args.check:
@@ -313,9 +449,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.bump:
         return bump(version=args.bump, skip_tests=args.skip_tests)
     if args.tag:
-        return tag(version=args.tag)
+        return tag(version=args.tag, force_tests=args.force_tests)
     if args.push:
-        return push(version=args.push)
+        return push(version=args.push, force_tests=args.force_tests)
     parser.print_help()
     return 2
 

@@ -14,6 +14,7 @@ dist/
 build/
 *.egg-info/
 evals/last_report.json
+evals/last_report.replay.json
 evals/traces/
 
 # 工具缓存（ruff 自带自我忽略，这里显式声明一层保险）
