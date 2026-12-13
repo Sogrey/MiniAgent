@@ -366,7 +366,7 @@ class InitProviderTests(unittest.TestCase):
                 "zhipu": {"base_url": "https://open.bigmodel.cn/api/paas/v4"},
             },
         }), encoding="utf-8")
-        with patch("builtins.input", side_effect=["y", "", ""]), \
+        with patch("builtins.input", side_effect=["", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value="sk-new"), \
              patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
              redirect_stdout(io.StringIO()):
@@ -387,7 +387,7 @@ class InitProviderTests(unittest.TestCase):
             "provider": "deepseek",
             "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
         }), encoding="utf-8")
-        with patch("builtins.input", side_effect=["y", "", ""]), \
+        with patch("builtins.input", side_effect=["", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value=""), \
              patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
              redirect_stdout(io.StringIO()):
@@ -403,7 +403,7 @@ class InitProviderTests(unittest.TestCase):
             "provider": "deepseek",
             "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
         }), encoding="utf-8")
-        with patch("builtins.input", side_effect=["y", "", ""]), \
+        with patch("builtins.input", side_effect=["", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value="-"), \
              patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]), \
              redirect_stdout(io.StringIO()):

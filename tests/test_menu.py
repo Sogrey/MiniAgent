@@ -295,8 +295,8 @@ class InitMenuAnnotationTests(unittest.TestCase):
         return providers_to_map(data.get("providers")), data
 
     def test_menu_marks_configured_and_env_names(self):
-        # 文件继续 y → 菜单 1（天翼AI，未配置）→ base 回车 → 模型菜单回车
-        code, out = self._init(["y", "1", "", ""])
+        # 菜单 1（天翼AI，未配置）→ base 回车 → 模型菜单回车
+        code, out = self._init(["1", "", ""])
         self.assertEqual(code, 0)
         self.assertIn("【已配置", out)  # deepseek 行有【已配置】标注
         self.assertIn("环境变量 TELEAI_API_KEY", out)  # 菜单详情直接给变量名
@@ -304,7 +304,7 @@ class InitMenuAnnotationTests(unittest.TestCase):
 
     def test_model_step_lists_available_and_marks_default(self):
         """新厂商：模型步骤列出该 Key 下可用模型，「（设为默认）」标在光标行。"""
-        code, out = self._init(["y", "1", "", ""])  # 天翼AI（未配置），拉到模型后回车取默认
+        code, out = self._init(["1", "", ""])  # 天翼AI（未配置），拉到模型后回车取默认
         self.assertEqual(code, 0)
         self.assertIn("选择默认模型（该 Key 下可用）", out)
         self.assertIn("（设为默认）", out)
@@ -312,7 +312,7 @@ class InitMenuAnnotationTests(unittest.TestCase):
 
     def test_configured_provider_direct_use_verifies_and_keeps_file(self):
         """选已配置厂商 + 直接使用旧配置：验证一次、不改写厂商条目、provider 切过去。"""
-        code, out = self._init(["y", "2", "y"])  # 选 2（deepseek，已配置）→ 直接使用（y）
+        code, out = self._init(["2", "y"])  # 选 2（deepseek，已配置）→ 直接使用（y）
         self.assertEqual(code, 0)
         self.assertIn("验证已有配置", out)  # 验证一次（prompt 文本不进 stdout，只断 print 行）
         self.assertIn("验证通过：「deepseek」配置有效", out)
@@ -329,8 +329,8 @@ class InitMenuAnnotationTests(unittest.TestCase):
 
     def test_configured_provider_reconfigure_walks_full_flow(self):
         """选已配置厂商 + 重新配置：走完整新流程，新值覆盖旧块。"""
-        # 文件继续 y → 菜单 2（deepseek）→ 不直接用 n → base 回车 → Key mock → 模型菜单回车
-        code, out = self._init(["y", "2", "n", "", ""], key="sk-fresh")
+        # 菜单 2（deepseek）→ 不直接用 n → base 回车 → Key mock → 模型菜单回车
+        code, out = self._init(["2", "n", "", ""], key="sk-fresh")
         self.assertEqual(code, 0)
         self.assertIn("重新配置「deepseek」", out)
         self.assertIn("选择默认模型", out)
@@ -343,7 +343,7 @@ class InitMenuAnnotationTests(unittest.TestCase):
         from miniagent.providers import ProviderError
 
         out = io.StringIO()
-        inputs = ["y", "2", "y", "n"]  # 选 deepseek → 直接使用 → 验证失败 → 不重配退出
+        inputs = ["2", "y", "n"]  # 选 deepseek → 直接使用 → 验证失败 → 不重配退出
         with patch("builtins.input", side_effect=inputs), \
              patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败，检查 API Key）", code=401)), \
              redirect_stdout(out):
@@ -389,8 +389,8 @@ class InitMenuAnnotationTests(unittest.TestCase):
         from miniagent.providers import ProviderError
 
         out = io.StringIO()
-        # 更新继续→选2（deepseek 已配置）→重新配置→base 回车→坏 Key→重输好 Key→模型默认
-        inputs = ["y", "2", "n", "", "sk-bad", "sk-good", ""]
+        # 选2（deepseek 已配置）→重新配置→base 回车→坏 Key→重输好 Key→模型默认
+        inputs = ["2", "n", "", "sk-bad", "sk-good", ""]
         with patch("builtins.input", side_effect=inputs), \
              patch("miniagent.cli.fetch_models", side_effect=[
                  ProviderError("HTTP 401 Authorization Required（鉴权失败，检查 API Key）", code=401),
@@ -414,8 +414,8 @@ class InitMenuAnnotationTests(unittest.TestCase):
         from miniagent.providers import ProviderError
 
         out = io.StringIO()
-        # 更新继续→选1（天翼AI 未配置）→base 回车→Key 留空→模型默认（网络失败不卡死）
-        inputs = ["y", "1", "", "", ""]
+        # 选1（天翼AI 未配置）→base 回车→Key 留空→模型默认（网络失败不卡死）
+        inputs = ["1", "", "", ""]
         with patch("builtins.input", side_effect=inputs), \
              patch("miniagent.cli._prompt_api_key", return_value=""), \
              patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
