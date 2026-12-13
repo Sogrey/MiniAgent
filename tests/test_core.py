@@ -459,6 +459,11 @@ class FakeLLM:
         self.index = 0
 
     def stream(self, messages, tools=None):
+        if self.index >= len(self.script):
+            raise AssertionError(
+                f"FakeLLM 脚本耗尽：{len(self.script)} 步已用完，第 {self.index + 1} 次调用越界"
+                f"（循环比预期多跑了一轮，查工具失败/钩子重复拦截）。最后一条消息：{str(messages[-1])[:300]}"
+            )
         step = self.script[self.index]
         self.index += 1
         if "calls" in step:

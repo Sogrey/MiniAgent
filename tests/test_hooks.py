@@ -31,6 +31,11 @@ class FakeLLM:
         self.index = 0
 
     def chat(self, messages, tools=None):
+        if self.index >= len(self.script):
+            raise AssertionError(
+                f"FakeLLM 脚本耗尽：{len(self.script)} 步已用完，第 {self.index + 1} 次调用越界"
+                f"（循环比预期多跑了一轮，查工具失败/钩子重复拦截）。最后一条消息：{str(messages[-1])[:300]}"
+            )
         step = self.script[self.index]
         self.index += 1
         if "tool" in step:
@@ -366,6 +371,13 @@ class DefaultStopHookLoopTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.ws = Path(self.tmp.name).resolve()
+        # 本用例假 LLM 毫秒级循环：写坏测试 → Stop 钩子 discover（写 pyc）→ edit_file 同秒改写
+        # 且长度不变 → 第二次 discover 会读到陈旧 pyc（CPython 只用秒级 mtime + size 判失效，
+        # CI 快机器上整个循环压在 1 秒内）→ 测试仍失败 → Stop 再拦截 → 脚本耗尽。
+        # 禁写 pyc 让两次 discover 都读真实源文件（Windows 慢启动跨秒所以本机一直全绿）。
+        patcher = unittest.mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
