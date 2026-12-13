@@ -375,6 +375,23 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.assertIn("[sk-old]", calls["prompt"])  # 已存 Key 明文可见，回退语义清楚
         self.assertIn("-", calls["prompt"])
 
+    def test_key_prompt_marks_detected_env_var(self):
+        """环境变量已配置时在提示里标出来（反馈：不知道 - 之后环境变量到底有没有）。"""
+        calls = {}
+
+        def fake_input(prompt=""):
+            calls["prompt"] = prompt
+            return ""
+
+        from miniagent import cli
+
+        with patch("builtins.input", side_effect=fake_input):
+            cli._prompt_api_key(keep="", env_hint="DEEPSEEK_API_KEY", env_detected=True)
+        self.assertIn("已检测到 DEEPSEEK_API_KEY", calls["prompt"])
+        with patch("builtins.input", side_effect=fake_input):
+            cli._prompt_api_key(keep="", env_hint="DEEPSEEK_API_KEY", env_detected=False)
+        self.assertNotIn("已检测到", calls["prompt"])
+
     def test_key_env_hint_single_name_per_provider(self):
         from miniagent import cli
 

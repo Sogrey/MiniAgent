@@ -412,6 +412,37 @@ class InitProviderTests(unittest.TestCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertNotIn("api_key", _entries(data)["deepseek"])  # "-" 清除
 
+    def test_init_dash_clears_key_and_verifies_with_env_var(self):
+        """- 清除落盘 Key 后，验证一步必须真的用环境变量（2026-12-13 真机反馈：之前拿空 Key 连云端必 401）。"""
+        path = self.home / ".mini-agent" / "config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            "provider": "deepseek",
+            "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
+        }), encoding="utf-8")
+        with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "sk-env"}, clear=False), \
+             patch("builtins.input", side_effect=["", "-", ""]), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]) as fake, \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli.init_config(provider_hint="deepseek", home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.call_args.args[1], "sk-env")  # 验证用环境变量，不是落盘的 sk-old
+        self.assertIn("用环境变量 DEEPSEEK_API_KEY 验证", out.getvalue())
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertNotIn("api_key", _entries(data)["deepseek"])  # 环境变量值不落盘（运行时解析）
+
+    def test_init_blank_key_verifies_with_env_var(self):
+        """留空 Key 同样兑底环境变量（提示承诺「留空则用环境变量」就要兑现）。"""
+        with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "sk-env"}, clear=False), \
+             patch("builtins.input", side_effect=["", "", ""]), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]) as fake, \
+             redirect_stdout(io.StringIO()):
+            code = cli.init_config(provider_hint="deepseek", home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.call_args.args[1], "sk-env")
+        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("api_key", _entries(data)["deepseek"])
+
     def test_init_fetch_failure_falls_back_to_preset_models(self):
         with patch("builtins.input", side_effect=["2", "", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value="sk-ds"), \
