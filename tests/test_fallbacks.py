@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from miniagent.config import Config
 from miniagent.llm import FallbackTarget, LLMClient, LLMError
+from miniagent.loop import AgentLoop, Approver
 
 CLEAN_ENV = {
     "MINIAGENT_API_KEY": "",
@@ -241,3 +242,130 @@ class FallbackClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SummaryModelTests(unittest.TestCase):
+    """辅助模型（压缩摘要）：配置解析 + loop 摘要降级（v0.6.8 ②）。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+        self.ws = self.home / "ws"
+        self.ws.mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _cfg(self, summary_model, providers: dict | None = None) -> Config:
+        cfg = Config(workspace=self.ws)
+        cfg.provider = "deepseek"
+        cfg.base_url = "https://api.deepseek.com/v1"
+        cfg.api_key = "sk-primary"
+        cfg.model = "deepseek-chat"
+        cfg.providers = providers or {}
+        cfg.summary_model = summary_model
+        return cfg
+
+    def test_resolved_string_entry_uses_primary_target(self):
+        targets = self._cfg("deepseek-reasoner").resolved_summary_model()
+        self.assertEqual(targets["model"], "deepseek-reasoner")
+        self.assertEqual(targets["base_url"], "https://api.deepseek.com/v1")
+        self.assertEqual(targets["api_key"], "sk-primary")
+
+    def test_resolved_dict_entry_cross_provider(self):
+        cfg = self._cfg(
+            {"provider": "teleai", "model": "Xing4.1-Preview"},
+            providers={"teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-t", "model": "Xing4.1-Preview"}},
+        )
+        with patch.dict("os.environ", CLEAN_ENV, clear=False):
+            targets = cfg.resolved_summary_model()
+        self.assertEqual(targets["base_url"], "https://api-maas.teleai.com.cn/v1")
+        self.assertEqual(targets["api_key"], "sk-t")
+
+    def test_unconfigured_returns_none(self):
+        self.assertIsNone(self._cfg(None).resolved_summary_model())
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNone(self._cfg({"model": "缺端点"}).resolved_summary_model())
+
+    def test_session_cache_hit_variants(self):
+        from miniagent.session import Session
+
+        session = Session(self.ws, self.ws / ".mini-agent" / "sessions")
+        session.add_usage({"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
+                           "prompt_cache_hit_tokens": 7})
+        session.add_usage({"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
+                           "prompt_tokens_details": {"cached_tokens": 4}})
+        session.add_usage({"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
+                           "cache_read_input_tokens": 3})
+        self.assertEqual(session.usage["cache_hit_tokens"], 14)  # 7 + 4 + 3
+        self.assertEqual(session.usage["prompt_tokens"], 30)
+
+    def test_loop_compact_uses_summary_model_and_falls_back(self):
+        """辅助模型正常时摘要用它；调用失败退回规则摘要，压缩不被堵死。"""
+        from miniagent.llm import LLMError, LLMResponse
+        from miniagent.session import Session
+
+        class _Silent:
+            def text(self, c): pass
+            def reasoning(self, c): pass
+            def tool_call(self, n, d): pass
+            def tool_result(self, ok, s): pass
+            def info(self, t): self.infos = getattr(self, "infos", []) + [t]
+            def error(self, t): pass
+
+        class _FakeLLM:
+            api_key = "sk-primary"
+
+        def make_loop(summary_model, chat_behavior):
+            cfg = self._cfg(summary_model)
+            cfg.context_budget_tokens = 100   # 强制触发压缩
+            cfg.keep_recent_tokens = 10
+            session = Session(self.ws, self.ws / ".mini-agent" / "sessions")
+            loop = AgentLoop(cfg, _FakeLLM(), session, Approver(auto=True, console=_Silent()), _Silent())
+            long_text = "这是很长的一行内容。" * 30
+            loop.messages = [
+                {"role": "system", "content": "sys"},
+                *[m for i in range(6) for m in (
+                    {"role": "user", "content": f"{long_text} {i}"},
+                    {"role": "assistant", "content": f"回复 {i} {long_text}"},
+                )],
+            ]
+            with patch("miniagent.llm.LLMClient.chat", side_effect=chat_behavior):
+                loop._maybe_compact()
+            return loop
+
+        # 正常路径：摘要来自辅助模型
+        loop = make_loop("deepseek-reasoner", lambda msgs: LLMResponse(content="要点摘要"))
+        self.assertTrue(any("要点摘要" in (m.get("content") or "") for m in loop.messages))
+
+        # 降级路径：辅助模型挂掉 → 规则摘要接住，不抛异常
+        loop2 = make_loop("deepseek-reasoner", lambda msgs: (_ for _ in ()).throw(LLMError("HTTP 429")))
+        self.assertTrue(any(m.get("role") == "assistant" and "已从上下文中移除" in (m.get("content") or "")
+                            for m in loop2.messages))
+
+    def test_loop_no_summary_model_uses_rules(self):
+        """未配辅助模型：行为与旧版一致（规则摘要），不建客户端。"""
+        from miniagent.session import Session
+
+        class _Silent:
+            def text(self, c): pass
+            def reasoning(self, c): pass
+            def tool_call(self, n, d): pass
+            def tool_result(self, ok, s): pass
+            def info(self, t): pass
+            def error(self, t): pass
+
+        class _FakeLLM:
+            api_key = ""
+
+        cfg = self._cfg(None)
+        cfg.context_budget_tokens = 100
+        cfg.keep_recent_tokens = 10
+        session = Session(self.ws, self.ws / ".mini-agent" / "sessions")
+        loop = AgentLoop(cfg, _FakeLLM(), session, Approver(auto=True, console=_Silent()), _Silent())
+        long_text = "很长。" * 40
+        loop.messages = [{"role": "system", "content": "sys"},
+                         {"role": "user", "content": long_text},
+                         {"role": "assistant", "content": long_text}]
+        with patch("miniagent.llm.LLMClient.chat") as fake_chat:
+            loop._maybe_compact()
+        fake_chat.assert_not_called()  # 没配辅助模型就不发请求
