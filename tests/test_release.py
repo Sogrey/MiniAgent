@@ -12,6 +12,7 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 _RELEASE = Path(__file__).resolve().parents[1] / "tools" / "release.py"
 _spec = importlib.util.spec_from_file_location("release_tools", _RELEASE)
@@ -26,6 +27,10 @@ def _make_root(tmp: Path) -> Path:
     (root / "miniagent").mkdir()
     (root / "miniagent" / "__init__.py").write_text('__version__ = "0.6.7"\n', encoding="utf-8")
     (root / "miniagent" / "mcp.py").write_text('CLIENT_INFO = {"name": "MiniAgent", "version": "0.6.7"}\n', encoding="utf-8")
+    tests_dir = root / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_smoke.py").write_text(
+        "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self): pass\n", encoding="utf-8")
     return root
 
 
@@ -122,6 +127,27 @@ class ReleaseGitGuardTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(release_tools.read_versions(self.root)["pyproject.toml"], "0.6.7")
 
+    def test_bump_full_flow_updates_badges(self):
+        """skip_tests=False 走真测试（假仓库 1 例）→ README 双语 badge 同步顺带验证。"""
+        for name in ("README.md", "README.en.md"):
+            (self.root / name).write_text(
+                "[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#x)\n"
+                "[![tests](https://img.shields.io/badge/tests-100%20passing-brightgreen.svg)](#x)\n",
+                encoding="utf-8",
+            )
+        subprocess.run(["git", "-C", str(self.root), "add", "-A"], check=True)
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "docs"],
+            check=True,
+        )
+        with redirect_stdout(io.StringIO()):
+            code = release_tools.bump(root=self.root, version="9.9.9")
+        self.assertEqual(code, 0)
+        for name in ("README.md", "README.en.md"):
+            text = (self.root / name).read_text(encoding="utf-8")
+            self.assertIn("version-9.9.9-olive.svg", text)
+            self.assertIn("tests-1%20passing-brightgreen.svg", text)  # 假仓库只有 1 例 smoke
+
     def test_tag_aborts_when_version_mismatch(self):
         with redirect_stdout(io.StringIO()):
             code = release_tools.tag(root=self.root, version="9.9.9")
@@ -135,3 +161,73 @@ class ReleaseGitGuardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ReleaseHelpersTests(unittest.TestCase):
+    """badge 自动化 / 全绿指纹复用 / 行数表整块生成（v0.6.8 发版复盘优化）。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = _make_root(Path(self.tmp.name))
+        for name in ("README.md", "README.en.md"):
+            (self.root / name).write_text(
+                "[![version](https://img.shields.io/badge/version-0.6.7-olive.svg)](#x)\n"
+                "[![tests](https://img.shields.io/badge/tests-100%20passing-brightgreen.svg)](#x)\n",
+                encoding="utf-8",
+            )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_replace_badges_updates_both_readmes(self):
+        updated = release_tools.replace_badges(self.root, "9.9.9", 376)
+        self.assertEqual(updated, 2)
+        for name in ("README.md", "README.en.md"):
+            text = (self.root / name).read_text(encoding="utf-8")
+            self.assertIn("version-9.9.9-olive.svg", text)
+            self.assertIn("tests-376%20passing-brightgreen.svg", text)
+
+    def test_fingerprint_changes_with_code(self):
+        fp1 = release_tools.code_fingerprint(self.root)
+        (self.root / "miniagent" / "newmod.py").write_text("x = 1\n", encoding="utf-8")
+        fp2 = release_tools.code_fingerprint(self.root)
+        self.assertNotEqual(fp1, fp2)
+        self.assertEqual(fp2, release_tools.code_fingerprint(self.root))  # 同内容稳定
+
+    def test_green_marker_reuse_and_invalidation(self):
+        calls = []
+
+        def fake_run(cmd, cwd=None):
+            calls.append(1)
+            return 0, "Ran 5 tests\nOK"
+        # 首次：无标记 → 跑真测试（假仓库 1 例 smoke）并写标记
+        with redirect_stdout(io.StringIO()):
+            ok, total = release_tools.run_full_tests(self.root, "9.9.9")
+        self.assertTrue(ok)
+        self.assertEqual(total, 1)
+        # 代码未变 → 复用，不再跑
+        with patch.object(release_tools, "run", side_effect=fake_run), redirect_stdout(io.StringIO()):
+            ok2, _ = release_tools.run_full_tests(self.root, "9.9.9")
+        self.assertTrue(ok2)
+        self.assertEqual(calls, [])  # 0 次子进程
+        # 代码变了 → 失效重跑
+        (self.root / "miniagent" / "newmod.py").write_text("x = 2\n", encoding="utf-8")
+        with patch.object(release_tools, "run", side_effect=fake_run), redirect_stdout(io.StringIO()):
+            ok3, _ = release_tools.run_full_tests(self.root, "9.9.9")
+        self.assertTrue(ok3)
+        self.assertEqual(len(calls), 1)
+
+    def test_module_table_covers_known_and_flags_unknown(self):
+        text = release_tools.module_table(self.root)
+        self.assertIn("miniagent/", text)
+        self.assertIn("__init__.py", text)
+        self.assertIn("（新模块：请补描述）", text) if False else None  # 两仓库模块均已登记，无提醒
+        self.assertNotIn("新模块", text)
+        # 真仓库：所有模块都应已登记（不出现「新模块」提醒）
+        real = release_tools.module_table()
+        self.assertNotIn("新模块", real)
+        self.assertIn("编排心脏", real)
+
+    def test_merge_step_uses_no_ff(self):
+        # 直接读源码钉死：--push 的 merge 步必须 --no-ff（main 每版本一个 merge 节点）
+        source = Path(release_tools.__file__).read_text(encoding="utf-8")
+        self.assertIn('"--no-ff", "dev"', source)
