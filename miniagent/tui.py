@@ -70,9 +70,19 @@ class StatusBar:
             return
         self.active = True
         self.text = compose_status(left, right, width)
-        # 设滚动区为 1..H-1（会回到 home），再画状态栏，光标落在滚动区末行
-        sys.stdout.write(f"\x1b[1;{rows - 1}r")
-        self.redraw()
+        # 设滚动区为 1..H-1。注意：部分终端（conhost/WT）在 DECSTBM 后把光标归位
+        # 到 (1,1)，不包住的话后续输出会从屏幕顶部重画、把 banner 擦掉
+        # （真机踩坑 2026-12-16）。
+        # DECSC/DECRC 是单槽位：这里必须内联画栏，不能再调 redraw()（它的内层
+        # save 会覆盖外层槽位，导致光标回不到原位、输入框画到屏幕顶部）。
+        sys.stdout.write(
+            "\x1b7"
+            + f"\x1b[1;{rows - 1}r"
+            + f"\x1b[{rows};1H\x1b[2K"
+            + theme.sgr(theme.GREY, self.text)
+            + "\x1b8"
+        )
+        sys.stdout.flush()
 
     def redraw(self) -> None:
         """重画最后一行并保持光标位置（editor 每次重绘后都会调用）。"""

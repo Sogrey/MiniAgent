@@ -416,10 +416,11 @@ class LineEditor:
         self.write_hook = None
 
     def _emit(self, text: str) -> None:
+        # 钩子是附加行为不是替代：状态栏重绘不能吞掉 editor 自身的绘制输出
+        # （v0.6.12 真机踩坑：hook 里只重绘状态栏，输入框整个消失）
         if self.write_hook is not None:
             self.write_hook(text)
-        else:
-            self._write(text)
+        self._write(text)
 
     # ---------- 对外 ----------
 

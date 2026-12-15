@@ -696,3 +696,17 @@ class StatusBarTests(unittest.TestCase):
             console.status_bar_touch()
             console.status_bar_off()
         self.assertEqual(buffer.getvalue(), "")
+
+
+class EditorHookTests(unittest.TestCase):
+    """editor 输出钩子是附加行为：状态栏重绘不能吞掉输入框绘制（真机踩坑）。"""
+
+    def test_write_hook_additive_not_replacing(self):
+        ed = editor.LineEditor()
+        hooked: list[str] = []
+        ed.write_hook = lambda t: hooked.append(t)
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            ed._emit("box-line")
+        self.assertEqual(hooked, ["box-line"])          # 钩子收到内容（触发状态栏重绘）
+        self.assertIn("box-line", buffer.getvalue())    # 正文照常写出（输入框不消失）
