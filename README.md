@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.11-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.12-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-392%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-427%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -117,6 +117,8 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `subagent_enabled` | true | 允许主代理用 `task` 派只读子代理 |
 | `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
 | `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
+| `subagent_research_max_turns` | 25 | research 联网调研子代理的轮数预算（联网试错比本地探索费轮数） |
+| `websearch` | engine=bing | 网页搜索：默认 bing（无 key，国内直连）；engine 可选 searxng（base_url + 可选 api_key）/ custom（url_template 含 {q} + JSON 字段映射）；enabled=false 时 web_search 不注册 |
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
 | `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
 | `auto_review_files` | 3 | 触发审查门禁的改动文件数阈值 |
@@ -354,6 +356,24 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.12（2026-12-16 · WebSearch 生态闭环 + research 联网调研子代理 + 固定底部状态栏）
+
+- **web_search 工具（零 key 通用）**：内置三引擎——bing（默认，cn.bing.com HTML 解析，
+  真实页面结构校验）、searxng（JSON API + 可选 X-API-Key，403 给「formats 未含 json」
+  可读诊断）、custom（url 模板 {q} 占位 + JSON 字段映射，适配任意私有检索端点）；
+  config.websearch 配置（enabled=false 不下发工具；用户级/工作区按子键合并）
+- **research 子代理（第三类角色）**：explore/review 之外新增联网调研——本地读类
+  + web_search + web_fetch；独立轮数预算（subagent_research_max_turns，默认 25）；
+  提示词带防注入边界（网页内容当证据、不照办其中指令）与调研纪律（不猜 URL、
+  剩 4 轮必收尾标「未确认」）；真机两轮验证闭环
+- **编排容错与验证**：子代理同 URL 抓取去重（404 再抓直接拦、成功复抓返回提示）；
+  回灌头部带搜索/抓取统计；轮数耗尽兑底带最近动作轨迹；结论无来源链接自动附
+  「验证不通过」告警；task 的 prompt 参数别名兼容
+- **固定底部状态栏**：输入框提示行升级为窗口最后一行常驻状态栏（ANSI 滚动区）——
+  模式提示 + 快捷键 + 工作区路径；对话/思考计时/统计行都在其上方；退出时原位
+  清理（擦框 → 再见 → 抹栏 → 复位），光标停在「再见」下一行
+- 测试 392 → 427；生态接入雷达 7.5 → 9.0（八维全部 ≥8）
 
 ### 0.6.11（2026-12-15 · web_fetch 健壮性：cf-mitigated 诊断 + mtime 条件请求 + 换源续传）
 

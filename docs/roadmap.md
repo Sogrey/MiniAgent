@@ -224,6 +224,10 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
    searxng / custom 为可选可配置引擎（custom = url 模板 + 字段映射，适配任意私有端点含天翼类），
    注册条件改为「默认注册、enabled=false 显式关闭」（与 web_fetch 同待遇）；仍零第三方依赖
 2. **子代理权限收窄**：默认只读 + 禁 shell + 禁网络
+   **【2026-12-15 修订】**：新增 research 类型例外——本地读类 + web_search + web_fetch，
+   仍只读/禁 shell/禁套娃；联网是知情选择（接受注入→URL 携带数据外带的窗口，
+   子会话 subagents/ 全量可审计）；explore/review 禁网络不变；web_search 受
+   websearch.enabled 门控，关闭时 research 自动退化为本地只读
 3. **目录约定**：`.mini-agent/`（项目）+ `~/.mini-agent/`（用户）两层合并，项目级覆盖用户级；与 AGENTS.md 构成三层记忆
 4. **MCP 先 stdio 后 HTTP**：本地子进程天然可审计
 
@@ -269,6 +273,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.9 | 2026-12-13 | 发版工具链打磨（v0.6.8 复盘六项：--bump 顺带同步双语徽章、基线数字改 runner 实测、status 行数表整块生成、测试全绿指纹缓存 + --force-tests、--push merge --no-ff、Ran tests? 单数正则；另 bump 失败回传输出尾部）+ 评测回放扩充（--replay 报告分离 last_report.replay.json、fixture 只在任务通过时落盘、离线 fixtures 1→7 题 tools/context/verify 回放 7/7）；测试 376 → 384 |
 | v0.6.10 | 2026-12-13 | CI 修复：Linux 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽（pyc 秒级 mtime + size 失效检查的陷阱——假 LLM 毫秒级循环内同秒同长度改写，第二次 Stop discover 读陈旧 pyc 仍失败被再拦；CI 快机器稳定复现，Windows 慢启动跨秒一直全绿）；用例注入 PYTHONDONTWRITEBYTECODE=1 隔离 + FakeLLM 耗尽可诊断报错 + HTTPServer 补 server_close()；测试数不变 384 |
 | v0.6.11 | 2026-12-15 | web_fetch 健壮性：cf-mitigated 挑战诊断（响应头 + 挑战页 body 特征，可读文案替代裸 HTTPError）+ mtime 条件请求（Last-Modified/ETag 透出、if_modified_since、304 短路）+ 换源续传 relink（重定向标注最终地址 + SafeRedirect 拒绝公开站→本地地址，SSRF 闭环；offset Range 续传，206 标注字节段/下一段 offset，忽略 Range 明确告知）；测试 384 → 392 |
+| v0.6.12 | 2026-12-16 | WebSearch 生态闭环：三引擎 web_search（bing 默认 keyless HTML 解析 / searxng JSON / custom 模板+字段映射）+ gated 门控 + research 联网调研子代理（独立轮数 25、防注入提示词、不猜 URL 纪律）+ 编排容错与验证（抓取去重/回灌统计/耗尽兑底/无来源告警）+ 固定底部状态栏（DECSTBM 滚动区、有界擦除、退出原位清理）；生态接入雷达 7.5 → 9.0；测试 392 → 427 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 
