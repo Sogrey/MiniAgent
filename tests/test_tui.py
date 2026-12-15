@@ -643,3 +643,56 @@ class EditorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class StatusBarTests(unittest.TestCase):
+    """固定底部状态栏：滚动区预留、写入后重绘、退出复位（v0.6.12 真机反馈）。"""
+
+    def _capture(self, fn):
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console._tty = True
+        with redirect_stdout(buffer):
+            fn(console)
+        return buffer.getvalue()
+
+    def test_enable_redraw_disable_sequence(self):
+        def run(console):
+            console.status_bar("写入需确认 · 回车发送", r"F:\ws")
+            console.status_bar_touch()
+            console.status_bar_off()
+
+        out = self._capture(run)
+        self.assertIn("\x1b[1;23r", out)      # DECSTBM 预留最后一行（24 行终端）
+        self.assertIn("写入需确认 · 回车发送", out)
+        self.assertIn(r"F:\ws", out)
+        self.assertEqual(out.count("\x1b8"), 2)  # enable 画一次 + touch 重绘一次
+        self.assertIn("\x1b[r", out)          # 退出恢复全屏滚动区
+
+    def test_small_terminal_disabled(self):
+        import os as _os
+        import shutil as _sh
+
+        def run(console):
+            console.status_bar("x", "y")
+
+        real = _sh.get_terminal_size
+
+        def _small(size):
+            return _os.terminal_size((80, 8))  # <10 行：不启用
+
+        _sh.get_terminal_size = _small
+        try:
+            out = self._capture(run)
+        finally:
+            _sh.get_terminal_size = real
+        self.assertNotIn("\x1b[1;", out)  # 小屏不启用，避免挤压正文
+
+    def test_non_tty_noop(self):
+        console = Console(color=False, footer=False)
+        console._tty = False
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            console.status_bar("a", "b")
+            console.status_bar_touch()
+            console.status_bar_off()
+        self.assertEqual(buffer.getvalue(), "")

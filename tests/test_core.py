@@ -1154,6 +1154,7 @@ class SubagentTests(unittest.TestCase):
             self.assertTrue(
                 any("settings.json" in t and "docs.searxng.example" in t for t in tool_texts), tool_texts
             )
+            self.assertTrue(any("搜索 1 次" in t for t in tool_texts), tool_texts)  # 回灌头部带网络统计
             self.assertIn("调研完成", answer)
         finally:
             server.shutdown()
@@ -1228,6 +1229,24 @@ class SubagentTests(unittest.TestCase):
         loop.run("预算测试")
         tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
         self.assertTrue(any("[子代理 research · 2 轮" in t for t in tool_texts), tool_texts)
+        # 空结论兜底：耗尽时回灌最近动作轨迹，主代理不再盲重派
+        self.assertTrue(any("轮数耗尽" in t and "最近动作" in t for t in tool_texts), tool_texts)
+        self.assertTrue(any("none.py" in t and "read_file" in t for t in tool_texts), tool_texts)
+
+    def test_research_no_source_warning(self):
+        """research 结论没有任何 URL：回灌带验证告警（主代理不该直接采信）。"""
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "查 SearXNG 配置", "agent_type": "research"})},
+            {"text": "SearXNG 在 settings.yml 里配置，改 search.formats 即可。"},  # 无 http
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("无来源调研")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("验证不通过" in t and "来源链接" in t for t in tool_texts), tool_texts)
 
 
 class SkillsTests(unittest.TestCase):

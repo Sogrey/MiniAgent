@@ -252,6 +252,83 @@ class LiveEngineTests(unittest.TestCase):
             server.server_close()
 
 
+class FetchMemoTests(unittest.TestCase):
+    """子代理抓取去重（真机：404 死磕 + 同 URL 反复抓烧轮数）。"""
+
+    def _ctx(self):
+        return tools.ToolContext(
+            workspace=tools.Path("."),
+            session=None,
+            config=SimpleNamespace(websearch={}),
+            webfetch_memo={},
+        )
+
+    def _patch_opener(self, behavior):
+        from unittest import mock
+
+        class _FakeOpen:
+            def __init__(self, resp):
+                self.resp = resp
+
+            def __enter__(self):
+                return self.resp
+
+            def __exit__(self, *args):
+                return False
+
+        class _FakeOpener:
+            def open(self, req, timeout=None):
+                return _FakeOpen(behavior(req))
+
+        return mock.patch.object(tools, "_make_safe_opener", lambda: _FakeOpener())
+
+    class _Resp:
+        def __init__(self):
+            self.headers = {"Content-Type": "text/plain"}
+            self.status = 200
+
+        def read(self, n):
+            return b"page content"
+
+        def geturl(self):
+            return "https://example.com/a"
+
+    def test_success_then_repeat_returns_hint(self):
+        ctx = self._ctx()
+        with self._patch_opener(lambda req: self._Resp()):
+            first = tools.execute(ctx, "web_fetch", {"url": "https://example.com/a"})
+            self.assertTrue(first.ok, first.content)
+            self.assertEqual(ctx.webfetch_memo["https://example.com/a"], (True, ""))
+            second = tools.execute(ctx, "web_fetch", {"url": "https://example.com/a"})
+        self.assertTrue(second.ok)
+        self.assertIn("已抓取过", second.content)  # 不再真抓，省 token
+        self.assertIn("见上文", second.content)
+
+    def test_failure_then_repeat_blocked(self):
+        import urllib.error
+
+        ctx = self._ctx()
+
+        def _boom(req):
+            raise urllib.error.HTTPError("https://example.com/a", 404, "Not Found", None, None)
+
+        with self._patch_opener(_boom):
+            first = tools.execute(ctx, "web_fetch", {"url": "https://example.com/a"})
+            self.assertFalse(first.ok)
+            self.assertEqual(ctx.webfetch_memo["https://example.com/a"][0], False)
+            second = tools.execute(ctx, "web_fetch", {"url": "https://example.com/a"})
+        self.assertFalse(second.ok)
+        self.assertIn("别再抓", second.content)  # 404 死磕在编排层被拦下
+
+    def test_offset_resume_bypasses_memo(self):
+        ctx = self._ctx()
+        ctx.webfetch_memo["https://example.com/a"] = (True, "")
+        with self._patch_opener(lambda req: self._Resp()):
+            result = tools.execute(ctx, "web_fetch", {"url": "https://example.com/a", "offset": 100})
+        self.assertTrue(result.ok, result.content)
+        self.assertNotIn("已抓取过", result.content)  # 续传是不同语义，不拦
+
+
 class EmptyAndQueryTests(unittest.TestCase):
     def test_empty_query_rejected(self):
         result = tools.execute(_ctx({}), "web_search", {"query": "  "})
