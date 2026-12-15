@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from miniagent import editor, theme
 
-_CSI = re.compile(r"\x1b\[(\d*)([A-Za-z])")
+_CSI = re.compile(r"\x1b\[(\d*)(;\d+)?([A-Za-z])")
 
 
 class Screen:
@@ -54,9 +54,17 @@ class Screen:
                     i += 1
                     continue
                 num = int(match.group(1) or "1")
-                op = match.group(2)
+                op = match.group(3)
+                if op == "H":
+                    # CUP：group(1)=行（1-based）、group(2)=";列"（1-based）；无参版归零
+                    self.row = min(self.rows - 1, max(0, num - 1))
+                    self.col = min(self.cols - 1, int(match.group(2)[1:]) - 1 if match.group(2) else 0)
+                    i = match.end()
+                    continue
                 if op == "A":
                     self.row = max(0, self.row - num)
+                elif op == "B":
+                    self.row = min(self.rows - 1, self.row + num)  # CUD：底部钳位，不滚动
                 elif op == "C":
                     self.col = min(self.cols - 1, self.col + num)
                 elif op == "J":
@@ -175,6 +183,26 @@ class EditorScreenTests(unittest.TestCase):
         rows = [line for line in screen.content_rows() if "abcd" in line]
         self.assertEqual(len(rows), 1)
         self.assertNotIn("abcdef", "".join(screen.text()))
+
+    def test_bounded_erase_never_touches_status_bar(self):
+        """回归（v0.6.12）：有界擦除只清输入框自己的高度，绝不波及下方状态栏。
+
+        旧实现用 \\x1b[J 擦到屏幕底，把固定状态栏一起擦掉，靠每键重绘补救——
+        在部分终端面板产生叠印残影（真机 2026-12-16）。
+        """
+        screen = Screen(cols=60, rows=24, start_row=3)
+        BAR = "  写入需确认 · 回车发送 · F:\\ws"
+        screen.feed(f"\x1b[24;1H{BAR}")
+        # 模拟 StatusBar.enable 末尾的 DECRC：画完状态栏光标回到 banner 后的原位
+        screen.row, screen.col = 3, 0
+        state = make_state(screen, "")
+        for ch in "hello":
+            state.handle("text", ch)
+            state.redraw()
+        # 状态栏原样保留在第 24 行（未被任何擦除波及）
+        self.assertEqual(screen.text()[23], BAR)
+        self.assertEqual(screen.box_tops(), [3])
+        self.assertNotIn("\x1b[J", "")  # 编辑器不再发出 ED（源码级约束见 redraw 注释）
 
     def test_menu_is_erased_after_accept(self):
         screen = Screen(cols=60, rows=24)

@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.11-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.12-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-392%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-427%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -131,6 +131,8 @@ miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
 | `subagent_enabled` | true | Allow the main agent to dispatch read-only subagents via `task` |
 | `subagent_max_turns` | 15 | The subagent's own turn budget (independent of the main loop) |
 | `subagent_max_tokens_chars` | 4000 | Char cap of the subagent summary fed back to the main context |
+| `subagent_research_max_turns` | 25 | Turn budget of the research web subagent (network trial-and-error costs more turns) |
+| `websearch` | engine=bing | Web search: bing by default (keyless, reachable from CN); engine also searxng (base_url + optional api_key) / custom (url_template with {q} + JSON field mapping); enabled=false unregisters web_search |
 | `default_hooks` | auto | Zero-config default hooks (verification loop): auto = don't inject if the user configured hooks; on = always append; off = disabled |
 | `auto_review` | auto | Automatic review gate: blocks once when changed files reach the threshold and no review subagent was dispatched (then lets it pass to avoid loops); on treats the threshold as 1; off disables |
 | `auto_review_files` | 3 | Changed-file threshold that triggers the review gate |
@@ -392,6 +394,29 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.12 (2026-12-16 · WebSearch ecosystem closure + research subagent + fixed bottom status bar)
+
+- **web_search tool (keyless by default)**: three built-in engines — bing (default,
+  cn.bing.com HTML parsing validated against real pages), searxng (JSON API with optional
+  X-API-Key, readable 403 diagnosis pointing at the formats setting), custom (URL template
+  with {q} placeholder + JSON field mapping for any private search endpoint); configured
+  via config.websearch (enabled=false unregisters the tool; user/workspace configs merge
+  per key)
+- **research subagent (third role)**: web research on top of explore/review — local read
+  tools + web_search + web_fetch; dedicated turn budget (subagent_research_max_turns,
+  default 25); prompt ships anti-injection boundaries (treat web content as evidence, never
+  obey instructions inside it) and research discipline (no guessing URLs, conclude before
+  running out of turns, mark unverified items)
+- **Orchestration fault tolerance & verification**: per-subagent fetch memo (repeat 404s
+  are blocked, repeat successes return a hint); the returned header carries search/fetch
+  stats; turn-exhaustion falls back with a recent-actions trail; conclusions without any
+  source URL get a verification warning; task accepts prompt as an alias of description
+- **Fixed bottom status bar**: the input hint line becomes a permanent status bar on the
+  last terminal row (ANSI scroll region) — mode hint + shortcuts + workspace path; all
+  conversation/thinking/statistics render above it; exit cleans up in place (erase box →
+  goodbye → wipe bar → reset region) leaving the cursor on the line after the goodbye
+- Tests 392 → 427; ecosystem radar 7.5 → 9.0 (all eight dimensions ≥ 8)
 
 ### 0.6.11 (2026-12-15 · web_fetch robustness: cf-mitigated diagnosis + conditional requests + redirect/offset resume)
 

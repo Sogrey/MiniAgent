@@ -5,21 +5,26 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-15 · v0.6.11 已发）
+## 一句话现状（2026-12-16 · v0.6.12 已发）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-11 连续十一版均为真机反馈与稳定性建设。
-**v0.6.11 已发（2026-12-15）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
-mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+ 重定向
-换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392。
-main 与 dev 同步于 v0.6.11；worktree 并行设计已定稿（前置：可写子代理），
+四期规划全部交付，v0.6.1-12 连续十二版均为真机反馈与稳定性建设。
+**v0.6.12 已发（2026-12-16）**：WebSearch 生态闭环——零 key 通用搜索
+引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+字段映射）+
+web_search 工具与 gated 门控 + websearch 子键合并；research 联网调研
+子代理（web_search + web_fetch）+ 真机两轮观察后的修复（prompt 别名、
+独立轮数 25、不猜 URL/剩轮必收尾）+ 编排容错与验证（同 URL 抓取去重、
+回灌带搜索/抓取统计、空结论兑底带轨迹、无来源告警、交叉验证提示段）；
+固定底部状态栏（DECSTBM 滚动区 + 有界擦除 + 退出原位清理，三轮真机
+修复闭环）；测试 392 → 427；生态接入雷达 7.5 → 9.0（八维全部 ≥8）。
+main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.11）
-- 质量基线：392 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.12）
+- 质量基线：427 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -115,13 +120,26 @@ main 与 dev 同步于 v0.6.11；worktree 并行设计已定稿（前置：可�
 - **pyproject.toml 改版本**用 PowerShell -replace 全量替换，别手编（BOM 会咬人）
 - **测试碰用户级配置**：`Config.load` 不传 `user_home` 会读真机 `~/.mini-agent/config.json`，
   断言会被本机配置污染；单测一律注入临时 home（既有用例已固化）
+- **默认 Stop 钩子在本仓库恒超时放行**：tests/ 存在 → 默认钩子注入全量测试拦截，
+  但 418 例要跑 ~36s，超过钩子 30s 超时上限 → 每次发版收尾都打印
+  「钩子超时（30s，已按放行处理）」（真机 2026-12-15 观察）。别把它当验证保障，
+  重要改动自己跑全量；想让它真拦就得把钩子超时调大或换增量测试命令
+- **状态栏两坑（2026-12-16 真机）**：① editor 的输出钩子必须是附加行为——
+  写成"有 hook 就只调 hook"会把输入框绘制整个吞掉（模型还能正常对话，
+  极难察觉）；② DECSC/DECRC 是单槽位 + conhost/WT 在 DECSTBM 后光标归位
+  (1,1)：嵌套 save/restore 会互相覆盖，滚动区相关代码一律内联序列、不嵌套。
+  ③ 追加：editor 擦除必须**有界**（按上一帧高度逐行清）——用 \x1b[J 擦到底
+  会波及状态栏，靠每键重绘补会在终端面板产生叠印残影（4b874a4 修复）；
+  旁注：这次自己又踩了一遍 pyc 同秒陷阱（改完同秒跑测试读陈旧 pyc 假失败），
+  -B 才定位——坑是真坑
 
 ## 当前待办快照
 
-- **v0.6.11 已发（2026-12-15）**：web_fetch 健壮性两项（原 d2ddab8 攒批）随版交付；
-  发版后 CI 与真机冒烟随发版后核对
-- **下一步候选**：① WebSearch（设计定稿未排期）；② B 阶段 PyPI（等发布名拍板）；
-  ③ worktree 并行（前置：可写子代理，未排期，见 roadmap）；④ 按真机反馈继续攒批
+- **v0.6.12 已发（2026-12-16）**：WebSearch 生态闭环 + research 子代理 + 固定底部
+  状态栏，随版推齐（原 19 笔攒批全部清零）；生态接入雷达复评 9.0（八维全 ≥8）
+- **下一步候选**：① 真机继续观察三类子代理选择准确性与状态栏手感
+  （窄窗口/Windows Terminal 深浅色都过一遍）；② B 阶段 PyPI（等发布名拍板）；
+  ③ worktree 并行（前置：可写子代理，未排期）；④ 按真机反馈继续攒批
 - **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
   模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；

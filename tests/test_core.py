@@ -1037,7 +1037,7 @@ class SubagentTests(unittest.TestCase):
     def test_schemas_filter(self):
         schemas = tools.schemas({"read_file", "grep"})
         self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
-        self.assertEqual(len(tools.schemas()), 13)  # 11 老工具 + task + skill_read
+        self.assertEqual(len(tools.schemas()), 14)  # 11 老工具 + task + skill_read + web_search
 
     def test_unknown_agent_type_rejected(self):
         from miniagent import subagent as sa
@@ -1094,6 +1094,159 @@ class SubagentTests(unittest.TestCase):
         )
         loop.run("审查测试")
         self.assertFalse((self.env.workspace / "hacked2.txt").exists())
+
+    def test_research_whitelist_and_task_schema(self):
+        """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research。"""
+        from miniagent.subagent import EXPLORE_TOOLS, RESEARCH_TOOLS
+
+        self.assertIn("web_search", RESEARCH_TOOLS)
+        self.assertIn("web_fetch", RESEARCH_TOOLS)
+        self.assertNotIn("web_search", EXPLORE_TOOLS)
+        schema = next(s for s in tools.schemas() if s["function"]["name"] == "task")
+        self.assertEqual(
+            schema["function"]["parameters"]["properties"]["agent_type"]["enum"],
+            ["explore", "review", "research"],
+        )
+
+    def test_research_subagent_searches_web(self):
+        """research 子代理联网调研：本地假 SearXNG 走通 搜索→结论→回灌 全链路。"""
+        import json as _json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        payload = _json.dumps({"results": [
+            {"title": "SearXNG 指南", "url": "https://docs.searxng.example/zh", "content": "开启 JSON 输出"},
+        ]})
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                data = payload.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            self.env.cfg.websearch = {
+                "engine": "searxng",
+                "base_url": f"http://127.0.0.1:{server.server_address[1]}",
+            }
+            llm = FakeLLM([
+                {"tool": ("task", {"description": "查 SearXNG 如何开启 JSON 输出", "agent_type": "research"})},
+                # 子代理搜索 → 拿到候选 → 给结论
+                {"tool": ("web_search", {"query": "searxng json format"})},
+                {"text": "开启 JSON 输出需 settings.json 的 search.formats 加 json。来源 https://docs.searxng.example/zh"},
+                {"text": "调研完成，结论见摘要。"},
+            ])
+            loop = AgentLoop(
+                self.env.cfg, llm, self.env.session,
+                Approver(auto=True, console=SilentConsole()), SilentConsole(),
+            )
+            answer = loop.run("查一下")
+            tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+            self.assertTrue(any("[子代理 research" in t for t in tool_texts), tool_texts)
+            self.assertTrue(
+                any("settings.json" in t and "docs.searxng.example" in t for t in tool_texts), tool_texts
+            )
+            self.assertTrue(any("搜索 1 次" in t for t in tool_texts), tool_texts)  # 回灌头部带网络统计
+            self.assertIn("调研完成", answer)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_research_degrades_when_websearch_disabled(self):
+        """websearch.enabled=false 时 research 子代理搜索被拒（门控自然下渗子代理）。"""
+        self.env.cfg.websearch = {"enabled": False}
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "查资料", "agent_type": "research"})},
+            # 子代理尝试搜索：execute 兜底应返回「未启用」而非执行
+            {"tool": ("web_search", {"query": "anything"})},
+            {"text": "搜索工具不可用，仅给出本地结论。"},
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("调研测试")
+        subs = list((self.env.session.dir / "subagents").glob("*/messages.json"))
+        self.assertTrue(subs)
+        import json as _json
+
+        sub_msgs = _json.loads(subs[0].read_text(encoding="utf-8"))
+        tool_texts = [m["content"] for m in sub_msgs if m.get("role") == "tool"]
+        self.assertTrue(any("未启用" in t for t in tool_texts), tool_texts)
+
+    def test_task_prompt_alias_accepted(self):
+        """task 的 prompt 参数是 description 别名：只传 prompt 也能派单（真机模型习惯）。"""
+        llm = FakeLLM([
+            {"tool": ("task", {"prompt": "查一下循环上限怎么配"})},
+            {"text": "子代理摘要：配置项是 max_turns。"},
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        answer = loop.run("查配置")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("子代理" in t and "max_turns" in t for t in tool_texts), tool_texts)
+        self.assertIn("完成", answer)
+
+    def test_task_empty_description_rejected(self):
+        """description 与 prompt 都空：明确报错，不派空单。"""
+        result = tools.execute(
+            tools.ToolContext(workspace=self.env.workspace, session=None, config=self.env.cfg,
+                              spawn_subagent=lambda **kw: tools.ToolResult(True, "should-not-run")),
+            "task", {"description": "  ", "prompt": ""},
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("description 不能为空", result.content)
+
+    def test_research_has_own_turn_budget(self):
+        """research 用独立轮数预算（subagent_research_max_turns），不套用 explore 的 15。"""
+        from miniagent.subagent import RESEARCH_SYSTEM
+
+        self.assertIn("{turns}", RESEARCH_SYSTEM)  # 提示词里带上轮数预算
+        self.env.cfg.subagent_research_max_turns = 2
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "一直查", "agent_type": "research"})},
+            {"tool": ("read_file", {"path": "none.py"})},
+            {"tool": ("read_file", {"path": "none.py"})},
+            {"tool": ("read_file", {"path": "none.py"})},  # 超预算不会被消费
+            {"text": "收尾。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("预算测试")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("[子代理 research · 2 轮" in t for t in tool_texts), tool_texts)
+        # 空结论兜底：耗尽时回灌最近动作轨迹，主代理不再盲重派
+        self.assertTrue(any("轮数耗尽" in t and "最近动作" in t for t in tool_texts), tool_texts)
+        self.assertTrue(any("none.py" in t and "read_file" in t for t in tool_texts), tool_texts)
+
+    def test_research_no_source_warning(self):
+        """research 结论没有任何 URL：回灌带验证告警（主代理不该直接采信）。"""
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "查 SearXNG 配置", "agent_type": "research"})},
+            {"text": "SearXNG 在 settings.yml 里配置，改 search.formats 即可。"},  # 无 http
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("无来源调研")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("验证不通过" in t and "来源链接" in t for t in tool_texts), tool_texts)
 
 
 class SkillsTests(unittest.TestCase):
@@ -1240,7 +1393,7 @@ class SkillReadToolTests(unittest.TestCase):
     def test_tool_registered_in_schemas(self):
         names = [s["function"]["name"] for s in tools.schemas()]
         self.assertIn("skill_read", names)
-        self.assertEqual(len(tools.schemas()), 13)  # 12 + skill_read
+        self.assertEqual(len(tools.schemas()), 14)  # 12 + skill_read + web_search
 
     def test_read_class_no_approval(self):
         decision = self.env.policy.check("skill_read", {"name": "deploy"})

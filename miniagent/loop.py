@@ -154,6 +154,7 @@ class AgentLoop:
         system_prompt: str | None = None,
         tool_filter: set[str] | None = None,
         hooks_enabled: bool = True,
+        fetch_memo: dict | None = None,
     ) -> None:
         self.config = config
         self.llm = llm
@@ -204,6 +205,8 @@ class AgentLoop:
         elif self.hooks.enabled:
             self._fire_hooks("SessionStart")
         self.tool_ctx = tools.ToolContext(workspace=config.workspace, session=session, config=config)
+        # 子代理抓取去重（v0.6.12 真机反馈：404 死磕 + 同 URL 反复抓浪费轮数）
+        self.tool_ctx.webfetch_memo = fetch_memo
         # 技能渐进披露：工作区 + 插件合并（同名插件胜）；子代理同样能读
         from . import skills as skills_mod
 
@@ -458,7 +461,7 @@ class AgentLoop:
 
     def _call_model(self) -> LLMResponse:
         stream = self.config.stream
-        schemas = tools.schemas(self.tool_filter)
+        schemas = tools.schemas(self.tool_filter, config=self.config)  # gated 工具按配置下发
         if self.mcp is not None and self.tool_filter is None:
             schemas = schemas + self.mcp.schemas()  # MCP 动态工具只在主循环出现
         if not stream:

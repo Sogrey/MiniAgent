@@ -104,7 +104,7 @@ class Decision:
 
 class Policy:
     READ_TOOLS = {"read_file", "list_files", "grep", "memory_read", "task", "skill_read"}  # task = 只读子代理派工；skill_read = 只读技法文档
-    WEB_TOOLS = {"web_fetch"}  # 只读网络：URL 边界在工具内部校验（协议/本地地址）
+    WEB_TOOLS = {"web_fetch", "web_search"}  # 只读网络：URL 边界在工具内部校验（协议/本地地址）；web_search 端点来自用户配置，模型只传 query
     MCP_PREFIX = "mcp__"  # 外部服务器工具：跑在用户机器上的外部代码，默认逐次确认（项目权限可放行）
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}

@@ -41,7 +41,7 @@ BADGE_FILES = ("README.md", "README.en.md")
 # status.md 模块行数表的描述映射：--bump 直接生成可粘贴文本块（根治手工搬运/链式编辑事故）
 MODULE_DESC = {
     "loop.py": "Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏",
-    "tools.py": "13 个工具 + JSON Schema",
+    "tools.py": "14 个工具 + JSON Schema + 按配置门控（gated）",
     "cli.py": "命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换",
     "editor.py": "输入框（边框、原始键事件、补全、历史、软折行）",
     "mcp.py": "MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）",
@@ -61,6 +61,7 @@ MODULE_DESC = {
     "commands.py": "斜杠命令表与补全（子序列模糊匹配）",
     "skills.py": "技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）",
     "subagent.py": "只读子代理（白名单工具、轮数预算、摘要回灌）",
+    "websearch.py": "网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）",
     "highlight.py": "代码块语法高亮（py/js/ts/json/bash）",
     "filecommands.py": ".mini-agent/commands 文件命令加载",
     "__init__.py": "包入口（版本号单一来源之一）",

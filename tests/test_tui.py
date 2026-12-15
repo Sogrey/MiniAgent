@@ -643,3 +643,71 @@ class EditorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class StatusBarTests(unittest.TestCase):
+    """固定底部状态栏：滚动区预留、写入后重绘、退出复位（v0.6.12 真机反馈）。"""
+
+    def _capture(self, fn):
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console._tty = True
+        with redirect_stdout(buffer):
+            fn(console)
+        return buffer.getvalue()
+
+    def test_enable_redraw_disable_sequence(self):
+        def run(console):
+            console.status_bar("写入需确认 · 回车发送", r"F:\ws")
+            console.status_bar_touch()
+            console.status_bar_off()
+
+        out = self._capture(run)
+        self.assertIn("\x1b[1;23r", out)      # DECSTBM 预留最后一行（24 行终端）
+        self.assertIn("写入需确认 · 回车发送", out)
+        self.assertIn(r"F:\ws", out)
+        self.assertEqual(out.count("\x1b8"), 3)  # enable 画一次 + touch 重绘一次 + disable 还原一次
+        # 退出：先抹状态栏行再复位滚动区（栏文字不得残留屏底），光标原位还原
+        self.assertIn("\x1b7\x1b[24;1H\x1b[2K\x1b[r\x1b8", out)
+
+    def test_small_terminal_disabled(self):
+        import os as _os
+        import shutil as _sh
+
+        def run(console):
+            console.status_bar("x", "y")
+
+        real = _sh.get_terminal_size
+
+        def _small(size):
+            return _os.terminal_size((80, 8))  # <10 行：不启用
+
+        _sh.get_terminal_size = _small
+        try:
+            out = self._capture(run)
+        finally:
+            _sh.get_terminal_size = real
+        self.assertNotIn("\x1b[1;", out)  # 小屏不启用，避免挤压正文
+
+    def test_non_tty_noop(self):
+        console = Console(color=False, footer=False)
+        console._tty = False
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            console.status_bar("a", "b")
+            console.status_bar_touch()
+            console.status_bar_off()
+        self.assertEqual(buffer.getvalue(), "")
+
+
+class EditorHookTests(unittest.TestCase):
+    """editor 输出钩子是附加行为：状态栏重绘不能吞掉输入框绘制（真机踩坑）。"""
+
+    def test_write_hook_additive_not_replacing(self):
+        ed = editor.LineEditor()
+        hooked: list[str] = []
+        ed.write_hook = lambda t: hooked.append(t)
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            ed._emit("box-line")
+        self.assertEqual(hooked, ["box-line"])          # 钩子收到内容（触发状态栏重绘）
+        self.assertIn("box-line", buffer.getvalue())    # 正文照常写出（输入框不消失）

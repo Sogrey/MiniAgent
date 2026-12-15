@@ -41,6 +41,8 @@ class ToolContext:
     skills: Any | None = None
     # 由 AgentLoop 注入：MCP 管理器（mcp__<server>__<tool> 动态分发）
     mcp: Any | None = None
+    # 抓取去重备忘（子代理注入）：url -> (ok, note)；整页抓取（无 offset/条件头）才记
+    webfetch_memo: dict | None = None
 
 
 class ToolError(Exception):
@@ -384,9 +386,14 @@ def todo_read(ctx: ToolContext) -> ToolResult:
 _REGISTRY: dict[str, dict] = {}
 
 
-def tool(name: str, description: str, parameters: dict) -> Callable:
+def tool(name: str, description: str, parameters: dict, gated: bool = False) -> Callable:
+    """gated=True 的工具依赖配置开关：config 关掉则不下发 schema（模型视角未注册）。"""
+
     def decorator(fn: Callable) -> Callable:
-        _REGISTRY[name] = {"name": name, "description": description, "parameters": parameters, "fn": fn}
+        _REGISTRY[name] = {
+            "name": name, "description": description, "parameters": parameters,
+            "fn": fn, "gated": gated,
+        }
         return fn
 
     return decorator
@@ -614,6 +621,23 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
     if offset < 0:
         raise ToolError(f"offset 不能为负：{offset}")
 
+    # 子代理抓取去重（真机 2026-12-15：404 死磕 + 同 URL 反复抓，烧轮数又烧 token）。
+    # 只管整页抓取：offset 续传与条件请求是不同语义，不拦截。
+    memo = getattr(ctx, "webfetch_memo", None)
+    full_fetch = not offset and not if_modified_since
+    if memo is not None and full_fetch and url in memo:
+        prev_ok, note = memo[url]
+        if not prev_ok:
+            raise ToolError(
+                f"该 URL 本会话已抓取且失败（{note}）。别再抓同一个地址——"
+                "换搜索结果里的其他链接、换关键词，或改用官方文档的站内搜索。"
+            )
+        return ToolResult(
+            True,
+            f"# {url}\n# 本会话已抓取过该 URL（此前成功），完整内容见上文对应的工具结果。"
+            "\n# 避免重复抓取浪费轮数；确需刷新内容可传 if_modified_since。",
+        )
+
     headers = {"User-Agent": "miniagent/0.3", "Accept": "text/*,application/json,*/*"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
@@ -637,6 +661,8 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
         if exc.code == 304:
             since = if_modified_since or "上次抓取时"
             return ToolResult(True, f"# {url}\n# 304 Not Modified：内容自 {since} 未变更，沿用上次抓取内容。\n")
+        if memo is not None and full_fetch:
+            memo[url] = (False, f"HTTP {exc.code} {exc.reason}")
         if _is_cloudflare_challenge(exc):
             raise ToolError(
                 f"目标站点被 Cloudflare 人机挑战拦截（HTTP {exc.code}，cf-mitigated: challenge）。"
@@ -644,7 +670,12 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
             ) from exc
         raise ToolError(f"HTTP {exc.code} {exc.reason}（{url}）") from exc
     except urllib.error.URLError as exc:
+        if memo is not None and full_fetch:
+            memo[url] = (False, f"网络错误 {exc.reason}")
         raise ToolError(f"网络错误：{exc.reason}（{url}）") from exc
+
+    if memo is not None and full_fetch:
+        memo[url] = (True, "")
 
     text = _decode(raw)
     if "html" in content_type.lower() or text.lstrip()[:1] == "<":
@@ -724,20 +755,74 @@ tool(
 )(web_fetch)
 
 
-def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> ToolResult:
-    """派只读子代理（探索或审查），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。"""
+def web_search(ctx: ToolContext, query: str, max_results: int = 0) -> ToolResult:
+    """搜索网页并返回结果列表（标题 + URL + 摘要）。默认走 Bing（无 key），
+    引擎可经 config.websearch 配置（bing / searxng / custom）。端点来自用户配置，
+    模型只传 query——拿到 URL 后用 web_fetch 深读。
+    """
+    from . import websearch as _ws
+
+    q = str(query or "").strip()
+    if not q:
+        raise ToolError("query 不能为空")
+    n = int(max_results or 0)
+    if n < 0 or n > 20:
+        raise ToolError(f"max_results 取值 0-20（0 = 用配置默认），收到 {n}")
+    cfg = getattr(ctx.config, "websearch", None)
+    try:
+        return ToolResult(True, _ws.search(cfg, q, n or None))
+    except ValueError as exc:  # 配置错（含引擎字段缺失/未知引擎），可读文案
+        raise ToolError(str(exc)) from exc
+    except RuntimeError as exc:  # 网络/引擎错误
+        raise ToolError(str(exc)) from exc
+
+
+tool(
+    "web_search",
+    "搜索网页，返回 N 条结果（标题、URL、摘要）。适合回答需要外部/最新信息的问题；"
+    "拿到 URL 后用 web_fetch 深读正文。默认引擎 Bing 不需要任何 key；"
+    "搜索端点与引擎由用户在 config.json 的 websearch 块配置（searxng 自建实例 / "
+    "custom 私有端点），本工具不消耗第三方密钥。结果只有摘要，判断以原文为准。",
+    {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "搜索关键词，建议具体（技术词 + 场景）"},
+            "max_results": {"type": "integer", "description": "返回条数 1-20，默认用配置（5）", "minimum": 0, "maximum": 20},
+        },
+        "required": ["query"],
+    },
+    gated=True,
+)(web_search)
+
+
+def task(
+    ctx: ToolContext,
+    description: str = "",
+    agent_type: str = "explore",
+    prompt: str = "",
+) -> ToolResult:
+    """派只读子代理（探索/审查/联网调研），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。
+
+    prompt 是 description 的兼容别名：真机观察部分模型习惯传 prompt，硬拒会让它
+    连试几轮浪费预算（2026-12-15 xing4.1 实测），这里合并容错。
+    """
+    text = (description or prompt or "").strip()
+    if not text:
+        raise ToolError("description 不能为空（要自包含：查什么/审什么、按什么标准、输出格式）")
     if ctx.spawn_subagent is None:
         return ToolResult(False, "[error] 子代理不可用（未启用或当前为子代理会话）")
-    return ctx.spawn_subagent(description=description, agent_type=agent_type)
+    return ctx.spawn_subagent(description=text, agent_type=agent_type)
 
 
 tool(
     "task",
-    "派一个只读子代理，主上下文只收它的结论（不改文件、不跑命令）。两种类型："
+    "派一个只读子代理，主上下文只收它的结论（不改文件、不跑命令）。三种类型："
     "explore（探索归纳：结论需逐个读超过 6 个文件时用，如全目录归类、按特征筛查、跨文件定位）；"
     "review（交叉审查：复核你刚完成的改动，会自动附上本会话改动文件清单，"
-    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表;重要改动提交前用）。"
-    "只读 1-2 个文件、或只需 grep 定位时自己做。"
+    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表;重要改动提交前用）；"
+    "research（联网调研：查外部资料/官方文档/版本兼容性，子代理自带 web_search + web_fetch，"
+    "需要外部信息且只摘录结论进主上下文时用）。"
+    "只读 1-2 个文件、或只需 grep 定位时自己做；简单一两次搜索也宜自己搜（结论要进上下文的场景）。"
     "子代理看不到你的对话历史，description 要自包含：查哪个目录/审什么要求、按什么标准判断、输出什么格式。",
     {
         "type": "object",
@@ -748,8 +833,12 @@ tool(
             },
             "agent_type": {
                 "type": "string",
-                "enum": ["explore", "review"],
-                "description": "explore = 只读探索；review = 审查我本会话刚改的文件",
+                "enum": ["explore", "review", "research"],
+                "description": "explore = 只读探索；review = 审查我本会话刚改的文件；research = 联网查外部资料",
+            },
+            "prompt": {
+                "type": "string",
+                "description": "description 的兼容别名（二选一即可，内容要求同 description）",
             },
         },
         "required": ["description"],
@@ -805,12 +894,22 @@ tool(
 )(skill_read)
 
 
-def schemas(names_filter: set[str] | None = None) -> list[dict]:
-    """工具 JSON Schema。names_filter 不为空时只返回白名单内工具（子代理用）。"""
+def _tool_available(entry: dict, config) -> bool:
+    """gated 工具的可用性检查；config 为 None（无会话上下文的调用方）视为可用。"""
+    if not entry.get("gated") or config is None:
+        return True
+    from . import websearch as _ws
+
+    return _ws.is_enabled(config)
+
+
+def schemas(names_filter: set[str] | None = None, config=None) -> list[dict]:
+    """工具 JSON Schema。names_filter 不为空时只返回白名单内工具（子代理用）；
+    gated 工具在 config 显式关闭时不下发（模型视角未注册）。"""
     return [
         {"type": "function", "function": {"name": v["name"], "description": v["description"], "parameters": v["parameters"]}}
         for v in _REGISTRY.values()
-        if names_filter is None or v["name"] in names_filter
+        if (names_filter is None or v["name"] in names_filter) and _tool_available(v, config)
     ]
 
 
@@ -824,6 +923,8 @@ def execute(ctx: ToolContext, name: str, args: dict) -> ToolResult:
     entry = _REGISTRY.get(name)
     if not entry:
         return ToolResult(False, f"[error] 未知工具: {name}")
+    if not _tool_available(entry, ctx.config):
+        return ToolResult(False, "[error] web_search 未启用（config.websearch.enabled=false）")
     try:
         return entry["fn"](ctx, **args)
     except TypeError as exc:

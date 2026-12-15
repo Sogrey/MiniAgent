@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.11**（2026-12-15，web_fetch 健壮性：Cloudflare 挑战诊断 + mtime 条件请求 + 换源续传 relink）
-> 代码规模：实现 ~8,500 行 + 测试 ~5,200 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，392 个离线用例全绿
+> 基准版本：**v0.6.12**（2026-12-16，WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 固定底部状态栏）
+> 代码规模：实现 ~9,000 行 + 测试 ~5,500 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，427 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,8 +28,8 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry(v0.6.8) 无 worktree 并行（前置：可写子代理，见 roadmap）
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   392 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
-生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
+质量基建       9.0    9.0   427 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
+生态接入       9.0    9.5   web_fetch/web_search(三引擎)/Skills/MCP/Plugins/research 子代理  检索结果深验证靠提示词纪律（无自动事实核查）
 ────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -38,7 +38,7 @@
 1. **验证回路 9.0 追平对标**：测试门禁、交叉审查、类型检查钩子、auto-review 门禁全部机制化，
    t031/t032 评测实证门禁链路。
 2. **生态接入 7.5 仍是短板**：MCP（stdio+HTTP × tools/prompts/resources）、Skills、Plugins
-   全部落地并实测，仅余 WebSearch（设计定为可配置端点，未排期）。
+    全部落地并实测，WebSearch 已随 v0.6.12 交付（八维全部 ≥8，详见 docs/radar.md）。
 3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；「默认不派工」不是缺陷——
    实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的「上下文保护阀」。
 4. 其余维度 8-8.5 已均衡；维护性打磨优先级低于补短板。
@@ -79,32 +79,32 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.9 实测）
+## 模块与行数（v0.6.12 实测）
 
 ```
 miniagent/
-  cli.py          1,155 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
-  tools.py        738 行  13 个工具 + JSON Schema
-  loop.py         700 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
-  editor.py       683 行  输入框（边框、原始键事件、补全、历史、软折行）
+  cli.py         1181 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
+  tools.py        939 行  14 个工具 + JSON Schema + 按配置门控（gated）
+  editor.py       713 行  输入框（边框、原始键事件、补全、历史、软折行）
+  loop.py         703 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   mcp.py          646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
-  tools_release   tools/release.py 发版半自动脚本（check/bump/tag/push，随仓库不随包）
-  config.py       384 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  tui.py          415 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏）
+  config.py       402 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
   memory.py       384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
   session.py      355 行  JSONL 事件日志、快照、检查点、列表/fork
   hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
-  tui.py          310 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
   policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
   providers.py    296 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
   menu.py         289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
   plugins.py      270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
   llm.py          266 行  OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）
-  theme.py        252 行  颜色、CJK 宽字符、折行、路径中间省略
+  theme.py        261 行  颜色、CJK 宽字符、折行、路径中间省略
+  subagent.py     260 行  子代理（explore/review/research 三角色、白名单工具、轮数预算、摘要回灌）
   markdown.py     250 行  流式 Markdown 渲染
   context.py      241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
+  websearch.py    231 行  网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）
   commands.py     193 行  斜杠命令表与补全（子序列模糊匹配）
   skills.py       153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
-  subagent.py     137 行  只读子代理（白名单工具、轮数预算、摘要回灌）
   highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
   filecommands.py  93 行  .mini-agent/commands 文件命令加载
   __init__.py      7 行  包入口（版本号单一来源之一）
@@ -112,11 +112,27 @@ miniagent/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试（runner 实测）：`test_core.py` 126 / `test_tui.py` 53 / `test_menu.py` 43 /
+测试（runner 实测）：`test_core.py` 133 / `test_tui.py` 57 / `test_menu.py` 43 /
 `test_providers.py` 41 / `test_hooks.py` 37 / `test_fallbacks.py` 18 / `test_release.py` 17 /
-`test_evals.py` 24 / `test_phase1.py` 24 / `test_editor_screen.py` 9，共 392 用例。
+`test_evals.py` 24 / `test_phase1.py` 24 / `test_editor_screen.py` 10 / `test_websearch.py` 23，共 427 用例。
 
 ## 已交付（按版本）
+
+**v0.6.12（2026-12-16 · WebSearch 生态闭环 + research 子代理 + 固定底部状态栏）**
+
+- **web_search（零 key 通用）**：三引擎——bing（默认，cn.bing.com HTML 解析，真实页面
+  结构校验）、searxng（JSON API + 可选 X-API-Key，403 给「formats 未含 json」可读诊断）、
+  custom（url 模板 {q} + JSON 字段映射，适配任意私有检索端点）；config.websearch 配置，
+  enabled=false 不下发工具，用户级/工作区按子键合并
+- **research 子代理（第三类角色）**：本地读类 + web_search + web_fetch；独立轮数预算
+  （subagent_research_max_turns 默认 25）；提示词防注入边界 + 调研纪律（不猜 URL、
+  剩 4 轮必收尾标「未确认」）；task 的 prompt 参数别名兼容；真机两轮验证闭环
+- **编排容错与验证**：同 URL 抓取去重（404 再抓拦、成功复抓返回提示）；回灌头部带
+  搜索/抓取统计；轮数耗尽兜底带最近动作轨迹；结论无来源自动附「验证不通过」告警
+- **固定底部状态栏**：DECSTBM 滚动区预留最后一行；对话/思考计时/统计都在其上方；
+  有界擦除（按键零波及）；退出原位清理（擦框 → 再见 → 抹栏 → 复位，光标停「再见」
+  下一行）；三轮真机修复闭环（吞框 / 光标归位 / 残影 / 退出语义）
+- 测试 392 → 427；生态接入雷达 7.5 → 9.0（八维全部 ≥8）
 
 **v0.6.11（2026-12-15 · web_fetch 健壮性）**
 
@@ -536,13 +552,14 @@ miniagent/
 
 ## 明确没有的（刻意不做，见 roadmap）
 
-worktree 并行、中断续跑、WebSearch（定为可配置端点，未排期）、LSP/tree-sitter 代码索引、
-OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子代理仍是只读型（不写文件、
-不带 shell、不含补丁生成，review 只给结论与分级问题）。
+worktree 并行、LSP/tree-sitter 代码索引、OS 级沙箱、prompt caching、结构化计划存储、
+检索结果自动事实核查（深验证靠 research 提示词纪律与来源标注）；子代理仍是只读型
+（不写文件、不带 shell、不含补丁生成，review 只给结论与分级问题；research 可联网但
+同样只读）。
 
 ## 质量基线
 
-- 392 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 427 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带离线回放 fixture）
 - 离线回放回归（`evals/run.py --replay`，fixtures 7 题，报告分离 last_report.replay.json，进 CI）
@@ -553,7 +570,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.11`，tag 至 `v0.6.11`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.12`，tag 至 `v0.6.12`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成
