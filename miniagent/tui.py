@@ -26,6 +26,73 @@ TOOL_LABELS = {
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 THINK_SHOW_LIMIT = 2_000  # 思考正文直显上限（字符），超出部分省略并提示
+STATUS_MIN_ROWS = 10  # 终端太矮（<10 行）不启用固定状态栏，避免挤压正文
+
+
+def compose_status(left: str, right: str, width: int) -> str:
+    """状态栏文本：左操作提示 + 右工作区路径（与原 editor 提示行同款布局）。"""
+    total = max(20, width - 2)
+    budget = total - 3
+    right = (right or "").strip()
+    rw = 0
+    if right:
+        cap = max(8, min(budget - 14, max(24, total // 2)))
+        right = theme.shorten(right, cap)
+        rw = theme.display_width(right)
+    left_room = max(0, budget - rw) if right else total - 2
+    left = theme.truncate(left or "", left_room)
+    line = "  " + left
+    if right:
+        pad = max(1, total - 2 - theme.display_width(left) - rw)
+        line += " " * pad + right
+    return line
+
+
+class StatusBar:
+    """固定底部状态栏（v0.6.12 真机反馈：提示行不该随对话滚走）。
+
+    原理：ANSI 滚动区（DECSTBM）把最后一行划出来，所有输出（对话、思考计时、
+    转圈）都在滚动区内；状态栏独立画在最后一行，被 \x1b[J/2J 擦掉时由调用方
+    重绘（editor 的 write_hook）。非 TTY 全程 no-op。
+    """
+
+    def __init__(self) -> None:
+        self.active = False
+        self.text = ""
+
+    def _rows(self) -> int:
+        return theme.terminal_height()
+
+    def enable(self, left: str, right: str, width: int) -> None:
+        rows = self._rows()
+        if rows < STATUS_MIN_ROWS:
+            self.active = False
+            return
+        self.active = True
+        self.text = compose_status(left, right, width)
+        # 设滚动区为 1..H-1（会回到 home），再画状态栏，光标落在滚动区末行
+        sys.stdout.write(f"\x1b[1;{rows - 1}r")
+        self.redraw()
+
+    def redraw(self) -> None:
+        """重画最后一行并保持光标位置（editor 每次重绘后都会调用）。"""
+        if not self.active:
+            return
+        rows = self._rows()
+        sys.stdout.write(
+            "\x1b7"                                  # 存光标（DECSC）
+            + f"\x1b[{rows};1H\x1b[2K"               # 到最后一行清行
+            + theme.sgr(theme.GREY, self.text)       # 状态栏内容
+            + "\x1b8"                                # 还原光标（DECRC）
+        )
+        sys.stdout.flush()
+
+    def disable(self) -> None:
+        if not self.active:
+            return
+        self.active = False
+        sys.stdout.write("\x1b[r")  # 恢复全屏滚动区
+        sys.stdout.flush()
 
 
 class Console:
@@ -51,6 +118,7 @@ class Console:
             self._tty = bool(sys.stdout.isatty())
         except (AttributeError, ValueError):
             self._tty = False
+        self._sb = StatusBar()
 
     # ---------- 底层 ----------
 
@@ -247,6 +315,23 @@ class Console:
         if self._tty:
             sys.stdout.write("\r\x1b[K")  # 清掉转圈行，给真正的输出让位
             sys.stdout.flush()
+
+    # ---------- 固定状态栏 ----------
+
+    def status_bar(self, left: str, right: str) -> None:
+        """启用/刷新底部状态栏（每轮输入前调用，顺带处理终端尺寸变化）。"""
+        if not self._tty:
+            return
+        self._sb.enable(left, right, self.width)
+
+    def status_bar_touch(self, _text: str = "") -> None:
+        """editor 写入后调用（带写入内容参数）：擦除序列会波及状态栏，按需重绘。"""
+        if self._tty:
+            self._sb.redraw()
+
+    def status_bar_off(self) -> None:
+        if self._tty:
+            self._sb.disable()
 
     # ---------- 可选钩子 ----------
 

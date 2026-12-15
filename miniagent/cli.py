@@ -1091,16 +1091,29 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))
+    editor.write_hook = console.status_bar_touch  # editor 的擦屏序列会波及状态栏，写入后重绘
+
+    # 退出时恢复全屏滚动区（状态栏用的 DECSTBM）；atexit 兜住所有 return 路径
+    import atexit
+
+    atexit.register(console.status_bar_off)
 
     while True:
-        hint = f"{mode_text(cfg)} · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出"
+        # 固定底部状态栏（v0.6.12）：模式提示 + 工作区路径固定在窗口最后一行，
+        # 对话与思考计时都显示在它上方；每轮刷新顺带处理终端尺寸变化
+        console.status_bar(
+            f"{mode_text(cfg)} · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出",
+            str(cfg.workspace),
+        )
         try:
-            line = editor.read(hint=hint, hint_right=str(cfg.workspace))
+            line = editor.read()
         except KeyboardInterrupt:
+            console.status_bar_off()
             console.info("\n再见。")
             log_session_end()
             return 0, None
         if line is None:
+            console.status_bar_off()
             console.info("\n再见。")
             log_session_end()
             return 0, None
@@ -1136,6 +1149,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         if text.startswith("/"):
             outcome = handle_command(text)
             if outcome == "quit":
+                console.status_bar_off()
                 log_session_end()
                 return 0, None
             if isinstance(outcome, tuple) and outcome[0] == "restart":

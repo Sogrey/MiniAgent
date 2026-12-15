@@ -103,6 +103,15 @@ def terminal_width(fallback: int = 100, cap: int = 110) -> int:
     return max(40, min(cols, cap))
 
 
+def terminal_height(fallback: int = 24) -> int:
+    """终端行数（状态栏滚动区用）。太小就不启用固定状态栏。"""
+    try:
+        rows = shutil.get_terminal_size((80, fallback)).lines
+    except OSError:
+        rows = fallback
+    return max(1, rows)
+
+
 def truncate(text: str, width: int) -> str:
     """按显示宽度截断，超出加省略号。不考虑转义序列（调用前自行 strip）。"""
     if width <= 0:

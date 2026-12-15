@@ -411,6 +411,15 @@ class LineEditor:
     def __init__(self, completer: Completer | None = None, history: list[str] | None = None) -> None:
         self.completer = completer
         self.history = history if history is not None else []
+        # 输出钩子（可选）：固定状态栏模式下，editor 的 \x1b[J / \x1b[2J 会擦掉底部
+        # 状态栏，cli 挂钩子在每次写入后按需重绘
+        self.write_hook = None
+
+    def _emit(self, text: str) -> None:
+        if self.write_hook is not None:
+            self.write_hook(text)
+        else:
+            self._write(text)
 
     # ---------- 对外 ----------
 
@@ -431,12 +440,12 @@ class LineEditor:
             prompt_plain="",
             completer=self.completer,
             history=self.history,
-            write=self._write,
+            write=self._emit,
             cols=theme.terminal_width(cap=200),
             hint=hint,
             hint_right=hint_right,
         )
-        self._write("\n")  # 与上一段输出隔一行；只写一次，重绘不再重复
+        self._emit("\n")  # 与上一段输出隔一行；只写一次，重绘不再重复
         state.redraw()
 
         result = self._loop(state)
@@ -447,7 +456,7 @@ class LineEditor:
                 state.erase()
                 return ""
             state.redraw(with_hint=False)  # 输入框原地冻结成用户消息卡片
-            self._write("\n\n")  # 卡片与后续输出之间留一行
+            self._emit("\n\n")  # 卡片与后续输出之间留一行
             if not self.history or self.history[-1] != line:
                 self.history.append(line)
             return line
