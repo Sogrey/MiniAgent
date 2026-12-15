@@ -5,21 +5,25 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-15 · v0.6.11 已发）
+## 一句话现状（2026-12-15 · v0.6.11 已发 + dev 攒批 5 笔）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-11 连续十一版均为真机反馈与稳定性建设。
 **v0.6.11 已发（2026-12-15，CI 双绿）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
 mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+ 重定向
 换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392。
-main 与 dev 同步于 v0.6.11；worktree 并行设计已定稿（前置：可写子代理），
+**dev 攒批 5 笔（未发版，随 v0.6.12）**：WebSearch 落地（2026-12-15）——
+零 key 通用搜索引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+
+字段映射）+ web_search 工具与 gated 门控 + websearch 子键合并；
+测试 392 → 412。生态接入最后一项补齐。
+main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.11）
-- 质量基线：392 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 质量基线：412 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -118,10 +122,14 @@ main 与 dev 同步于 v0.6.11；worktree 并行设计已定稿（前置：可�
 
 ## 当前待办快照
 
-- **v0.6.11 已发（2026-12-15）**：web_fetch 健壮性两项（原 d2ddab8 攒批）随版交付；
-  main（run#9）/ dev（run#10）CI 均已验证 success，真机冒烟 --version/--help 通过
-- **下一步候选**：① WebSearch（设计定稿未排期）；② B 阶段 PyPI（等发布名拍板）；
-  ③ worktree 并行（前置：可写子代理，未排期，见 roadmap）；④ 按真机反馈继续攒批
+- **WebSearch 已落地（2026-12-15，dev 攒批 aed0ca2/bc76c4e/12dfc24，随 v0.6.12 发版）**：
+  设计划修订为「零 key 通用」——bing 默认（cn.bing.com HTML 解析，真实页面结构校验
+  2026-12-15）+ searxng（JSON + X-API-Key 可选，403 可读诊断）+ custom（url 模板 {q} +
+  字段映射，适配任意私有端点）；默认注册、enabled=false 不下发；权限与 web_fetch 同档；
+  子代理白名单不含；测试 392 → 412；真实网络冒烟 bing 引擎返回相关结果
+- **下一步候选**：① v0.6.12 发版（已攒 5 笔：websearch 3 笔 + docs 2 笔）；
+  ② B 阶段 PyPI（等发布名拍板）；③ worktree 并行（前置：可写子代理，未排期，见 roadmap）；
+  ④ 按真机反馈继续攒批（雷达八维里生态接入缺分项已清零，待复评）
 - **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
   模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
