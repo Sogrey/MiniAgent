@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.10**（2026-12-13，CI 修复（假 LLM 测试的 pyc 同秒陷阱：同秒同长度改写后陈旧 pyc 被读，注入 PYTHONDONTWRITEBYTECODE 隔离））
-> 代码规模：实现 ~8,500 行 + 测试 ~5,100 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，384 个离线用例全绿
+> 基准版本：**v0.6.11**（2026-12-15，web_fetch 健壮性：Cloudflare 挑战诊断 + mtime 条件请求 + 换源续传 relink）
+> 代码规模：实现 ~8,500 行 + 测试 ~5,200 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，392 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -28,7 +28,7 @@
 状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry(v0.6.8) 无 worktree 并行（前置：可写子代理，见 roadmap）
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
 终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   384 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   392 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       7.5    9.5   web_fetch/Skills/MCP 全能力/Plugins   仅 WebSearch（设计上待定）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -114,9 +114,18 @@ miniagent/
 
 测试（runner 实测）：`test_core.py` 126 / `test_tui.py` 53 / `test_menu.py` 43 /
 `test_providers.py` 41 / `test_hooks.py` 37 / `test_fallbacks.py` 18 / `test_release.py` 17 /
-`test_evals.py` 24 / `test_phase1.py` 16 / `test_editor_screen.py` 9，共 384 用例。
+`test_evals.py` 24 / `test_phase1.py` 24 / `test_editor_screen.py` 9，共 392 用例。
 
 ## 已交付（按版本）
+
+**v0.6.11（2026-12-15 · web_fetch 健壮性）**
+
+- **mtime / cf-mitigated**：HTTPError 识别 Cloudflare 人机挑战（cf-mitigated 头 + 挑战页
+  body 特征）给可读诊断；Last-Modified/ETag 透出，if_modified_since 条件请求 304 短路
+- **换源 / 续传**：重定向自动跟随并标注最终地址，目标主机二次校验（公开站点 302 到
+  本地地址一律拒绝，SSRF 闭环）；offset 参数 Range 续传，206 标注字节段与下一段 offset，
+  服务器忽略 Range 明确告知
+- 测试 384 → 392
 
 **v0.6.10（2026-12-13 · CI 修复）**
 
@@ -533,7 +542,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 质量基线
 
-- 384 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 392 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带离线回放 fixture）
 - 离线回放回归（`evals/run.py --replay`，fixtures 7 题，报告分离 last_report.replay.json，进 CI）
@@ -544,7 +553,7 @@ OS 级沙箱、prompt caching、辅助模型摘要、结构化计划存储；子
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.10`，tag 至 `v0.6.10`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.11`，tag 至 `v0.6.11`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成

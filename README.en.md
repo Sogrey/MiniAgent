@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.10-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.11-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-384%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-392%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -392,6 +392,26 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.11 (2026-12-15 · web_fetch robustness: cf-mitigated diagnosis + conditional requests + redirect/offset resume)
+
+- **cf-mitigated challenge diagnosis**: HTTPError responses are checked for Cloudflare
+  human challenges (the cf-mitigated: challenge header, or challenge-page body markers such
+  as cf-challenge / Just a moment / Attention Required) and produce a readable diagnosis
+  instead of a bare HTTPError; other HTTP errors get readable messages too, and network
+  errors are classified separately
+- **Conditional requests (mtime)**: the response's Last-Modified/ETag are surfaced in the
+  result header; the new if_modified_since parameter sends a conditional request, and a 304
+  returns "unchanged, reuse previous content" instead of being treated as an error
+- **Redirect relink + offset resume**: redirects are followed automatically and the final
+  URL is noted in the result header; a SafeRedirect handler rejects any redirect from a
+  public site to a local/link-local address (SSRF protection closed loop); the new offset
+  parameter resumes via Range requests — a 206 parses Content-Range to report the byte
+  range and next offset, and a server that ignores Range (200) is explicitly reported.
+  Large files can now be read segment by segment per the result header instead of the
+  first 400KB only
+- Tests 384 → 392 (8 new WebFetchRobustnessTests); live smoke: example.com
+  (last-modified surfaced), httpbin /range/1000 offset=500 (bytes 500-999/1000 correct)
 
 ### 0.6.10 (2026-12-13 · CI fix: pyc same-second staleness trap in the fake-LLM test)
 
