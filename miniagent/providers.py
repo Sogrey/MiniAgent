@@ -408,9 +408,12 @@ def fetch_models_cached(
 def merge_model_choices(models: list[str], preset_models: tuple[str, ...] = ()) -> tuple[list[str], set[str]]:
     """端点真实清单优先，预设建议补在后面（去重）。
 
+    去重按大小写不敏感比较：端点常见小写 id（xing4.1-preview），预设多按官方
+    大小写写（Xing4.1-Preview），同一模型的两种写法不该当成两条。
     返回 (合并列表, 仅来自预设的条目集合)——后者供展示层标注「预设建议」，
     避免把没在端点上验证过的模型名当成可用清单。
     """
     merged = list(dict.fromkeys(str(m) for m in models))
-    extras = [m for m in preset_models if m and m not in merged]
+    seen = {m.lower() for m in merged}
+    extras = [m for m in preset_models if m and m.lower() not in seen]
     return merged + extras, set(extras)

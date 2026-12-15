@@ -730,6 +730,12 @@ class ModelsCacheTests(unittest.TestCase):
         self.assertEqual(merged, ["a", "b", "c"])
         self.assertEqual(extras, {"c"})
 
+    def test_merge_model_choices_dedupes_case_insensitively(self):
+        """端点小写 id 与预设官方大小写是同一模型，不能当预设补充重复列出。"""
+        merged, extras = merge_model_choices(["xing4.1-preview"], ("Xing4.1-Preview",))
+        self.assertEqual(merged, ["xing4.1-preview"])
+        self.assertEqual(extras, set())
+
 
 class ModelCacheCLITests(unittest.TestCase):
     """--list-models 走缓存：第二次不再联网，--refresh 强制重拉。"""
