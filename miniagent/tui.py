@@ -102,9 +102,16 @@ class StatusBar:
             return
         self.active = False
         rows = self._rows()
-        # 退出语义（用户定）：输入框与驻底状态栏都要移除，光标停在移除后的位置。
-        # 先抹掉状态栏行再复位滚动区，否则栏文字会残留在屏底。
-        sys.stdout.write(f"\x1b[{rows};1H\x1b[2K" + "\x1b[r")
+        # 退出语义（用户定）：输入框与驻底状态栏都要移除，光标停在「再见」下一行。
+        # 先抹掉状态栏行再复位滚动区，否则栏文字残留在屏底；
+        # \x1b[r 复位滚动区时光标会被终端归位到 (1,1)（与 enable 同坑），
+        # 用单槽位 DECSC/DECRC 包住，光标原位不动。
+        sys.stdout.write(
+            "\x1b7"
+            + f"\x1b[{rows};1H\x1b[2K"
+            + "\x1b[r"
+            + "\x1b8"
+        )
         sys.stdout.flush()
 
 

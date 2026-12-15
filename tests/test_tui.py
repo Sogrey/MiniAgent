@@ -665,9 +665,9 @@ class StatusBarTests(unittest.TestCase):
         self.assertIn("\x1b[1;23r", out)      # DECSTBM 预留最后一行（24 行终端）
         self.assertIn("写入需确认 · 回车发送", out)
         self.assertIn(r"F:\ws", out)
-        self.assertEqual(out.count("\x1b8"), 2)  # enable 画一次 + touch 重绘一次
-        # 退出：先抹状态栏行再复位滚动区（栏文字不得残留屏底）
-        self.assertIn("\x1b[24;1H\x1b[2K\x1b[r", out)
+        self.assertEqual(out.count("\x1b8"), 3)  # enable 画一次 + touch 重绘一次 + disable 还原一次
+        # 退出：先抹状态栏行再复位滚动区（栏文字不得残留屏底），光标原位还原
+        self.assertIn("\x1b7\x1b[24;1H\x1b[2K\x1b[r\x1b8", out)
 
     def test_small_terminal_disabled(self):
         import os as _os
