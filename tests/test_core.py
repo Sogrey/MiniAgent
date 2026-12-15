@@ -1095,6 +1095,93 @@ class SubagentTests(unittest.TestCase):
         loop.run("审查测试")
         self.assertFalse((self.env.workspace / "hacked2.txt").exists())
 
+    def test_research_whitelist_and_task_schema(self):
+        """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research。"""
+        from miniagent.subagent import EXPLORE_TOOLS, RESEARCH_TOOLS
+
+        self.assertIn("web_search", RESEARCH_TOOLS)
+        self.assertIn("web_fetch", RESEARCH_TOOLS)
+        self.assertNotIn("web_search", EXPLORE_TOOLS)
+        schema = next(s for s in tools.schemas() if s["function"]["name"] == "task")
+        self.assertEqual(
+            schema["function"]["parameters"]["properties"]["agent_type"]["enum"],
+            ["explore", "review", "research"],
+        )
+
+    def test_research_subagent_searches_web(self):
+        """research 子代理联网调研：本地假 SearXNG 走通 搜索→结论→回灌 全链路。"""
+        import json as _json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        payload = _json.dumps({"results": [
+            {"title": "SearXNG 指南", "url": "https://docs.searxng.example/zh", "content": "开启 JSON 输出"},
+        ]})
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                data = payload.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            self.env.cfg.websearch = {
+                "engine": "searxng",
+                "base_url": f"http://127.0.0.1:{server.server_address[1]}",
+            }
+            llm = FakeLLM([
+                {"tool": ("task", {"description": "查 SearXNG 如何开启 JSON 输出", "agent_type": "research"})},
+                # 子代理搜索 → 拿到候选 → 给结论
+                {"tool": ("web_search", {"query": "searxng json format"})},
+                {"text": "开启 JSON 输出需 settings.json 的 search.formats 加 json。来源 https://docs.searxng.example/zh"},
+                {"text": "调研完成，结论见摘要。"},
+            ])
+            loop = AgentLoop(
+                self.env.cfg, llm, self.env.session,
+                Approver(auto=True, console=SilentConsole()), SilentConsole(),
+            )
+            answer = loop.run("查一下")
+            tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+            self.assertTrue(any("[子代理 research" in t for t in tool_texts), tool_texts)
+            self.assertTrue(
+                any("settings.json" in t and "docs.searxng.example" in t for t in tool_texts), tool_texts
+            )
+            self.assertIn("调研完成", answer)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_research_degrades_when_websearch_disabled(self):
+        """websearch.enabled=false 时 research 子代理搜索被拒（门控自然下渗子代理）。"""
+        self.env.cfg.websearch = {"enabled": False}
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "查资料", "agent_type": "research"})},
+            # 子代理尝试搜索：execute 兜底应返回「未启用」而非执行
+            {"tool": ("web_search", {"query": "anything"})},
+            {"text": "搜索工具不可用，仅给出本地结论。"},
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("调研测试")
+        subs = list((self.env.session.dir / "subagents").glob("*/messages.json"))
+        self.assertTrue(subs)
+        import json as _json
+
+        sub_msgs = _json.loads(subs[0].read_text(encoding="utf-8"))
+        tool_texts = [m["content"] for m in sub_msgs if m.get("role") == "tool"]
+        self.assertTrue(any("未启用" in t for t in tool_texts), tool_texts)
+
 
 class SkillsTests(unittest.TestCase):
     """Skills 渐进披露：索引注入、按需拉取、缺省名与冲突。"""
