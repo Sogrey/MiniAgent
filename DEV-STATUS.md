@@ -5,18 +5,19 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-15 · v0.6.11 已发 + dev 攒批 7 笔）
+## 一句话现状（2026-12-15 · v0.6.11 已发 + dev 攒批 10 笔）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-11 连续十一版均为真机反馈与稳定性建设。
 **v0.6.11 已发（2026-12-15，CI 双绿）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
 mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+ 重定向
 换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392。
-**dev 攒批 7 笔（未发版，随 v0.6.12）**：WebSearch 落地（2026-12-15）——
+**dev 攒批 10 笔（未发版，随 v0.6.12）**：WebSearch 落地（2026-12-15）——
 零 key 通用搜索引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+
 字段映射）+ web_search 工具与 gated 门控 + websearch 子键合并；
 research 联网调研子代理（第三类角色，web_search + web_fetch，提示词带
-防注入边界）。测试 392 → 415。生态接入最后一项补齐。
+防注入边界）+ 真机两轮观察后的修复（task prompt 别名、research 独立轮数
+预算 25、不猜 URL/剩轮必收尾纪律）。测试 392 → 418。
 main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
@@ -24,7 +25,7 @@ main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.11）
-- 质量基线：412 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 质量基线：418 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -120,17 +121,21 @@ main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前
 - **pyproject.toml 改版本**用 PowerShell -replace 全量替换，别手编（BOM 会咬人）
 - **测试碰用户级配置**：`Config.load` 不传 `user_home` 会读真机 `~/.mini-agent/config.json`，
   断言会被本机配置污染；单测一律注入临时 home（既有用例已固化）
+- **默认 Stop 钩子在本仓库恒超时放行**：tests/ 存在 → 默认钩子注入全量测试拦截，
+  但 418 例要跑 ~36s，超过钩子 30s 超时上限 → 每次发版收尾都打印
+  「钩子超时（30s，已按放行处理）」（真机 2026-12-15 观察）。别把它当验证保障，
+  重要改动自己跑全量；想让它真拦就得把钩子超时调大或换增量测试命令
 
 ## 当前待办快照
 
-- **WebSearch 已落地（2026-12-15，dev 攒批 aed0ca2/bc76c4e/12dfc24，随 v0.6.12 发版）**：
-  设计划修订为「零 key 通用」——bing 默认（cn.bing.com HTML 解析，真实页面结构校验
-  2026-12-15）+ searxng（JSON + X-API-Key 可选，403 可读诊断）+ custom（url 模板 {q} +
-  字段映射，适配任意私有端点）；默认注册、enabled=false 不下发；权限与 web_fetch 同档；
-  子代理白名单不含；测试 392 → 412；真实网络冒烟 bing 引擎返回相关结果
-- **下一步候选**：① v0.6.12 发版（已攒 5 笔：websearch 3 笔 + docs 2 笔）；
-  ② B 阶段 PyPI（等发布名拍板）；③ worktree 并行（前置：可写子代理，未排期，见 roadmap）；
-  ④ 按真机反馈继续攒批（雷达八维里生态接入缺分项已清零，待复评）
+- **WebSearch + research 已落地（2026-12-15，dev 攒批 8 笔，随 v0.6.12 发版）**：
+  web_search 三引擎（bing 默认 keyless / searxng JSON / custom 模板+字段映射）、
+  gated 门控、research 子代理（web_search + web_fetch）；真机两轮验证（xing4.1）：
+  首轮暴露三问题已修（prompt 别名、research 轮数 25、提示词不猜 URL/剩轮收尾），
+  复验证 16 轮产出带「未确认」清单的完整结论，主上下文仅 10.3k tokens
+- **下一步候选**：① v0.6.12 发版（攒批 10 笔，四件套需补 roadmap 决策 #2 的
+  research 例外口径 + 雷达生态接入复评）；② B 阶段 PyPI（等发布名拍板）；
+  ③ worktree 并行（前置：可写子代理，未排期）；④ 真机继续观察三类子代理选择准确性
 - **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
   模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
