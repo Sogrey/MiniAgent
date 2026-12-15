@@ -5,17 +5,18 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-15 · v0.6.11 已发 + dev 攒批 5 笔）
+## 一句话现状（2026-12-15 · v0.6.11 已发 + dev 攒批 7 笔）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-11 连续十一版均为真机反馈与稳定性建设。
 **v0.6.11 已发（2026-12-15，CI 双绿）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
 mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+ 重定向
 换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392。
-**dev 攒批 5 笔（未发版，随 v0.6.12）**：WebSearch 落地（2026-12-15）——
+**dev 攒批 7 笔（未发版，随 v0.6.12）**：WebSearch 落地（2026-12-15）——
 零 key 通用搜索引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+
 字段映射）+ web_search 工具与 gated 门控 + websearch 子键合并；
-测试 392 → 412。生态接入最后一项补齐。
+research 联网调研子代理（第三类角色，web_search + web_fetch，提示词带
+防注入边界）。测试 392 → 415。生态接入最后一项补齐。
 main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
