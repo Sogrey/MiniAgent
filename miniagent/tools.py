@@ -769,11 +769,23 @@ tool(
 )(web_search)
 
 
-def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> ToolResult:
-    """派只读子代理（探索或审查），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。"""
+def task(
+    ctx: ToolContext,
+    description: str = "",
+    agent_type: str = "explore",
+    prompt: str = "",
+) -> ToolResult:
+    """派只读子代理（探索/审查/联网调研），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。
+
+    prompt 是 description 的兼容别名：真机观察部分模型习惯传 prompt，硬拒会让它
+    连试几轮浪费预算（2026-12-15 xing4.1 实测），这里合并容错。
+    """
+    text = (description or prompt or "").strip()
+    if not text:
+        raise ToolError("description 不能为空（要自包含：查什么/审什么、按什么标准、输出格式）")
     if ctx.spawn_subagent is None:
         return ToolResult(False, "[error] 子代理不可用（未启用或当前为子代理会话）")
-    return ctx.spawn_subagent(description=description, agent_type=agent_type)
+    return ctx.spawn_subagent(description=text, agent_type=agent_type)
 
 
 tool(
@@ -797,6 +809,10 @@ tool(
                 "type": "string",
                 "enum": ["explore", "review", "research"],
                 "description": "explore = 只读探索；review = 审查我本会话刚改的文件；research = 联网查外部资料",
+            },
+            "prompt": {
+                "type": "string",
+                "description": "description 的兼容别名（二选一即可，内容要求同 description）",
             },
         },
         "required": ["description"],

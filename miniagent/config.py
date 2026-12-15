@@ -119,6 +119,8 @@ class Config:
     # 子代理（只读探索，隔离上下文，只把摘要带回主对话）
     subagent_enabled: bool = True
     subagent_max_turns: int = 15
+    # research 类型单独预算：联网调研常在 404 上试错，比本地探索多吃轮数（真机观察 2026-12-15）
+    subagent_research_max_turns: int = 25
     subagent_max_tokens_chars: int = 4_000  # 摘要回传给主上下文的字符上限
 
     # 网页搜索（web_search 工具）：默认引擎 bing（无 key）；engine 可选
