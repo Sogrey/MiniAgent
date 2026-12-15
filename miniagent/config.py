@@ -102,6 +102,8 @@ class Config:
     fallbacks: list = field(default_factory=list)
     # 辅助模型（v0.6.8）：上下文压缩摘要用便宜模型，写法同 fallbacks 条目；未配则用规则摘要
     summary_model: object = None
+    # 审查模型（v0.6.13）：review 子代理用哪个模型（写法同上）；未配则跟随主模型
+    review_model: object = None
     temperature: float = 0.1
     timeout: int = 120
 
@@ -383,6 +385,12 @@ class Config:
         if self.summary_model in (None, ""):
             return None
         return self._resolve_entry(self.summary_model, "summary_model")
+
+    def resolved_review_model(self) -> dict | None:
+        """审查模型（review 子代理用）解析；未配置或无效返回 None（跟随主模型）。"""
+        if self.review_model in (None, ""):
+            return None
+        return self._resolve_entry(self.review_model, "review_model")
 
     def require_api_key(self) -> str:
         if self.api_key:

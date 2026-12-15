@@ -7,6 +7,8 @@
 
   "_辅助模型": "上下文压缩摘要用便宜模型（写法同 fallbacks 条目）；未配则用规则摘要。配了以后大上下文的压缩不再烧主模型的钱",
   "summary_model": {"provider": "deepseek", "model": "deepseek-chat"},
+  "_审查模型": "review 子代理用哪个模型（写法同 fallbacks 条目）；不配则跟随主模型。审查要通读长文件，可指定更便宜或更强的第二双眼；审查模型不可用时自动回落主模型",
+  "review_model": "",
   "provider": "teleai",
   "providers": [
     {

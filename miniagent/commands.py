@@ -27,7 +27,7 @@ COMMANDS: list[Command] = [
     Command("/cost", "/cost", "查看本会话 token 用量"),
     Command("/todo", "/todo", "查看 Agent 维护的任务清单"),
     Command("/config", "/config", "查看当前配置"),
-    Command("/model", "/model [名称|list]", "查看或切换模型；list 拉取端点模型清单"),
+    Command("/model", "/model [名称|list|status]", "查看或切换模型；list 拉清单（--refresh 强拉）；status 看链路/连通性/延迟"),
     Command("/provider", "/provider [id]", "交互选择厂商：未配置现场配置后直接用，已配置选完默认模型即切换；指定 id 直接切换（本会话）"),
     Command("/plan", "/plan", "切换只读/计划模式（只看不改）"),
     Command("/auto", "/auto", "切换自动批准（高风险命令仍需确认）"),
