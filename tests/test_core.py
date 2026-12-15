@@ -1037,7 +1037,7 @@ class SubagentTests(unittest.TestCase):
     def test_schemas_filter(self):
         schemas = tools.schemas({"read_file", "grep"})
         self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
-        self.assertEqual(len(tools.schemas()), 13)  # 11 老工具 + task + skill_read
+        self.assertEqual(len(tools.schemas()), 14)  # 11 老工具 + task + skill_read + web_search
 
     def test_unknown_agent_type_rejected(self):
         from miniagent import subagent as sa
@@ -1240,7 +1240,7 @@ class SkillReadToolTests(unittest.TestCase):
     def test_tool_registered_in_schemas(self):
         names = [s["function"]["name"] for s in tools.schemas()]
         self.assertIn("skill_read", names)
-        self.assertEqual(len(tools.schemas()), 13)  # 12 + skill_read
+        self.assertEqual(len(tools.schemas()), 14)  # 12 + skill_read + web_search
 
     def test_read_class_no_approval(self):
         decision = self.env.policy.check("skill_read", {"name": "deploy"})
