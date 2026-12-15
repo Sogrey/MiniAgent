@@ -123,6 +123,8 @@ class _State:
         self.hist_idx: int | None = None
         self.draft = ""
         self.cursor_row = 0
+        # 上一帧渲染高度（redraw/erase 有界擦除用，绝不波及下方状态栏）
+        self.last_height = 0
 
     # ---------- 文本布局 ----------
 
@@ -202,10 +204,17 @@ class _State:
 
     def redraw(self, with_hint: bool = True) -> None:
         lines, crow, ccol = self._render(with_hint)
+        menu_count = len(self.menu) if self.menu else 0
         parts: list[str] = []
         if self.cursor_row:
             parts.append(f"\x1b[{self.cursor_row}A")
-        parts.append("\r\x1b[J")
+        parts.append("\r")
+        # 有界擦除（v0.6.12）：只清上一帧自己的高度，不用 \x1b[J——
+        # 那会波及下方固定状态栏，每次按键都重绘还会在部分终端面板产生叠印残影
+        if self.last_height:
+            for _ in range(self.last_height):
+                parts.append("\x1b[2K\x1b[1B")
+            parts.append(f"\x1b[{self.last_height}A\r")
         parts.append(lines[0])
         for line in lines[1:]:
             parts.append("\n" + line)
@@ -216,7 +225,7 @@ class _State:
                 label = theme.truncate(f"{value.strip()}  {desc}", self.box_w - 8)
                 style = theme.REVERSE if i == self.menu_idx else theme.GREY
                 parts.append("\n" + "  " + theme.sgr(style, " " + label + " "))
-            last += len(self.menu)
+            last += menu_count
 
         up = last - crow
         if up:
@@ -226,6 +235,7 @@ class _State:
             parts.append(f"\x1b[{ccol}C")
 
         self.cursor_row = crow
+        self.last_height = len(lines) + menu_count
         self.write("".join(parts))
 
     # ---------- 擦除 / 冻结 ----------
@@ -234,9 +244,14 @@ class _State:
         parts: list[str] = []
         if self.cursor_row:
             parts.append(f"\x1b[{self.cursor_row}A")
-        parts.append("\r\x1b[J")
+        parts.append("\r")
+        if self.last_height:
+            for _ in range(self.last_height):
+                parts.append("\x1b[2K\x1b[1B")
+            parts.append(f"\x1b[{self.last_height}A\r")
         self.write("".join(parts))
         self.cursor_row = 0
+        self.last_height = 0
 
     # ---------- 编辑 ----------
 

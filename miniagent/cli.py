@@ -1091,7 +1091,14 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))
-    editor.write_hook = console.status_bar_touch  # editor 的擦屏序列会波及状态栏，写入后重绘
+
+    def _on_editor_write(text: str) -> None:
+        # 有界擦除后按键路径不再波及状态栏；只有 Ctrl-L 全屏清除需要补绘
+        # （每键重绘会在部分终端面板产生叠印残影，真机 2026-12-16）
+        if "\x1b[2J" in text:
+            console.status_bar_touch()
+
+    editor.write_hook = _on_editor_write
 
     # 退出时恢复全屏滚动区（状态栏用的 DECSTBM）；atexit 兜住所有 return 路径
     import atexit
