@@ -17,7 +17,7 @@ web_search 工具与 gated 门控 + websearch 子键合并；research 联网调�
 回灌带搜索/抓取统计、空结论兑底带轨迹、无来源告警、交叉验证提示段）；
 固定底部状态栏（DECSTBM 滚动区 + 有界擦除 + 退出原位清理，三轮真机
 修复闭环）；测试 392 → 427；生态接入雷达 7.5 → 9.0（八维全部 ≥8）。
-**v0.6.13 待发（A 批三件已落地，445 例全绿）**：/model status 链路体检 +
+**v0.6.13 待发（A 批三件已落地，446 例全绿）**：/model status 链路体检 +
 模型清单缓存（--refresh 强拉、失败退回旧缓存/预设建议）+ 审查模型分工
 （review_model，不可用回落主模型）；真机冒烟 --list-models 已过（缓存命中/强拉）。
 main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可写子代理），
@@ -27,7 +27,7 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.12）
-- 质量基线：445 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 质量基线：446 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -141,7 +141,7 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 - **v0.6.13 待发（2026-12-16）**：厂商配置 A 批三件已落地——/model status（链路/
   延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
   24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理
-  独立客户端、不可用回落主模型）；测试 427 → 445 全绿，真机冒烟
+  独立客户端、不可用回落主模型）；测试 427 → 446 全绿，真机冒烟
   --list-models / --refresh / 缓存命中已过；尚未升版本号/发版（等用户拍板时机）
 - **下一步候选**：① 厂商后续 B 批 = anthropic 协议适配层（llm.py 分层，独立一版）；
   ② 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；③ OpenClaw 配置
@@ -158,3 +158,4 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 ```
 
 > AI生成
+

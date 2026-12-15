@@ -112,9 +112,9 @@ miniagent/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试（runner 实测）：`test_core.py` 134 / `test_tui.py` 57 / `test_providers.py` 56 / `test_menu.py` 43 /
+测试（runner 实测）：`test_core.py` 134 / `test_tui.py` 57 / `test_providers.py` 57 / `test_menu.py` 43 /
 `test_hooks.py` 37 / `test_evals.py` 24 / `test_phase1.py` 24 / `test_fallbacks.py` 20 /
-`test_release.py` 17 / `test_editor_screen.py` 10 / `test_websearch.py` 23，共 445 用例。
+`test_release.py` 17 / `test_editor_screen.py` 10 / `test_websearch.py` 23，共 446 用例。
 
 ## 已交付（按版本）
 
@@ -127,12 +127,12 @@ miniagent/
   条目上限 20）；`--list-models` 与 `/model list` 默认命中缓存不再联网，
   `--list-models --refresh` / `/model list --refresh` 强拉；网络失败退回旧缓存并
   标注失败原因，无缓存时退回厂商预设建议并标注「未经端点验证」；预设建议与端点
-  真实清单合并去重（预设补充项显式标注）
+  真实清单合并去重（大小写不敏感，预设补充项显式标注）
 - **审查模型分工**：`review_model`（写法同 `summary_model` / fallbacks 条目）——
   review 子代理改走独立客户端，未配置则跟随主模型；审查模型调用失败自动回落主模型
   （fallback 通知进状态栏提示），审查这一步不因选型失败而缺席
-- 测试 427 → 445（新增缓存落盘/复用/TTL/失败退回/坏文件免疫/条目上限、状态视图、
-  审查模型解析与子代理接线）
+- 测试 427 → 446（新增缓存落盘/复用/TTL/失败退回/坏文件免疫/条目上限、状态视图、
+  审查模型解析与子代理接线、大小写去重）
 
 **v0.6.12（2026-12-16 · WebSearch 生态闭环 + research 子代理 + 固定底部状态栏）**
 
@@ -575,7 +575,7 @@ worktree 并行、LSP/tree-sitter 代码索引、OS 级沙箱、prompt caching�
 
 ## 质量基线
 
-- 445 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 446 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带离线回放 fixture）
 - 离线回放回归（`evals/run.py --replay`，fixtures 7 题，报告分离 last_report.replay.json，进 CI）
