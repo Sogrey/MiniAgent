@@ -30,6 +30,21 @@ USER_CONFIG = Path(".mini-agent/config.json")
 USER_CONFIG_ALT = Path(".miniagent/config.json")  # 早期文档写法，只读兼容
 
 
+def _merge_websearch(base: dict, new: dict) -> None:
+    """websearch 块按子键合并：data.update 是整块顶掉，会把用户级的引擎配置
+    顶没——先归并进 new，update 后自然生效（工作区键胜，用户级打底）。"""
+    if isinstance(base.get("websearch"), dict) and isinstance(new.get("websearch"), dict):
+        new["websearch"] = {**base["websearch"], **new["websearch"]}
+
+
+def _absorb(data: dict, path: Path, files: list[Path]) -> None:
+    """读一份配置并入 data：websearch 子键合并 + 整体字段覆盖 + 登记 files。"""
+    new = _read_config(path)
+    _merge_websearch(data, new)
+    data.update(new)
+    files.append(path)
+
+
 def user_config_paths(home: Path | None = None) -> list[Path]:
     """用户级配置候选（首选在前）。home 可注入，便于测试隔离。"""
     base = Path(home).expanduser() if home is not None else Path.home()
@@ -106,6 +121,11 @@ class Config:
     subagent_max_turns: int = 15
     subagent_max_tokens_chars: int = 4_000  # 摘要回传给主上下文的字符上限
 
+    # 网页搜索（web_search 工具）：默认引擎 bing（无 key）；engine 可选
+    # bing / searxng（base_url + 可选 api_key）/ custom（url_template 含 {q} + JSON 字段映射）。
+    # enabled=false 时该工具不注册；用户级与工作区按子键合并
+    websearch: dict = field(default_factory=dict)
+
     # MCP（外部工具服务器，settings.json 的 mcp_servers 配置）
     mcp_enabled: bool = True
     mcp_call_timeout: int = 60
@@ -168,24 +188,20 @@ class Config:
             cfg_file = Path(config_path).expanduser().resolve()
             if not cfg_file.is_file():
                 raise SystemExit(f"配置文件不存在: {cfg_file}")
-            data.update(_read_config(cfg_file))
-            files.append(cfg_file)
+            _absorb(data, cfg_file, files)
         else:
             # 用户级打底，工作区按字段覆盖：项目只写 model 也能继承全局 key
             for candidate in user_config_paths(user_home):
                 if candidate.is_file():
-                    data.update(_read_config(candidate))
-                    files.append(candidate)
+                    _absorb(data, candidate, files)
                     break
             root = workspace / CONFIG_REL
             legacy = workspace / CONFIG_LEGACY
             if root.is_file():
-                data.update(_read_config(root))
-                files.append(root)
+                _absorb(data, root, files)
             elif not files and legacy.is_file():
                 # 旧位置只是回退：用户级已配置时以用户级为准（roadmap A 优先级）
-                data.update(_read_config(legacy))
-                files.append(legacy)
+                _absorb(data, legacy, files)
 
         # 环境变量优先级高于文件，便于 CI/临时切换
         env_map = {

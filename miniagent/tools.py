@@ -384,9 +384,14 @@ def todo_read(ctx: ToolContext) -> ToolResult:
 _REGISTRY: dict[str, dict] = {}
 
 
-def tool(name: str, description: str, parameters: dict) -> Callable:
+def tool(name: str, description: str, parameters: dict, gated: bool = False) -> Callable:
+    """gated=True 的工具依赖配置开关：config 关掉则不下发 schema（模型视角未注册）。"""
+
     def decorator(fn: Callable) -> Callable:
-        _REGISTRY[name] = {"name": name, "description": description, "parameters": parameters, "fn": fn}
+        _REGISTRY[name] = {
+            "name": name, "description": description, "parameters": parameters,
+            "fn": fn, "gated": gated,
+        }
         return fn
 
     return decorator
@@ -724,6 +729,46 @@ tool(
 )(web_fetch)
 
 
+def web_search(ctx: ToolContext, query: str, max_results: int = 0) -> ToolResult:
+    """搜索网页并返回结果列表（标题 + URL + 摘要）。默认走 Bing（无 key），
+    引擎可经 config.websearch 配置（bing / searxng / custom）。端点来自用户配置，
+    模型只传 query——拿到 URL 后用 web_fetch 深读。
+    """
+    from . import websearch as _ws
+
+    q = str(query or "").strip()
+    if not q:
+        raise ToolError("query 不能为空")
+    n = int(max_results or 0)
+    if n < 0 or n > 20:
+        raise ToolError(f"max_results 取值 0-20（0 = 用配置默认），收到 {n}")
+    cfg = getattr(ctx.config, "websearch", None)
+    try:
+        return ToolResult(True, _ws.search(cfg, q, n or None))
+    except ValueError as exc:  # 配置错（含引擎字段缺失/未知引擎），可读文案
+        raise ToolError(str(exc)) from exc
+    except RuntimeError as exc:  # 网络/引擎错误
+        raise ToolError(str(exc)) from exc
+
+
+tool(
+    "web_search",
+    "搜索网页，返回 N 条结果（标题、URL、摘要）。适合回答需要外部/最新信息的问题；"
+    "拿到 URL 后用 web_fetch 深读正文。默认引擎 Bing 不需要任何 key；"
+    "搜索端点与引擎由用户在 config.json 的 websearch 块配置（searxng 自建实例 / "
+    "custom 私有端点），本工具不消耗第三方密钥。结果只有摘要，判断以原文为准。",
+    {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "搜索关键词，建议具体（技术词 + 场景）"},
+            "max_results": {"type": "integer", "description": "返回条数 1-20，默认用配置（5）", "minimum": 0, "maximum": 20},
+        },
+        "required": ["query"],
+    },
+    gated=True,
+)(web_search)
+
+
 def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> ToolResult:
     """派只读子代理（探索或审查），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。"""
     if ctx.spawn_subagent is None:
@@ -805,12 +850,22 @@ tool(
 )(skill_read)
 
 
-def schemas(names_filter: set[str] | None = None) -> list[dict]:
-    """工具 JSON Schema。names_filter 不为空时只返回白名单内工具（子代理用）。"""
+def _tool_available(entry: dict, config) -> bool:
+    """gated 工具的可用性检查；config 为 None（无会话上下文的调用方）视为可用。"""
+    if not entry.get("gated") or config is None:
+        return True
+    from . import websearch as _ws
+
+    return _ws.is_enabled(config)
+
+
+def schemas(names_filter: set[str] | None = None, config=None) -> list[dict]:
+    """工具 JSON Schema。names_filter 不为空时只返回白名单内工具（子代理用）；
+    gated 工具在 config 显式关闭时不下发（模型视角未注册）。"""
     return [
         {"type": "function", "function": {"name": v["name"], "description": v["description"], "parameters": v["parameters"]}}
         for v in _REGISTRY.values()
-        if names_filter is None or v["name"] in names_filter
+        if (names_filter is None or v["name"] in names_filter) and _tool_available(v, config)
     ]
 
 
@@ -824,6 +879,8 @@ def execute(ctx: ToolContext, name: str, args: dict) -> ToolResult:
     entry = _REGISTRY.get(name)
     if not entry:
         return ToolResult(False, f"[error] 未知工具: {name}")
+    if not _tool_available(entry, ctx.config):
+        return ToolResult(False, "[error] web_search 未启用（config.websearch.enabled=false）")
     try:
         return entry["fn"](ctx, **args)
     except TypeError as exc:

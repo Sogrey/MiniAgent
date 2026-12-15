@@ -458,7 +458,7 @@ class AgentLoop:
 
     def _call_model(self) -> LLMResponse:
         stream = self.config.stream
-        schemas = tools.schemas(self.tool_filter)
+        schemas = tools.schemas(self.tool_filter, config=self.config)  # gated 工具按配置下发
         if self.mcp is not None and self.tool_filter is None:
             schemas = schemas + self.mcp.schemas()  # MCP 动态工具只在主循环出现
         if not stream:
