@@ -1079,6 +1079,42 @@ class SubagentTests(unittest.TestCase):
         # 审查者白名单同 explore：其结论在 task 结果里（APPROVE + 理由）
         self.assertTrue(any("APPROVE" in t and "无权" not in t.split("APPROVE")[0][:50] for t in tool_texts), tool_texts)
 
+    def test_review_uses_configured_review_model_with_main_fallback(self):
+        """review_model 配了就用独立客户端（审查分工）；主模型作为兜底。"""
+        created = {}
+
+        class _ReviewFake(FakeLLM):
+            def __init__(self, **kwargs):
+                super().__init__([{"text": "APPROVE\n无问题。"}])
+                self.kwargs = kwargs
+                self.fallbacks = []
+                self.on_fallback = None
+                created["client"] = self
+
+        self.env.cfg.review_model = {"provider": "teleai", "model": "Xing4.1-Preview"}
+        self.env.cfg.providers = {"teleai": {"base_url": "https://api-maas.teleai.com.cn/v1", "api_key": "sk-t"}}
+        main = FakeLLM([
+            {"tool": ("task", {"description": "审查一下", "agent_type": "review"})},
+            {"text": "收尾。"},
+        ])
+        main.base_url = "https://api.example.com/v1"
+        main.api_key = "sk-main"
+        main.model = "main-model"
+        loop = AgentLoop(
+            self.env.cfg, main, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        with patch("miniagent.subagent.LLMClient", _ReviewFake):
+            loop.run("改完自查")
+        client = created["client"]
+        self.assertEqual(client.kwargs["model"], "Xing4.1-Preview")
+        self.assertEqual(client.kwargs["base_url"], "https://api-maas.teleai.com.cn/v1")
+        self.assertEqual(client.kwargs["api_key"], "sk-t")
+        self.assertTrue(client.fallbacks, "审查模型不可用时应回落主模型")
+        self.assertEqual(client.fallbacks[0].model, "main-model")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("APPROVE" in t for t in tool_texts), tool_texts)
+
     def test_review_agent_same_readonly_whitelist(self):
         """review 子代理同样是只读：write_file 被拒。"""
         llm = FakeLLM([
