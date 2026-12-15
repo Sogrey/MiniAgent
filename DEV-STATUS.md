@@ -9,7 +9,7 @@
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-11 连续十一版均为真机反馈与稳定性建设。
-**v0.6.11 已发（2026-12-15）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
+**v0.6.11 已发（2026-12-15，CI 双绿）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
 mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+ 重定向
 换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392。
 main 与 dev 同步于 v0.6.11；worktree 并行设计已定稿（前置：可写子代理），
@@ -119,7 +119,7 @@ main 与 dev 同步于 v0.6.11；worktree 并行设计已定稿（前置：可�
 ## 当前待办快照
 
 - **v0.6.11 已发（2026-12-15）**：web_fetch 健壮性两项（原 d2ddab8 攒批）随版交付；
-  发版后 CI 与真机冒烟随发版后核对
+  main（run#9）/ dev（run#10）CI 均已验证 success，真机冒烟 --version/--help 通过
 - **下一步候选**：① WebSearch（设计定稿未排期）；② B 阶段 PyPI（等发布名拍板）；
   ③ worktree 并行（前置：可写子代理，未排期，见 roadmap）；④ 按真机反馈继续攒批
 - **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
