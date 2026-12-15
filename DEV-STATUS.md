@@ -5,7 +5,7 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-16 · v0.6.12 已发，CI 双绿）
+## 一句话现状（2026-12-16 · v0.6.12 已发；厂商配置 A 批落地待发 v0.6.13）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-12 连续十二版均为真机反馈与稳定性建设。
@@ -17,6 +17,9 @@ web_search 工具与 gated 门控 + websearch 子键合并；research 联网调�
 回灌带搜索/抓取统计、空结论兑底带轨迹、无来源告警、交叉验证提示段）；
 固定底部状态栏（DECSTBM 滚动区 + 有界擦除 + 退出原位清理，三轮真机
 修复闭环）；测试 392 → 427；生态接入雷达 7.5 → 9.0（八维全部 ≥8）。
+**v0.6.13 待发（A 批三件已落地，445 例全绿）**：/model status 链路体检 +
+模型清单缓存（--refresh 强拉、失败退回旧缓存/预设建议）+ 审查模型分工
+（review_model，不可用回落主模型）；真机冒烟 --list-models 已过（缓存命中/强拉）。
 main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
@@ -24,7 +27,7 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.12）
-- 质量基线：427 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 质量基线：445 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -135,14 +138,16 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 
 ## 当前待办快照
 
-- **v0.6.12 已发（2026-12-16）**：WebSearch 生态闭环 + research 子代理 + 固定底部
-  状态栏，随版推齐（原 19 笔攒批全部清零）；生态接入雷达复评 9.0（八维全 ≥8）；
-  main（run#11）/ dev（run#12）CI 均已验证 success，真机冒烟 --version/--p 一轮对话通过
-- **下一步候选**：① 真机继续观察三类子代理选择准确性与状态栏手感
-  （窄窗口/Windows Terminal 深浅色都过一遍）；② B 阶段 PyPI（等发布名拍板）；
-  ③ worktree 并行（前置：可写子代理，未排期）；④ 按真机反馈继续攒批
-- **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
-  模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
+- **v0.6.13 待发（2026-12-16）**：厂商配置 A 批三件已落地——/model status（链路/
+  延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
+  24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理
+  独立客户端、不可用回落主模型）；测试 427 → 445 全绿，真机冒烟
+  --list-models / --refresh / 缓存命中已过；尚未升版本号/发版（等用户拍板时机）
+- **下一步候选**：① 厂商后续 B 批 = anthropic 协议适配层（llm.py 分层，独立一版）；
+  ② 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；③ OpenClaw 配置
+  导入（需一份真实 openclaw.json 样例）；④ 真机继续观察三类子代理选择准确性与
+  状态栏手感（窄窗口/WT 深浅色）；⑤ B 阶段 PyPI（等发布名拍板）；⑥ worktree 并行
+  （前置：可写子代理，未排期）；⑦ 按真机反馈继续攒批
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
   **包名暂不改**（Git 直装沿用现名），PyPI 改名讨论搁置
 

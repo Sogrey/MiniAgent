@@ -182,6 +182,11 @@ picked by `provider`:
 - Precedence: env vars > top-level `base_url` / `model` / `api_key` (explicit override) > the `providers` entry whose `id` matches > preset defaults
 - Provider-specific env vars (e.g. `TELEAI_API_KEY`) are recognized automatically
 - In-session: `/provider` lists/switches providers, `/model list` fetches the real model list from the endpoint (GET `/models`), `/model <ID>` switches
+- `/model status` shows the whole chain at a glance: provider, endpoint, primary model, key source,
+  fallback chain, summary/review models, last first-byte latency, connectivity and list-cache age
+- Model list cache (`~/.mini-agent/models-cache.json`, reused for 24h): `/model list` and `--list-models`
+  stop hitting the network after the first call; `--refresh` forces a fetch; on network failure the stale
+  cache is used with a note, falling back to preset suggestions when no cache exists
 
 One-shot overrides (not persisted; flag names follow the OpenClaw habit):
 
@@ -193,6 +198,7 @@ miniagent --custom-provider-id my-local-model \
          --custom-api-key "your-api-key-if-needed" \
          --custom-compatibility openai
 miniagent --list-models   # fetch and print the endpoint's model list, then exit
+miniagent --list-models --refresh   # ignore the local cache and refetch
 ```
 
 > `--compatibility` currently accepts `openai` only (anthropic is reserved on the roadmap); `--api-key` applies to this process only.

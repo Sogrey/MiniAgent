@@ -296,14 +296,19 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
       / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
-- [x] **模型别名与多模型分工**（2026-12-13 部分落地：辅助模型摘要 + 主备模型；主/便宜/
-      审查三模型的完整分工待续）：上下文压缩摘要可配 summary_model（写法同 fallbacks
-      条目），摘要失败自动退回规则摘要；usage 缓存命中字段兼容三种端点并在 /cost 展示；
-      system prompt / 工具 schema 顺序 / 消息前缀已确认稳定，自动前缀缓存可直接命中
-- [ ] **/model status 命令**：当前 primary/fallback、连通性、最近一次调用延迟
-      一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）
-- [ ] **模型清单缓存与刷新**：/models 结果落盘（.mini-agent/models-cache.json），
-      --list-models --refresh 强拉；预设建议与端点真实清单合并去重
+- [x] **模型别名与多模型分工**（2026-12-13 起，2026-12-16 补全）：辅助模型摘要
+      `summary_model` + 主备模型 + 审查模型 `review_model`（v0.6.13，review 子代理
+      独立客户端，不可用回落主模型）——主/便宜/审查三模型分工齐备；上下文压缩摘要
+      可配 summary_model（写法同 fallbacks 条目），摘要失败自动退回规则摘要；usage
+      缓存命中字段兼容三种端点并在 /cost 展示；system prompt / 工具 schema 顺序 /
+      消息前缀已确认稳定，自动前缀缓存可直接命中
+- [x] **/model status 命令**（v0.6.13，待发版）：当前 primary/fallback、连通性、
+      最近一次调用延迟一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）；
+      附 Key 来源（只报变量名）、摘要/审查模型分工、清单缓存年龄与最近错误
+- [x] **模型清单缓存与刷新**（v0.6.13，待发版）：/models 结果落盘
+      （~/.mini-agent/models-cache.json，24h 新鲜期、条目上限 20），
+      --list-models --refresh 强拉；网络失败退回旧缓存，无缓存退预设建议；
+      预设建议与端点真实清单合并去重并标注预设补充项
 - [x] **向导 TUI 化**（2026-12-13 真机反馈修复）：--init 厂商/模型菜单支持 ↑↓ 单选
       （`miniagent/menu.py`：原地重绘、回车确认、Esc 取消、可直接键入序号/自定义 id，
       非终端自动退回编号输入）——对齐 OpenClaw onboard 体验；
