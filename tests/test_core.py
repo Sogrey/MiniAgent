@@ -1182,6 +1182,53 @@ class SubagentTests(unittest.TestCase):
         tool_texts = [m["content"] for m in sub_msgs if m.get("role") == "tool"]
         self.assertTrue(any("未启用" in t for t in tool_texts), tool_texts)
 
+    def test_task_prompt_alias_accepted(self):
+        """task 的 prompt 参数是 description 别名：只传 prompt 也能派单（真机模型习惯）。"""
+        llm = FakeLLM([
+            {"tool": ("task", {"prompt": "查一下循环上限怎么配"})},
+            {"text": "子代理摘要：配置项是 max_turns。"},
+            {"text": "完成。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        answer = loop.run("查配置")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("子代理" in t and "max_turns" in t for t in tool_texts), tool_texts)
+        self.assertIn("完成", answer)
+
+    def test_task_empty_description_rejected(self):
+        """description 与 prompt 都空：明确报错，不派空单。"""
+        result = tools.execute(
+            tools.ToolContext(workspace=self.env.workspace, session=None, config=self.env.cfg,
+                              spawn_subagent=lambda **kw: tools.ToolResult(True, "should-not-run")),
+            "task", {"description": "  ", "prompt": ""},
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("description 不能为空", result.content)
+
+    def test_research_has_own_turn_budget(self):
+        """research 用独立轮数预算（subagent_research_max_turns），不套用 explore 的 15。"""
+        from miniagent.subagent import RESEARCH_SYSTEM
+
+        self.assertIn("{turns}", RESEARCH_SYSTEM)  # 提示词里带上轮数预算
+        self.env.cfg.subagent_research_max_turns = 2
+        llm = FakeLLM([
+            {"tool": ("task", {"description": "一直查", "agent_type": "research"})},
+            {"tool": ("read_file", {"path": "none.py"})},
+            {"tool": ("read_file", {"path": "none.py"})},
+            {"tool": ("read_file", {"path": "none.py"})},  # 超预算不会被消费
+            {"text": "收尾。"},
+        ])
+        loop = AgentLoop(
+            self.env.cfg, llm, self.env.session,
+            Approver(auto=True, console=SilentConsole()), SilentConsole(),
+        )
+        loop.run("预算测试")
+        tool_texts = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertTrue(any("[子代理 research · 2 轮" in t for t in tool_texts), tool_texts)
+
 
 class SkillsTests(unittest.TestCase):
     """Skills 渐进披露：索引注入、按需拉取、缺省名与冲突。"""
