@@ -778,11 +778,13 @@ def task(ctx: ToolContext, description: str, agent_type: str = "explore") -> Too
 
 tool(
     "task",
-    "派一个只读子代理，主上下文只收它的结论（不改文件、不跑命令）。两种类型："
+    "派一个只读子代理，主上下文只收它的结论（不改文件、不跑命令）。三种类型："
     "explore（探索归纳：结论需逐个读超过 6 个文件时用，如全目录归类、按特征筛查、跨文件定位）；"
     "review（交叉审查：复核你刚完成的改动，会自动附上本会话改动文件清单，"
-    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表;重要改动提交前用）。"
-    "只读 1-2 个文件、或只需 grep 定位时自己做。"
+    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表;重要改动提交前用）；"
+    "research（联网调研：查外部资料/官方文档/版本兼容性，子代理自带 web_search + web_fetch，"
+    "需要外部信息且只摘录结论进主上下文时用）。"
+    "只读 1-2 个文件、或只需 grep 定位时自己做；简单一两次搜索也宜自己搜（结论要进上下文的场景）。"
     "子代理看不到你的对话历史，description 要自包含：查哪个目录/审什么要求、按什么标准判断、输出什么格式。",
     {
         "type": "object",
@@ -793,8 +795,8 @@ tool(
             },
             "agent_type": {
                 "type": "string",
-                "enum": ["explore", "review"],
-                "description": "explore = 只读探索；review = 审查我本会话刚改的文件",
+                "enum": ["explore", "review", "research"],
+                "description": "explore = 只读探索；review = 审查我本会话刚改的文件；research = 联网查外部资料",
             },
         },
         "required": ["description"],
