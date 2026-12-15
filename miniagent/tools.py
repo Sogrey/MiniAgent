@@ -41,6 +41,8 @@ class ToolContext:
     skills: Any | None = None
     # 由 AgentLoop 注入：MCP 管理器（mcp__<server>__<tool> 动态分发）
     mcp: Any | None = None
+    # 抓取去重备忘（子代理注入）：url -> (ok, note)；整页抓取（无 offset/条件头）才记
+    webfetch_memo: dict | None = None
 
 
 class ToolError(Exception):
@@ -619,6 +621,23 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
     if offset < 0:
         raise ToolError(f"offset 不能为负：{offset}")
 
+    # 子代理抓取去重（真机 2026-12-15：404 死磕 + 同 URL 反复抓，烧轮数又烧 token）。
+    # 只管整页抓取：offset 续传与条件请求是不同语义，不拦截。
+    memo = getattr(ctx, "webfetch_memo", None)
+    full_fetch = not offset and not if_modified_since
+    if memo is not None and full_fetch and url in memo:
+        prev_ok, note = memo[url]
+        if not prev_ok:
+            raise ToolError(
+                f"该 URL 本会话已抓取且失败（{note}）。别再抓同一个地址——"
+                "换搜索结果里的其他链接、换关键词，或改用官方文档的站内搜索。"
+            )
+        return ToolResult(
+            True,
+            f"# {url}\n# 本会话已抓取过该 URL（此前成功），完整内容见上文对应的工具结果。"
+            "\n# 避免重复抓取浪费轮数；确需刷新内容可传 if_modified_since。",
+        )
+
     headers = {"User-Agent": "miniagent/0.3", "Accept": "text/*,application/json,*/*"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
@@ -642,6 +661,8 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
         if exc.code == 304:
             since = if_modified_since or "上次抓取时"
             return ToolResult(True, f"# {url}\n# 304 Not Modified：内容自 {since} 未变更，沿用上次抓取内容。\n")
+        if memo is not None and full_fetch:
+            memo[url] = (False, f"HTTP {exc.code} {exc.reason}")
         if _is_cloudflare_challenge(exc):
             raise ToolError(
                 f"目标站点被 Cloudflare 人机挑战拦截（HTTP {exc.code}，cf-mitigated: challenge）。"
@@ -649,7 +670,12 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
             ) from exc
         raise ToolError(f"HTTP {exc.code} {exc.reason}（{url}）") from exc
     except urllib.error.URLError as exc:
+        if memo is not None and full_fetch:
+            memo[url] = (False, f"网络错误 {exc.reason}")
         raise ToolError(f"网络错误：{exc.reason}（{url}）") from exc
+
+    if memo is not None and full_fetch:
+        memo[url] = (True, "")
 
     text = _decode(raw)
     if "html" in content_type.lower() or text.lstrip()[:1] == "<":

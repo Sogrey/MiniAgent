@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+import json
+
 from dataclasses import replace
 
 from . import tools
@@ -89,6 +91,11 @@ RESEARCH_SYSTEM = """你是 MiniAgent 的联网调研子代理，负责替主代
 - 一手文档（官网/官方文档/仓库 README）优先于二手转述。
 - 剩余轮数约 4 轮时必须收尾：无论材料是否凑齐都写结论，未确认的点明确标"未确认"。
 
+# 证据与交叉验证（编排层要求，不是可选项）
+- 关键事实（版本号、配置字段名、API 行为、日期）必须来自页面原文摘录，**禁止凭记忆补全**。
+- 重要结论至少两个独立来源交叉印证；来源冲突时把两说并列，不要悄悄选一个。
+- 每条关键结论后附来源 URL；必要时引原文 ≤2 行作证据（quote）。
+
 # 你的输出（最重要）
 - 直接给可用的结论：答案、关键步骤/配置、来源 URL（便于主代理或用户复核）、版本/日期等时效线索。
 - 不要罗列搜索过程，不要只挑一堆链接不提炼。控制在 ~{budget} 字以内。
@@ -106,6 +113,61 @@ class _NullConsole:
     def info(self, text): pass
     def error(self, text): pass
     def hook_hint(self, text): pass
+
+
+def _net_stats(session_dir) -> str:
+    """子代理网络动作统计（回灌给主代理，作结论可信度参考）。"""
+    path = session_dir / "transcript.jsonl"
+    if not path.is_file():
+        return ""
+    searches = fetch_ok = fetch_fail = 0
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("type") != "tool_result":
+                continue
+            name = rec.get("name")
+            if name == "web_search":
+                searches += 1
+            elif name == "web_fetch":
+                if rec.get("ok"):
+                    fetch_ok += 1
+                else:
+                    fetch_fail += 1
+    except OSError:
+        return ""
+    parts = []
+    if searches:
+        parts.append(f"搜索 {searches} 次")
+    if fetch_ok or fetch_fail:
+        parts.append(f"抓取 {fetch_ok} 成功 / {fetch_fail} 失败")
+    return " · ".join(parts)
+
+
+def _recent_actions(session_dir, limit: int = 8) -> str:
+    """轮数耗尽时的最近动作轨迹：给主代理续命线索，别让它盲重派。"""
+    path = session_dir / "transcript.jsonl"
+    if not path.is_file():
+        return ""
+    rows: list[str] = []
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("type") != "tool_result":
+                continue
+            args = rec.get("args") or {}
+            target = args.get("url") or args.get("query") or args.get("path") or ""
+            mark = "✓" if rec.get("ok") else "✗"
+            rows.append(f"- {rec.get('name')} {str(target)[:80]} {mark}")
+    except OSError:
+        return ""
+    return "\n".join(rows[-limit:])
 
 
 def run_subagent(
@@ -138,7 +200,7 @@ def run_subagent(
         cfg,
         read_only=True,
         auto_approve=True,
-        max_turns=int(max_turns or cfg.subagent_max_turns),
+        max_turns=turns_budget,
     )
     sub_policy = Policy(
         workspace=cfg.workspace,
@@ -159,14 +221,38 @@ def run_subagent(
         system_prompt=system,
         tool_filter=tool_filter,
         hooks_enabled=False,
+        # research 抓取去重：同 URL 404 直接拦、成功复抓返回提示（防死磕省轮数）
+        fetch_memo={} if agent_type == "research" else None,
     )
     summary = (sub_loop.run(description) or "").strip()
     turns = sub_session.turn
     tokens = sub_session.usage.get("total_tokens", 0)
 
-    # 统计行 + 结论：统计在前，主界面工具结果预览能直接看到开销
-    head = f"[子代理 {agent_type} · {turns} 轮 · {tokens / 1000:.1f}k tokens]"
-    body = summary[:budget] if summary else "（子代理没有产出结论）"
+    # 统计行 + 结论：统计在前，主界面工具结果预览能直接看到开销与可信度
+    head = f"[子代理 {agent_type} · {turns} 轮 · {tokens / 1000:.1f}k tokens"
+    stats = _net_stats(sub_session.dir)
+    if stats:
+        head += f" · {stats}"
+    head += "]"
+
+    if summary:
+        body = summary[:budget]
+        if agent_type == "research" and "http" not in summary:
+            # 验证机制兜底：调研结论没有来源链接 = 无从核验，主代理不该直接采信
+            body += (
+                "\n\n[编排提示] 该结论未附任何来源链接（验证不通过）。"
+                "采纳前建议自行核验，或重派并在描述里要求附官方来源。"
+            )
+    else:
+        actions = _recent_actions(sub_session.dir)
+        fallback = "（子代理轮数耗尽未产出结论。）"
+        if actions:
+            fallback += "\n最近动作：\n" + actions
+        fallback += (
+            "\n建议：缩小调研范围重派（把上面已确认的线索写进描述），"
+            "或主代理自己检索深读。"
+        )
+        body = fallback
     return tools.ToolResult(
         True,
         f"{head}\n{body}",
