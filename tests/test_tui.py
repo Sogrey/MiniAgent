@@ -666,7 +666,8 @@ class StatusBarTests(unittest.TestCase):
         self.assertIn("写入需确认 · 回车发送", out)
         self.assertIn(r"F:\ws", out)
         self.assertEqual(out.count("\x1b8"), 2)  # enable 画一次 + touch 重绘一次
-        self.assertIn("\x1b[r", out)          # 退出恢复全屏滚动区
+        # 退出：先抹状态栏行再复位滚动区（栏文字不得残留屏底）
+        self.assertIn("\x1b[24;1H\x1b[2K\x1b[r", out)
 
     def test_small_terminal_disabled(self):
         import os as _os

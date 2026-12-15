@@ -1115,18 +1115,23 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         try:
             line = editor.read()
         except KeyboardInterrupt:
+            console.info("\n再见。")  # 先在输入框原位收尾，再抹状态栏（光标不跳）
             console.status_bar_off()
-            console.info("\n再见。")
             log_session_end()
             return 0, None
         if line is None:
-            console.status_bar_off()
             console.info("\n再见。")
+            console.status_bar_off()
             log_session_end()
             return 0, None
+        if line == "":
+            # 空回车/中断：没有新输出，下一轮输入框原地重绘，别往下漂移
+            editor.skip_leading_newline = True
+            continue
 
         text = line.strip()
         if not text:
+            editor.skip_leading_newline = True  # 无新输出，输入框原地重绘
             continue
 
         # 把误敲进聊天框的启动参数就地消化（本地切换会话），不发给模型瞎忙。

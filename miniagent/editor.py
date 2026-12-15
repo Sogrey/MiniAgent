@@ -429,6 +429,9 @@ class LineEditor:
         # 输出钩子（可选）：固定状态栏模式下，editor 的 \x1b[J / \x1b[2J 会擦掉底部
         # 状态栏，cli 挂钩子在每次写入后按需重绘
         self.write_hook = None
+        # 上一轮没有任何新输出（如空回车）时置 True：跳过分隔换行，输入框原地重绘，
+        # 否则每按一次回车框就下移一行、逐步覆盖下方内容（真机 2026-12-16）
+        self.skip_leading_newline = False
 
     def _emit(self, text: str) -> None:
         # 钩子是附加行为不是替代：状态栏重绘不能吞掉 editor 自身的绘制输出
@@ -461,7 +464,9 @@ class LineEditor:
             hint=hint,
             hint_right=hint_right,
         )
-        self._emit("\n")  # 与上一段输出隔一行；只写一次，重绘不再重复
+        if not self.skip_leading_newline:
+            self._emit("\n")  # 与上一段输出隔一行；只写一次，重绘不再重复
+        self.skip_leading_newline = False
         state.redraw()
 
         result = self._loop(state)

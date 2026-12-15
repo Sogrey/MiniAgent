@@ -101,7 +101,10 @@ class StatusBar:
         if not self.active:
             return
         self.active = False
-        sys.stdout.write("\x1b[r")  # 恢复全屏滚动区
+        rows = self._rows()
+        # 退出语义（用户定）：输入框与驻底状态栏都要移除，光标停在移除后的位置。
+        # 先抹掉状态栏行再复位滚动区，否则栏文字会残留在屏底。
+        sys.stdout.write(f"\x1b[{rows};1H\x1b[2K" + "\x1b[r")
         sys.stdout.flush()
 
 
