@@ -5,19 +5,21 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-15 · v0.6.11 已发 + dev 攒批 10 笔）
+## 一句话现状（2026-12-16 · v0.6.11 已发 + dev 攒批 14 笔）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-11 连续十一版均为真机反馈与稳定性建设。
 **v0.6.11 已发（2026-12-15，CI 双绿）**：web_fetch 健壮性两项——cf-mitigated 挑战诊断 +
 mtime 条件请求（last-modified 透出 / If-Modified-Since / 304 短路）+ 重定向
 换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392。
-**dev 攒批 10 笔（未发版，随 v0.6.12）**：WebSearch 落地（2026-12-15）——
-零 key 通用搜索引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+
-字段映射）+ web_search 工具与 gated 门控 + websearch 子键合并；
-research 联网调研子代理（第三类角色，web_search + web_fetch，提示词带
-防注入边界）+ 真机两轮观察后的修复（task prompt 别名、research 独立轮数
-预算 25、不猜 URL/剩轮必收尾纪律）。测试 392 → 418。
+**dev 攒批 14 笔（未发版，随 v0.6.12）**：WebSearch 落地——零 key 通用搜索
+引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+字段映射）+
+web_search 工具与 gated 门控 + websearch 子键合并；research 联网调研
+子代理（web_search + web_fetch）+ 真机两轮观察后的修复（prompt 别名、
+独立轮数 25、不猜 URL/剩轮必收尾）+ 编排容错与验证（同 URL 抓取去重、
+回灌带搜索/抓取统计、空结论兑底带轨迹、无来源告警、交叉验证提示段）；
+固定底部状态栏（DECSTBM 滚动区预留最后一行，对话/思考计时都在其上方）。
+测试 392 → 425。
 main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
@@ -25,7 +27,7 @@ main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
 - 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.11）
-- 质量基线：418 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 质量基线：425 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -128,14 +130,13 @@ main 同步于 v0.6.11，dev 领先 5 笔；worktree 并行设计已定稿（前
 
 ## 当前待办快照
 
-- **WebSearch + research 已落地（2026-12-15，dev 攒批 8 笔，随 v0.6.12 发版）**：
-  web_search 三引擎（bing 默认 keyless / searxng JSON / custom 模板+字段映射）、
-  gated 门控、research 子代理（web_search + web_fetch）；真机两轮验证（xing4.1）：
-  首轮暴露三问题已修（prompt 别名、research 轮数 25、提示词不猜 URL/剩轮收尾），
-  复验证 16 轮产出带「未确认」清单的完整结论，主上下文仅 10.3k tokens
-- **下一步候选**：① v0.6.12 发版（攒批 10 笔，四件套需补 roadmap 决策 #2 的
+- **WebSearch + research + 状态栏已落地（dev 攒批，随 v0.6.12 发版）**：
+  真机两轮调研验证闭环；复验证 16 轮产出带「未确认」清单的完整结论；
+  状态栏 PTY 端到端验证（对话/思考/统计全在栏上方，退出恢复滚动区）
+- **下一步候选**：① v0.6.12 发版（攒批 14 笔，四件套需补 roadmap 决策 #2 的
   research 例外口径 + 雷达生态接入复评）；② B 阶段 PyPI（等发布名拍板）；
   ③ worktree 并行（前置：可写子代理，未排期）；④ 真机继续观察三类子代理选择准确性
+  与状态栏真机手感（窄窗口/Windows Terminal 深浅色都过一遍）
 - **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
   模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
