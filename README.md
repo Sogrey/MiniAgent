@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.10-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.11-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-384%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-392%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -354,6 +354,21 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.11（2026-12-15 · web_fetch 健壮性：cf-mitigated 诊断 + mtime 条件请求 + 换源续传）
+
+- **cf-mitigated 挑战诊断**：HTTPError 时识别 Cloudflare 人机挑战（响应头
+  cf-mitigated: challenge，或挑战页 body 特征 cf-challenge / Just a moment /
+  Attention Required），给可读诊断而非裸 HTTPError；其余 HTTP 错误也给可读文案，
+  网络错误单独归类
+- **mtime 条件请求**：响应 Last-Modified/ETag 透出到结果头；新参数 if_modified_since
+  发条件请求，304 返回「未变更、沿用上次内容」而不是把 304 当错误
+- **换源续传 relink**：重定向自动跟随并在结果头标注最终地址；SafeRedirect handler
+  让公开站点 302 到本地/链路本地地址一律拒绝（SSRF 防护闭环）；新参数 offset 走
+  Range 续传，206 解析 Content-Range 标注字节段与下一段 offset，服务器忽略
+  Range（200）时明确说明——大文件可按结果头提示分段读完，不再只能读前 400KB
+- 测试 384 → 392（WebFetchRobustnessTests 8 例）；真实网络冒烟：example.com
+  （last-modified 透出）、httpbin /range/1000 offset=500（字节段 500-999/1000 正确）
 
 ### 0.6.10（2026-12-13 · CI 修复：假 LLM 测试的 pyc 同秒陷阱）
 
