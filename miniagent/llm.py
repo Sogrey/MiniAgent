@@ -92,6 +92,10 @@ class LLMClient:
         self.fallbacks: list[FallbackTarget] = list(fallbacks or [])
         # 切换通知（UI 可视化）：fn(from_label, to_label, reason)
         self.on_fallback = on_fallback
+        # 最近一次成功调用的观测值（/model status 展示）：首包延迟与命中的目标
+        self.last_latency_ms: float | None = None
+        self.last_model: str = ""
+        self.last_error: str = ""
 
     # ---------- 对外接口 ----------
 
@@ -235,8 +239,14 @@ class LLMClient:
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+            started = time.perf_counter()
             try:
-                return urllib.request.urlopen(req, timeout=self.timeout)
+                resp = urllib.request.urlopen(req, timeout=self.timeout)
+                # 首包延迟（到响应头为止；流式正文按需继续读）
+                self.last_latency_ms = (time.perf_counter() - started) * 1000.0
+                self.last_model = target.label
+                self.last_error = ""
+                return resp
             except urllib.error.HTTPError as exc:
                 detail = ""
                 try:
@@ -244,12 +254,14 @@ class LLMClient:
                 except Exception:  # noqa: BLE001
                     pass
                 last_error = LLMHTTPError(exc.code, str(exc.reason), detail)
+                self.last_error = str(last_error).splitlines()[0]
                 if exc.code in (408, 429, 500, 502, 503, 504) and attempt < self.max_retries:
                     time.sleep(1.5 * (attempt + 1))
                     continue
                 raise last_error from exc
             except (urllib.error.URLError, socket.timeout) as exc:
                 last_error = LLMNetworkError(f"网络错误: {exc}")
+                self.last_error = str(last_error)
                 if attempt < self.max_retries:
                     time.sleep(1.5 * (attempt + 1))
                     continue

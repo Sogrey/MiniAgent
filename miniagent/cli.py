@@ -18,11 +18,16 @@ from .menu import select_from_list
 from .providers import (
     PROVIDERS,
     ProviderError,
+    cached_models,
+    default_cache_path,
     default_provider_id,
     fetch_models,
+    fetch_models_cached,
     get_provider,
+    merge_model_choices,
     merge_provider_block,
     model_choices,
+    provider_models,
     providers_to_map,
 )
 from .session import Session, fork_session, latest, list_sessions, recent_other
@@ -40,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--api-key", "--custom-api-key", dest="api_key", help="临时指定 API Key（仅本进程，不落盘；勿写入会被分享的脚本）")
     p.add_argument("--compatibility", "--custom-compatibility", dest="compatibility", choices=["openai"], help="端点协议兼容性（兼容 OpenClaw 参数名）；当前仅支持 openai，anthropic 在路线图预留")
     p.add_argument("--list-models", action="store_true", help="从当前端点拉取模型列表（GET /models）后退出，不发对话")
+    p.add_argument("--refresh", action="store_true", help="配合 --list-models：忽略本地清单缓存，强制重拉端点")
     p.add_argument("-p", "--print", dest="prompt", help="一次性执行后退出")
     p.add_argument("--resume", nargs="?", const="latest", help="恢复会话（默认最近一个；可传序号如 3 或完整 ID）")
     p.add_argument("--max-turns", type=int, help="最大工具轮数")
@@ -439,17 +445,154 @@ def _register_transient_provider(
     return True
 
 
-def _print_models(cfg: Config) -> int:
-    """--list-models：拉取当前端点模型清单后退出。"""
+def _models_cache_path() -> Path:
+    """模型清单缓存位置（用户级，跨项目共享）；测试可打桩。"""
+    return default_cache_path()
+
+
+def _age_text(seconds: float) -> str:
+    if seconds < 90:
+        return "刚刚"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} 分钟前"
+    if seconds < 86400:
+        return f"{seconds / 3600:.1f} 小时前"
+    return f"{seconds / 86400:.1f} 天前"
+
+
+def _source_text(result) -> str:
+    if result.source == "network":
+        return "端点实时"
+    if result.source == "cache":
+        return f"本地缓存（{_age_text(result.age_seconds)}；--refresh 强拉）"
+    return f"本地缓存（{_age_text(result.age_seconds)}；本次联网失败：{result.error}）"
+
+
+def _host_of(url: str) -> str:
+    rest = (url or "").split("//", 1)[-1]
+    return rest.split("/", 1)[0] or url
+
+
+def _is_local_endpoint(url: str) -> bool:
+    return "localhost" in url or "127.0.0.1" in url
+
+
+def _model_list_lines(cfg: Config, result, paint=None) -> tuple[list[str], list[str]]:
+    """清单渲染：端点清单优先，预设建议补在后面并标注；当前模型带 ●。
+
+    返回 (合并后的模型名, 展示行)；paint 用于给模型名上色（默认原样）。
+    """
+    merged, extras = merge_model_choices(result.models, provider_models(cfg.provider))
+    paint = paint or (lambda name: name)
+    lines: list[str] = []
+    for i, name in enumerate(merged, 1):
+        mark = " ●" if name == cfg.model else "  "
+        suffix = "  （预设建议）" if name in extras else ""
+        lines.append(f"  {i:>3}.{mark} {paint(name)}{suffix}")
+    return merged, lines
+
+
+def _key_status_note(cfg: Config) -> str:
+    """Key 来源（不输出任何密钥片段）：文件/参数配置，或命中的环境变量名。"""
+    if cfg.api_key:
+        return "已配置（配置文件或 --api-key）"
+    preset = get_provider(cfg.provider)
+    names = [preset.env_key] if preset and preset.env_key else []
+    names += ["MINIAGENT_API_KEY", "OPENAI_API_KEY"]
+    hit = next((n for n in names if n and os.environ.get(n, "").strip()), "")
+    if hit:
+        return f"环境变量 {hit} 已检测到"
+    if _is_local_endpoint(cfg.base_url):
+        return "未配置（本地端点通常免 Key）"
+    return "未配置（远端端点会鉴权失败）"
+
+
+def _model_status_lines(cfg: Config, llm, cache_path: Path | None = None, probe: bool = True) -> list[str]:
+    """/model status：当前模型链路一屏可见（厂商/端点/主备/分工/延迟/连通性/缓存）。
+
+    probe=True 时强拉一次 GET /models 验连通（顺带刷新清单缓存）；离线也能看，
+    只把失败原因写进连通性行。
+    """
+    path = _models_cache_path() if cache_path is None else cache_path
+    preset = get_provider(cfg.provider)
+    provider_txt = cfg.provider or "（未选择，走顶层字段）"
+    if preset:
+        provider_txt += f" · {preset.name}"
+    lines = [theme.sgr(theme.BOLD, "模型状态"), ""]
+    lines.append(f"  厂商     {provider_txt}")
+    lines.append(f"  端点     {cfg.base_url}")
+    lines.append(f"  主模型   {theme.sgr(theme.CYAN, cfg.model)}")
+    lines.append(f"  Key      {_key_status_note(cfg)}")
+
+    fallbacks = cfg.resolved_fallbacks()
+    if fallbacks:
+        for i, target in enumerate(fallbacks, 1):
+            lines.append(f"  备用{i:<3}  {target['model']} @ {_host_of(target['base_url'])}")
+    else:
+        lines.append("  备用     （未配置）")
+
+    summary = cfg.resolved_summary_model()
+    lines.append("  摘要模型 " + (f"{summary['model']} @ {_host_of(summary['base_url'])}" if summary else "（未配置，压缩走规则摘要）"))
+    review = cfg.resolved_review_model()
+    lines.append("  审查模型 " + (f"{review['model']} @ {_host_of(review['base_url'])}" if review else "（未配置，review 子代理跟随主模型）"))
+
+    latency = getattr(llm, "last_latency_ms", None)
+    if latency is not None:
+        lines.append(f"  最近调用 {latency:.0f} ms 首包 · {getattr(llm, 'last_model', '') or cfg.model}")
+    else:
+        lines.append("  最近调用 （本会话还没有调用）")
+    last_error = getattr(llm, "last_error", "")
+    if last_error:
+        lines.append(f"  最近错误 {theme.sgr(theme.GREY, last_error[:120])}")
+
+    if probe:
+        started = time.perf_counter()
+        try:
+            result = fetch_models_cached(
+                cfg.base_url, cfg.api_key, cache_path=path, refresh=True, timeout=8, fetch=fetch_models
+            )
+            ms = (time.perf_counter() - started) * 1000
+            lines.append(f"  连通性   {theme.sgr(theme.GREEN, '✓')} {len(result.models)} 个模型 · {ms:.0f} ms")
+            if result.source == "cache-fallback":
+                lines.append(f"           端点这次没通：{theme.sgr(theme.GREY, result.error[:120])}")
+        except ProviderError as exc:
+            lines.append(f"  连通性   {theme.sgr(theme.RED, '✗')} {exc}")
+
+    cached = cached_models(path, cfg.base_url)
+    if cached:
+        lines.append(f"  清单缓存 {_age_text(cached[1])} · {len(cached[0])} 个模型（--refresh 强拉）")
+    else:
+        lines.append("  清单缓存 （无：首次 /model list 时落盘）")
+
+    lines.append("")
+    lines.append(theme.sgr(theme.GREY, "  /model list [--refresh] 看清单；/model <ID> 换模型；/provider 换厂商"))
+    return lines
+
+
+def _print_models(cfg: Config, refresh: bool = False, cache_path: Path | None = None) -> int:
+    """--list-models：拉取当前端点模型清单后退出。
+
+    默认优先本地缓存（24h 内），--refresh 强拉；网络失败退回旧缓存或预设建议。
+    """
+    path = _models_cache_path() if cache_path is None else cache_path
     try:
-        models = fetch_models(cfg.base_url, cfg.api_key, timeout=20)
+        result = fetch_models_cached(
+            cfg.base_url, cfg.api_key, cache_path=path, refresh=refresh, timeout=20, fetch=fetch_models
+        )
     except ProviderError as exc:
         print(f"[models] 拉取失败：{exc}")
+        preset = provider_models(cfg.provider)
+        if preset:
+            print(f"[models] 该厂商预设建议 {len(preset)} 个（未经端点验证）：")
+            for i, name in enumerate(preset, 1):
+                print(f"  {i:>3}  {name}")
+            print("[models] 联网恢复后：miniagent --list-models --refresh")
         return 1
-    print(f"[models] {cfg.base_url} · {len(models)} 个模型")
-    for i, name in enumerate(models, 1):
-        print(f"  {i:>3}  {name}")
-    if not models:
+    merged, lines = _model_list_lines(cfg, result)
+    print(f"[models] {cfg.base_url} · {len(merged)} 个模型 · {_source_text(result)}")
+    for line in lines:
+        print(line)
+    if not result.models:
         print("[models] 端点返回空列表")
     print("[models] 临时切换：miniagent -m <ID>；会话内切换：/model <ID>")
     return 0
@@ -559,7 +702,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # --list-models：只拉清单，不进 REPL、不建会话
     if args.list_models:
-        return _print_models(cfg)
+        return _print_models(cfg, refresh=args.refresh)
+    if args.refresh:
+        print("[models] 提示：--refresh 仅配合 --list-models 使用，本次忽略（会话内用 /model list --refresh）")
 
     # --plugin 指定的目录先验存在性：让用户立刻看到拼错的路径
     for path in cfg.plugin_paths:
@@ -863,28 +1008,42 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             return True
 
         if command.name == "/model":
-            name = rest.strip()
+            parts = rest.strip().split()
+            name = parts[0] if parts else ""
             if name.lower() in ("list", "-l", "ls"):
-                # 拉取当前端点的真实模型清单（GET /models）
+                # 拉取模型清单：默认走缓存（24h 内），--refresh 强拉端点
+                refresh = any(p.lower() in ("--refresh", "refresh", "-r") for p in parts[1:])
                 try:
-                    models = fetch_models(cfg.base_url, cfg.api_key, timeout=20)
+                    result = fetch_models_cached(
+                        cfg.base_url, cfg.api_key, cache_path=_models_cache_path(),
+                        refresh=refresh, timeout=20, fetch=fetch_models,
+                    )
                 except ProviderError as exc:
                     console.info(theme.sgr(theme.YELLOW, f"[models] 拉取失败：{exc}"))
+                    preset = provider_models(cfg.provider)
+                    if preset:
+                        console.info(theme.sgr(theme.GREY, f"  该厂商预设建议：{'、'.join(preset)}"))
+                        console.info(theme.sgr(theme.GREY, "  （未经端点验证；联网恢复后 /model list --refresh）"))
                     return True
-                lines = [theme.sgr(theme.BOLD, f"端点模型（{len(models)} 个）：{cfg.base_url}")]
-                if not models:
+                merged, rows = _model_list_lines(
+                    cfg, result, paint=lambda item: theme.sgr(theme.CYAN, item)
+                )
+                lines = [theme.sgr(theme.BOLD, f"端点模型（{len(merged)} 个）：{cfg.base_url}")]
+                lines.append(theme.sgr(theme.GREY, f"  来源：{_source_text(result)}"))
+                lines.extend(rows)
+                if not result.models:
                     lines.append(theme.sgr(theme.GREY, "  （端点返回空列表）"))
-                for i, item in enumerate(models, 1):
-                    mark = " ●" if item == cfg.model else "  "
-                    lines.append(f"  {i:>3}.{mark} {theme.sgr(theme.CYAN, item)}")
                 lines.append("")
-                lines.append(theme.sgr(theme.GREY, "  切换：/model <ID>（本会话）；miniagent -m <ID>（启动临时）"))
+                lines.append(theme.sgr(theme.GREY, "  切换：/model <ID>（本会话）；miniagent -m <ID>（启动临时）；/model status 看链路"))
                 console.info("\n".join(lines))
+                return True
+            if name.lower() in ("status", "st"):
+                console.info("\n".join(_model_status_lines(cfg, llm)))
                 return True
             if not name:
                 provider_tag = f"  ·  {cfg.provider}" if cfg.provider else ""
                 console.info(f"当前模型：{cfg.model}  @ {cfg.base_url}{provider_tag}")
-                console.info(theme.sgr(theme.GREY, "  /model list 拉取端点模型清单；/model <ID> 切换；/provider 切换厂商"))
+                console.info(theme.sgr(theme.GREY, "  /model status 看完整链路；/model list 拉取端点模型清单；/model <ID> 切换；/provider 切换厂商"))
                 return True
             cfg.model = name
             llm.model = name
