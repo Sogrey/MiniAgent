@@ -5,7 +5,7 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-16 · v0.6.13 已发，CI 待回填）
+## 一句话现状（2026-12-16 · v0.6.13 已发，CI 双绿）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-13 连续十三版均为真机反馈与稳定性建设。
@@ -142,7 +142,8 @@ main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置�
   --list-models / --refresh / 缓存命中 / status 已过；随版同批推齐 main+tag+dev
   （release.py ls-remote 验证通过），发版提交含版本三处同步与双语徽章；
   顺手修了一处配置遗留：项目 config.json 补 provider=teleai（与顶层天翼端点对齐），
-  预设合并去重改大小写不敏感；CI 状态待回填（惯例：下个对话开场核对）
+  预设合并去重改大小写不敏感；CI 已验证双绿（main 5ab589e / dev ec45705，
+  GitHub Actions runs 查证，发版后当日）
 - **下一步候选**：① 厂商后续 B 批 = anthropic 协议适配层（llm.py 分层，独立一版）；
   ② 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；③ OpenClaw 配置
   导入（需一份真实 openclaw.json 样例）；④ 真机继续观察三类子代理选择准确性与
