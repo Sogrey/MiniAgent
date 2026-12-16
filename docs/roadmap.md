@@ -345,22 +345,27 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
       （baseUrl/apiKey/api/models 字段名不同）
 
-## 待办：打包分发准备（包名暂不改，不设版本号）
+## 待办：打包分发（发行名已定 mini-agent，2026-12-17）
 
 > 背景（2026-12-13 讨论）：打包骨架已可用（wheel 109KB 实测生成，入口 + 内置技能均打进包），
-> 阻塞项是**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单，
-> 命名定稿后按 A → B → C 顺序推进。
+> 阻塞项原为**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单。
 > 2026-12-13 更新：A 阶段配置链、--init 厂商向导与安装段已完成，随 v0.6.6 发布。
+> 2026-12-17 更新：**发行名已拍板 `mini-agent`（命令名保持 `miniagent`）**，
+> 双通道复核空闲（PyPI JSON API / simple index 均 404，npm 裸名同样空闲）；
+> pyproject 元数据已备，B 阶段随时可启动。
 
-### 命名现状（2026-12-13 查证，发布前需复核）
+### 命名现状（2026-12-13 首查 · 2026-12-17 复核确认）
 
 | 名字 | PyPI | npm | 备注 |
 | --- | --- | --- | --- |
-| `miniagent` | 已占用（v0.0.28） | 已占用 | 直接排除 |
-| `mini-agent` | 空闲 | 空闲 | 当前首选候选 |
-| `miniagent-cli` / `miniagent-cli-ai` | 空闲 | — | 备选 |
+| `miniagent` | 已占用（v0.0.28，Flask 服务框架，2023-09 后沉寂无转手可能） | 已占用 | 排除 |
+| `mini-agent` | **空闲（已复核，双通道 404）** | **空闲（裸名未注册；搜到的 @yindongfang/mini-agent、@chesterzhao/mini-agent 均为带 scope，不占裸名）** | **已拍板；PyPI 归一下 mini_agent / Mini-Agent / mini.agent 同占** |
+| `miniagent-cli` / `miniagent-cli-ai` | 空闲 | — | 备选（未用） |
+| `agentlet` | 已占用（2026-03「agent for fun」占位包） | — | 复核时排除 |
 
-原则：发行名与命令名可以不一致（如发行 `mini-agent`、命令 `miniagent`），README 需明写。
+原则：发行名与命令名可以不一致（发行 `mini-agent`、命令 `miniagent`），README 已明写；
+**抢注原则：PyPI 不可删只可 yank，注册与首次发布同日进行，之前先走 TestPyPI 演练**。
+另注：GitHub 上存在其他同名仓（如 MiniMax-AI/Mini-Agent），不影响 PyPI 注册。
 
 ### A. 最小可分发（不依赖任何账号，命名定稿即可做）
 
@@ -387,10 +392,14 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 
 - [ ] 注册 PyPI 账号 + 仓库 Trusted Publishing（OIDC，仓库不存 token）；
       同步注册 TestPyPI 做发布演练
-- [ ] 元数据补齐（当前 METADATA 几乎为空）：`readme`、`license`、classifiers
-      （3.10+、零依赖、CLI）、`[project.urls]`（Homepage/Source/Issues）、keywords
+- [x] 元数据补齐（2026-12-17 已备，随下版发布）：`name = "mini-agent"`（发行名定稿，
+      命令名仍 miniagent）、`readme` / `license = "MIT"` + `license-files`（PEP 639，
+      构建 requires 相应 setuptools>=68 → >=77） / classifiers（Beta / Console / 3.10-3.13 /
+      AI / 中文）、`[project.urls]`（Homepage/Source/Issues/Changelog）、keywords。
+      上架时 PyPI 项目描述首行写明：PyPI 上的 `miniagent` 是另一个无关项目，防手滑
 - [ ] 版本号单一来源：`dynamic = ["version"]` 从 `miniagent/__init__.py` 取，
-      终结 pyproject 与 `__init__.py` 双处 bump
+      终结 pyproject 与 `__init__.py` 双处 bump。**与 release.py 三处同步逻辑一起改**
+      （单独改会让 --check 的版本一致性检查失效），放 B 阶段实施
 - [ ] `.github/workflows/release.yml`：`on: push: tags: ['v*']`，
       job 顺序 pytest → build(wheel+sdist) → TestPyPI（首次演练）→ PyPI →
       GitHub Release 挂二进制 + sha256
@@ -404,10 +413,12 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 - [ ] Scoop manifest / Winget（Windows 包管理体验）
 - [ ] Docker：**不做**（TUI + 改本地仓库场景不适合容器化）
 
-### 决策待定项
+### 决策已定与待定
 
-- 命名：发行名候选 `mini-agent`（两平台均空闲）；**2026-12-13 用户定：包名暂时不改**，
-      Git 直装渠道沿用现名，PyPI 上架前的改名讨论搁置
-- 首发版本号：0.7.0（延续 minor 节奏）还是 1.0.0（对外承诺语义稳定），待定
+- 命名：**已拍板（2026-12-17）——发行名 `mini-agent`，命令名保持 `miniagent`**；
+      PyPI 双通道复核空闲（JSON API / simple index 均 404），npm 裸名空闲；
+      PyPI 命名归一下 mini_agent / Mini-Agent / mini.agent 同占，注册即全占
+- 首发版本号：倾向 0.7.0（延续 minor 节奏；骨架定位下承诺 1.0 语义稳定为时过早），
+      待定（随 B 阶段启动时一并定）
 
 > AI生成

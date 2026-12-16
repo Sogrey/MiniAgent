@@ -184,10 +184,14 @@ roadmap「开发计划：模型厂商配置后续」。
 - **下一步候选**：① 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；
   ② OpenClaw 配置导入（需一份真实 openclaw.json 样例）；③ 真机继续观察三类子代理
   选择准确性与状态栏手感（窄窗口/WT 深浅色）+ anthropic 真机冒烟（有 key 时）；
-  ④ B 阶段 PyPI（等发布名拍板）；⑤ worktree 并行（前置：可写子代理，未排期）；
+  ④ B 阶段 PyPI（命名已拍板 mini-agent，可启动）；⑤ worktree 并行（前置：可写子代理，未排期）；
   ⑥ 按真机反馈继续攒批
-- **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
-  **包名暂不改**（Git 直装沿用现名），PyPI 改名讨论搁置
+- **打包分发**：A 阶段已交付；**发行名已拍板 `mini-agent`（2026-12-17，命令名仍
+  miniagent；PyPI 双通道复核空闲，npm 裸名空闲）**；pyproject 元数据已备
+  （name / readme / license MIT / classifiers / urls / keywords，随下版发布）；
+  B 阶段启动顺序：注册 PyPI 账号 + Trusted Publishing（OIDC）→ TestPyPI 演练 →
+  抢注与首次发布同日进行（PyPI 不可删只可 yank）；版本单一来源 dynamic 化与
+  release.py 三处同步逻辑的适配一起做（现在单改会让 --check 版本检查失效）
 
 ## 接手新对话的推荐开场
 
