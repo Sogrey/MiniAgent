@@ -67,6 +67,17 @@ PROVIDERS: list[Provider] = [
         "DEEPSEEK_API_KEY",
         "深度求索官方 OpenAI 兼容接口",
     ),
+    # anthropic 放第 3 位：紧跟 teleai / deepseek 两家主力，常见选型一屏可见；
+    # 其后预设序号整体后移一位（1=teleai 2=deepseek 3=anthropic …）
+    Provider(
+        "anthropic",
+        "Anthropic（Claude，官方）",
+        "https://api.anthropic.com/v1",
+        ("claude-sonnet-4-5", "claude-haiku-4-5"),
+        "ANTHROPIC_API_KEY",
+        "官方 Messages API（anthropic 协议）；国内网络通常需要代理或中转",
+        "anthropic",
+    ),
     Provider(
         "dashscope",
         "阿里云百炼（Qwen）",
@@ -130,16 +141,6 @@ PROVIDERS: list[Provider] = [
         (),
         "",
         "内网网关 / 中转站 / LM Studio 等，自填 base_url 与模型 ID",
-    ),
-    # anthropic 放在末尾：菜单序号是用户习惯（1=teleai 2=deepseek …），插中间会推后全表
-    Provider(
-        "anthropic",
-        "Anthropic（Claude，官方）",
-        "https://api.anthropic.com/v1",
-        ("claude-sonnet-4-5", "claude-haiku-4-5"),
-        "ANTHROPIC_API_KEY",
-        "官方 Messages API（anthropic 协议）；国内网络通常需要代理或中转",
-        "anthropic",
     ),
 ]
 

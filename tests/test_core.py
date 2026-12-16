@@ -371,11 +371,12 @@ class InitCommandTests(unittest.TestCase):
         self.assertEqual(data["max_turns"], 8)  # 其他顶层设置保留
 
     def test_init_blank_key_stays_out_of_file(self):
-        with patch("builtins.input", side_effect=["9", "", ""]), \
+        with patch("builtins.input", side_effect=["ollama", "", ""]), \
              patch("miniagent.cli._prompt_api_key", return_value=""), \
              patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：offline")), \
              redirect_stdout(io.StringIO()):
-            code = cli.init_config(home=self.home)  # 菜单选 9（Ollama 本地）：Key 留空不落盘
+            code = cli.init_config(home=self.home)  # 选 ollama（Ollama 本地）：Key 留空不落盘
+            # 按预设 id 选而非序号：菜单顺序调整（anthropic 前移）不该让本条用例失效
         self.assertEqual(code, 0)
         data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
         entries = {e["id"]: e for e in data["providers"]}

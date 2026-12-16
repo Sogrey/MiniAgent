@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -641,11 +643,19 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(state.handle("eof")[0], "eof")
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
 class StatusBarTests(unittest.TestCase):
     """固定底部状态栏：滚动区预留、写入后重绘、退出复位（v0.6.12 真机反馈）。"""
+
+    def setUp(self) -> None:
+        # 终端尺寸必须钉死：断言里的滚动区/行号（1;23r、24;1H、23;1H）按 24 行算，
+        # 而 shutil.get_terminal_size 在真终端下返回实际高度（40 行的窗口直接全红），
+        # 带 LINES 环境变量的 CI/伪终端同理。用例钉成 80×24，与设计口径一致。
+        patcher = unittest.mock.patch(
+            "shutil.get_terminal_size",
+            return_value=os.terminal_size((80, 24)),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _capture(self, fn):
         buffer = io.StringIO()
@@ -669,23 +679,48 @@ class StatusBarTests(unittest.TestCase):
         # 退出：先抹状态栏行再复位滚动区（栏文字不得残留屏底），光标原位还原
         self.assertIn("\x1b7\x1b[24;1H\x1b[2K\x1b[r\x1b8", out)
 
-    def test_small_terminal_disabled(self):
-        import os as _os
-        import shutil as _sh
+    def test_enable_rescues_cursor_on_status_row(self):
+        """光标停在状态行（滚动区外）：拉回区内最后一行并滚一行，不再原位恢复。
 
+        2026-12-17 真机：屏幕已满时启动（上次退出残留 + banner 顶到最底行），
+        原位恢复让输入框画在状态栏上、区外换行不滚屏，框体被屏幕底缘截断。
+        """
+
+        def run(console):
+            console._sb._cursor_row = lambda: 24  # 光标恰在状态行（24 行终端）
+            console.status_bar("左", "右")
+
+        out = self._capture(run)
+        self.assertIn("\x1b[1;23r", out)          # 滚动区照设
+        self.assertIn("\x1b[24;1H\x1b[2K", out)   # 状态栏照画在最后一行
+        self.assertIn("\x1b[23;1H\n", out)        # 救援：区内最后一行行首 + 滚一行
+        self.assertNotIn("\x1b8", out)            # 救援路径不做 DECRC 原位还原
+
+    def test_enable_restores_cursor_when_inside_region(self):
+        """光标在滚动区内（正常对话状态）：维持原位恢复老路径。"""
+
+        def run(console):
+            console._sb._cursor_row = lambda: 5
+            console.status_bar("左", "右")
+
+        out = self._capture(run)
+        self.assertIn("\x1b8", out)
+        self.assertNotIn("\x1b[23;1H\n", out)
+
+    def test_cursor_row_none_when_unqueryable(self):
+        """非 TTY / 非 Windows 查不到光标行：返回 None，enable 按老路径原位恢复。"""
+        console = Console(color=False, footer=False)
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNone(console._sb._cursor_row())
+
+    def test_small_terminal_disabled(self):
         def run(console):
             console.status_bar("x", "y")
 
-        real = _sh.get_terminal_size
-
-        def _small(size):
-            return _os.terminal_size((80, 8))  # <10 行：不启用
-
-        _sh.get_terminal_size = _small
-        try:
-            out = self._capture(run)
-        finally:
-            _sh.get_terminal_size = real
+        with unittest.mock.patch(
+            "shutil.get_terminal_size", return_value=os.terminal_size((80, 8))
+        ):
+            out = self._capture(run)  # <10 行：不启用
         self.assertNotIn("\x1b[1;", out)  # 小屏不启用，避免挤压正文
 
     def test_non_tty_noop(self):
@@ -711,3 +746,7 @@ class EditorHookTests(unittest.TestCase):
             ed._emit("box-line")
         self.assertEqual(hooked, ["box-line"])          # 钩子收到内容（触发状态栏重绘）
         self.assertIn("box-line", buffer.getvalue())    # 正文照常写出（输入框不消失）
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

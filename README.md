@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.14-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.15-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-467%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -132,12 +132,13 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 
 ### 模型厂商与多厂商配置
 
-内置 11 个厂商预设（选型不用查文档，`--init` 直接选；anthropic 放末位，不打乱既有序号）：
+内置 11 个厂商预设（选型不用查文档，`--init` 直接选；anthropic 紧跟两家主力厂商，排第 3 位）：
 
 | id | 厂商 | OpenAI 兼容根地址 | 专属环境变量 |
 | --- | --- | --- | --- |
 | `teleai` | 天翼AI（星辰 MaaS，推荐） | `https://api-maas.teleai.com.cn/v1` | `TELEAI_API_KEY` |
 | `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
+| `anthropic` | Anthropic（Claude，官方，anthropic 协议） | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 | `dashscope` | 阿里云百炼（Qwen） | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
 | `zhipu` | 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` |
 | `moonshot` | Kimi（月之暗面） | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
@@ -146,7 +147,6 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `ollama` | Ollama（本地） | `http://localhost:11434/v1` | 无需 Key |
 | `custom` | 自定义（任意 OpenAI 兼容端点） | 自填 | — |
-| `anthropic` | Anthropic（Claude，官方，anthropic 协议） | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 
 配置结构（`config.example.json` 同款）——多厂商预留为数组（每条带 `id`），对话同一时刻只走 `provider` 指定的那一家：
 
@@ -362,6 +362,22 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.15（2026-12-17 · 真机反馈修复：满屏启动状态栏救援 + anthropic 预设前移）
+
+- **满屏启动时输入框不再压掉状态栏**（真机修复）：屏幕已满时启动（上次退出残留 +
+  banner 把光标顶到最底行），光标停在滚动区外，DECSC/DECRC 原位恢复会把输入框
+  画到状态栏上——区外换行不滚屏、多行框体叠印同一行；空回车后看着复活，
+  但上方 /help 与 resume 提示两行已被擦除。修复：状态栏启用时用
+  GetConsoleScreenBufferInfo 直查光标可见行，落在区外就拉回区内最后一行并滚一行，
+  输入框获得完整落点（真机 A/B 探针验证：旧序列压栏 / 新序列存活）；
+  查不到光标行（非 TTY / 非 Windows）维持原路径
+- **anthropic 预设前移到第 3 位**（teleai / deepseek 之后，真机反馈：Claude 属
+  常用选型，沉在列表末尾不好找），其后预设序号整体后移一位（ollama 9 → 10、
+  custom 10 → 11）；同步 README 预设表与 config.example.json 说明
+- **测试防回归**：--init 用例改按预设 id 选厂商，不再绑定菜单序号
+  （顺序调整不再挂用例）
+- 测试 467 → 470（状态栏专项 3 例：救援 / 正常原位恢复 / 查询退路）
 
 ### 0.6.14（2026-12-16 · 厂商配置 B 批：anthropic-messages 协议适配层）
 

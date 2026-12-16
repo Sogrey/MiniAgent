@@ -6,6 +6,7 @@ SilentConsole 不受影响。
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -63,6 +64,50 @@ class StatusBar:
     def _rows(self) -> int:
         return theme.terminal_height()
 
+    def _cursor_row(self) -> int | None:
+        """光标所在可见行（1 起）。Windows 用控制台 API 直查；无法查询返回 None。
+
+        不用 DSR（\x1b[6n）：光标位置回包走 stdin，会与用户按键竞争，得不偿失
+        （editor 的按键循环已经在从 stdin 读键）。非 Windows / 非 TTY / 调用失败
+        一律 None，调用方按“查不到就原位恢复”的老路径走。
+        """
+        try:
+            if os.name != "nt" or not sys.stdout.isatty():
+                return None
+            import ctypes
+
+            # 不用 ctypes.wintypes：部分 Python 版本把 COORD/SMALL_RECT 收成私有名
+            # （_COORD），自带结构体定义才稳
+            class _COORD(ctypes.Structure):
+                _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+
+            class _SMALL_RECT(ctypes.Structure):
+                _fields_ = [
+                    ("Left", ctypes.c_short),
+                    ("Top", ctypes.c_short),
+                    ("Right", ctypes.c_short),
+                    ("Bottom", ctypes.c_short),
+                ]
+
+            class _CONSOLE_SCREEN_BUFFER_INFO(ctypes.Structure):
+                _fields_ = [
+                    ("dwSize", _COORD),
+                    ("dwCursorPosition", _COORD),
+                    ("wAttributes", ctypes.c_ushort),
+                    ("srWindow", _SMALL_RECT),
+                    ("dwMaximumWindowSize", _COORD),
+                ]
+
+            kernel32 = ctypes.windll.kernel32
+            info = _CONSOLE_SCREEN_BUFFER_INFO()
+            handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+            if not kernel32.GetConsoleScreenBufferInfo(handle, ctypes.byref(info)):
+                return None
+            # 缓冲区坐标 → 可见区行号：大回滚缓冲下 srWindow 只覆盖可见部分
+            return info.dwCursorPosition.Y - info.srWindow.Top + 1
+        except Exception:  # noqa: BLE001 - 查询失败退原位恢复，不影响主流程
+            return None
+
     def enable(self, left: str, right: str, width: int) -> None:
         rows = self._rows()
         if rows < STATUS_MIN_ROWS:
@@ -75,13 +120,22 @@ class StatusBar:
         # （真机踩坑 2026-12-16）。
         # DECSC/DECRC 是单槽位：这里必须内联画栏，不能再调 redraw()（它的内层
         # save 会覆盖外层槽位，导致光标回不到原位、输入框画到屏幕顶部）。
+        cur_row = self._cursor_row()  # 必须在设滚动区前查：DECSTBM 会把光标归位
         sys.stdout.write(
             "\x1b7"
             + f"\x1b[1;{rows - 1}r"
             + f"\x1b[{rows};1H\x1b[2K"
             + theme.sgr(theme.GREY, self.text)
-            + "\x1b8"
         )
+        if cur_row is not None and cur_row >= rows:
+            # 光标停在状态行（滚动区外，常见于屏幕已满时启动：上次退出残留+
+            # 启动 banner 把光标顶到最底行）：原位恢复会让输入框画到状态栏上，
+            # 且区外的换行不滚屏、框体被屏幕底缘压扁（2026-12-17 真机：Ctrl-D
+            # 退出后同窗口二次启动复现）。拉回区内最后一行行首再滚一行：底部
+            # 内容上移一行，输入框有完整落点，状态栏不被覆盖。
+            sys.stdout.write(f"\x1b[{rows - 1};1H\n")
+        else:
+            sys.stdout.write("\x1b8")
         sys.stdout.flush()
 
     def redraw(self) -> None:
