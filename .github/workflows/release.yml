@@ -87,16 +87,21 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           repository-url: https://test.pypi.org/legacy/
+          # 二跑踩坑：v0.7.0 首传已成功（TestPyPI 同样不删文件），重跑同版上传
+          # 会撞「文件已存在」；skip-existing 跳过重复文件，真首发不受影响
+          skip-existing: true
 
       - name: 从 TestPyPI 真装验证（uvx，含依赖解析与入口）
         run: |
           python -m pip install --quiet uv
-          # 版本固定为本次 tag，避免读到 TestPyPI 上的旧版本
+          # 版本固定为本次 tag，避免读到 TestPyPI 上的旧版本；
+          # 二跑踩坑：装包必须用 /simple/ 索引端点——/legacy/ 是上传端点，
+          # uv 请求 legacy/codemist/ 得 404 → not found in registry
           ver="${GITHUB_REF_NAME#v}"
-          uvx --index-url https://test.pypi.org/legacy/ \
+          uvx --index-url https://test.pypi.org/simple/ \
               --index-strategy unsafe-best-match \
               "codemist==${ver}" --help
-          uvx --index-url https://test.pypi.org/legacy/ \
+          uvx --index-url https://test.pypi.org/simple/ \
               --index-strategy unsafe-best-match \
               "codemist==${ver}" --version
 
