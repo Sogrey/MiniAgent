@@ -109,8 +109,10 @@ jobs:
 
   pypi:
     name: PyPI 正式发布
-    needs: build
-    # 演练 job 存在且有输出时等它成功；跳过时直接发布
+    needs: [build, testpypi]
+    # 五跑踩坑（GitHub Actions 行为）：pypi 只 needs build 时，testpypi 一旦执行且
+    # failed/skipped，needs.<job>.result 未声明的依赖会被连带标记，pypi 直接 skip；
+    # 显式 needs testpypi 并允许 skipped（演练开关关闭时）才能正确放行
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.testpypi.result == 'success' || needs.testpypi.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -130,7 +132,7 @@ jobs:
   github-release:
     name: GitHub Release（挂产物 + sha256）
     needs: [build, pypi]
-    if: ${{ needs.pypi.result == 'success' }}
+    if: ${{ !cancelled() && needs.pypi.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
