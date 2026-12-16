@@ -95,15 +95,17 @@ jobs:
         run: |
           python -m pip install --quiet uv
           # 版本固定为本次 tag，避免读到 TestPyPI 上的旧版本；
-          # 二跑踩坑：装包必须用 /simple/ 索引端点——/legacy/ 是上传端点，
-          # uv 请求 legacy/codemist/ 得 404 → not found in registry
+          # 两个踩坑已本地实测固化：
+          # ① 装包必须用 /simple/ 索引端点（/legacy/ 是上传端点，请求得 404）
+          # ② 发行名 codemist 与命令名 miniagent 分离——uvx codemist 找不到
+          #    可执行入口，必须 --from 指包名、命令名 miniagent 放最后
           ver="${GITHUB_REF_NAME#v}"
           uvx --index-url https://test.pypi.org/simple/ \
               --index-strategy unsafe-best-match \
-              "codemist==${ver}" --help
+              --from "codemist==${ver}" miniagent --help
           uvx --index-url https://test.pypi.org/simple/ \
               --index-strategy unsafe-best-match \
-              "codemist==${ver}" --version
+              --from "codemist==${ver}" miniagent --version
 
   pypi:
     name: PyPI 正式发布
