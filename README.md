@@ -132,12 +132,13 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 
 ### 模型厂商与多厂商配置
 
-内置 11 个厂商预设（选型不用查文档，`--init` 直接选；anthropic 放末位，不打乱既有序号）：
+内置 11 个厂商预设（选型不用查文档，`--init` 直接选；anthropic 紧跟两家主力厂商，排第 3 位）：
 
 | id | 厂商 | OpenAI 兼容根地址 | 专属环境变量 |
 | --- | --- | --- | --- |
 | `teleai` | 天翼AI（星辰 MaaS，推荐） | `https://api-maas.teleai.com.cn/v1` | `TELEAI_API_KEY` |
 | `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
+| `anthropic` | Anthropic（Claude，官方，anthropic 协议） | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 | `dashscope` | 阿里云百炼（Qwen） | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
 | `zhipu` | 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` |
 | `moonshot` | Kimi（月之暗面） | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
@@ -146,7 +147,6 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `ollama` | Ollama（本地） | `http://localhost:11434/v1` | 无需 Key |
 | `custom` | 自定义（任意 OpenAI 兼容端点） | 自填 | — |
-| `anthropic` | Anthropic（Claude，官方，anthropic 协议） | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 
 配置结构（`config.example.json` 同款）——多厂商预留为数组（每条带 `id`），对话同一时刻只走 `provider` 指定的那一家：
 

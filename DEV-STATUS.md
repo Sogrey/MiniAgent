@@ -140,6 +140,12 @@ main 与 dev 同批推齐于 v0.6.14；worktree 并行设计已定稿（前置�
 
 ## 当前待办快照
 
+- **本地未发版的改动（2026-12-17）**：anthropic 预设菜单序号前移至第 3 位（teleai/deepseek
+  之后），其后预设序号整体后移一位（ollama 9 → 10）。理由：Claude 属常用选型，沉在列表末尾
+  不好找。同步项：providers.py 注释改写、`test_core` 的 --init 用例改按预设 id 选（不再绑定
+  序号，后续调序不会再挂）、README 中英版预设表与 config.example.json 说明；**v0.6.14 的
+  发版记录（changelog / status / roadmap 里的「末位」）保持原样**，那是当时的事实。
+  另：`stash@{0}`（docs-wip）仍未清理，待确认后再删。
 - **v0.6.14 已发（2026-12-16，随版同批推齐 main+tag+dev）**：厂商配置 B 批 =
   anthropic-messages 协议适配层——
   llm.py 双协议分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility

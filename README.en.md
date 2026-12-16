@@ -148,13 +148,14 @@ user-level nor root config exists); `/config` shows which files were actually lo
 
 ### Model providers
 
-Eleven built-in presets (pick by number in `--init`; Anthropic sits last so the menu
-numbering of the others is unchanged):
+Eleven built-in presets (pick by number in `--init`; Anthropic comes third, right after
+the two primary providers):
 
 | id | Provider | OpenAI-compatible base URL | Provider env var |
 | --- | --- | --- | --- |
 | `teleai` | TeleAI (Xingchen MaaS, recommended) | `https://api-maas.teleai.com.cn/v1` | `TELEAI_API_KEY` |
 | `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
+| `anthropic` | Anthropic (Claude, official) | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 | `dashscope` | Alibaba Cloud Bailian (Qwen) | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
 | `zhipu` | Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | `ZHIPUAI_API_KEY` |
 | `moonshot` | Kimi (Moonshot) | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
@@ -163,7 +164,6 @@ numbering of the others is unchanged):
 | `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `ollama` | Ollama (local) | `http://localhost:11434/v1` | none |
 | `custom` | Custom (any OpenAI-compatible endpoint) | your own | — |
-| `anthropic` | Anthropic (Claude, official) | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 
 Config structure (same as `config.example.json`) — reserved providers form an array
 (one entry per provider, each with an `id`); a conversation talks to exactly the one
