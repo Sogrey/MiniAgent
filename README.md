@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.12-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-427%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -360,6 +360,22 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.13（2026-12-16 · 厂商配置 A 批：/model status + 模型清单缓存 + 审查模型分工）
+
+- **/model status 链路体检**：厂商/端点/主模型/Key 来源（只报变量名不露值）/备用链/
+  摘要与审查模型/最近一次首包延迟（llm 客户端埋点，含最近错误）/连通性探测
+  （GET /models 计时，顺带刷新缓存）/清单缓存年龄一屏可见——对齐 OpenClaw
+  「改完配置必看 status」的验证习惯
+- **模型清单缓存**：GET /models 结果落盘 `~/.mini-agent/models-cache.json`
+  （跨项目共享，24h 新鲜期、条目上限 20）；`--list-models` 与 `/model list`
+  默认命中缓存不再联网，`--list-models --refresh` 与 `/model list --refresh` 强拉；
+  网络失败退回旧缓存并标注失败原因，无缓存退回厂商预设建议并标注「未经端点验证」；
+  预设建议与端点真实清单合并去重（大小写不敏感，预设补充项显式标注）
+- **审查模型分工**：`review_model`（写法同 summary_model / fallbacks 条目）——review
+  子代理改走独立客户端，未配置跟随主模型；审查模型限流/故障/网络不通自动回落主模型，
+  审查这一步不因选型失败而缺席；主/便宜/审查三模型分工至此齐备
+- config.example.json 同步 review_model 示例；测试 427 → 446
 
 ### 0.6.12（2026-12-16 · WebSearch 生态闭环 + research 联网调研子代理 + 固定底部状态栏）
 

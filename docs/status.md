@@ -79,34 +79,34 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.12 实测）
+## 模块与行数（v0.6.13 实测）
 
 ```
 miniagent/
-  cli.py         1181 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
-  tools.py        939 行  14 个工具 + JSON Schema + 按配置门控（gated）
-  editor.py       713 行  输入框（边框、原始键事件、补全、历史、软折行）
-  loop.py         703 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
-  mcp.py          646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
-  tui.py          415 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏）
-  config.py       402 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
-  memory.py       384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
-  session.py      355 行  JSONL 事件日志、快照、检查点、列表/fork
-  hooks.py        318 行  生命周期钩子（5 事件、退出码语义、零开销）
-  policy.py       297 行  权限决策、路径沙箱、项目级规则、危险命令分级
-  providers.py    296 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
-  menu.py         289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
-  plugins.py      270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
-  llm.py          266 行  OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）
-  theme.py        261 行  颜色、CJK 宽字符、折行、路径中间省略
-  subagent.py     260 行  子代理（explore/review/research 三角色、白名单工具、轮数预算、摘要回灌）
-  markdown.py     250 行  流式 Markdown 渲染
-  context.py      241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
-  websearch.py    231 行  网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）
-  commands.py     193 行  斜杠命令表与补全（子序列模糊匹配）
-  skills.py       153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
-  highlight.py    116 行  代码块语法高亮（py/js/ts/json/bash）
-  filecommands.py  93 行  .mini-agent/commands 文件命令加载
+  cli.py         1340 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
+  tools.py       939 行  14 个工具 + JSON Schema + 按配置门控（gated）
+  editor.py      713 行  输入框（边框、原始键事件、补全、历史、软折行）
+  loop.py        703 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
+  mcp.py         646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
+  providers.py   419 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
+  tui.py         415 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
+  config.py      410 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  memory.py      384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
+  session.py     355 行  JSONL 事件日志、快照、检查点、列表/fork
+  hooks.py       318 行  生命周期钩子（5 事件、退出码语义、零开销）
+  subagent.py    301 行  只读子代理（白名单工具、轮数预算、摘要回灌）
+  policy.py      297 行  权限决策、路径沙箱、项目级规则、危险命令分级
+  menu.py        289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
+  llm.py         278 行  OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）
+  plugins.py     270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
+  theme.py       261 行  颜色、CJK 宽字符、折行、路径中间省略
+  markdown.py    250 行  流式 Markdown 渲染
+  context.py     241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
+  websearch.py   231 行  网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）
+  commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
+  skills.py      153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
+  highlight.py   116 行  代码块语法高亮（py/js/ts/json/bash）
+  filecommands.py 93 行  .mini-agent/commands 文件命令加载
   __init__.py      7 行  包入口（版本号单一来源之一）
   __main__.py      7 行  python -m miniagent 入口
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
@@ -118,7 +118,7 @@ miniagent/
 
 ## 已交付（按版本）
 
-**v0.6.13（待发版 · 厂商配置后续 A 批：/model status + 模型清单缓存 + 审查模型分工）**
+**v0.6.13（2026-12-16 · 厂商配置后续 A 批：/model status + 模型清单缓存 + 审查模型分工）**
 
 - **/model status**：一屏看链路——厂商/端点/主模型/Key 来源（只报变量名不露值）/
   备用链/摘要模型/审查模型/最近一次首包延迟（llm 客户端埋点，含最近错误）/连通性

@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.12-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-427%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -400,6 +400,24 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.13 (2026-12-16 · Provider config batch A: /model status + model list cache + review model)
+
+- **/model status**: the whole chain at a glance — provider, endpoint, primary model, key
+  source (env var names only, never values), fallback chain, summary/review models, last
+  first-byte latency (client instrumentation incl. last error), connectivity probe (timed
+  GET /models that also refreshes the cache), list-cache age — matching the OpenClaw habit
+  of checking status after every config change
+- **Model list cache**: GET /models results persist to `~/.mini-agent/models-cache.json`
+  (shared across projects, 24h freshness, max 20 entries); `--list-models` and `/model list`
+  reuse the cache by default, `--refresh` forces a fetch; on network failure the stale cache
+  is used with a note, and with no cache the preset suggestions are shown marked as
+  "unverified"; presets merge into the endpoint list case-insensitively with explicit markers
+- **Review model**: `review_model` (same entry forms as summary_model/fallbacks) — the review
+  subagent gets its own client and follows the primary model when unset; if the review model
+  is rate-limited/broken/offline it falls back to the primary automatically, so the review
+  step never disappears; primary/cheap/review model split is now complete
+- config.example.json gains a review_model example; tests 427 → 446
 
 ### 0.6.12 (2026-12-16 · WebSearch ecosystem closure + research subagent + fixed bottom status bar)
 
