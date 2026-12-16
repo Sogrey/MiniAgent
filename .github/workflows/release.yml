@@ -77,6 +77,12 @@ jobs:
           name: dist
           path: ${{ env.ARTIFACTS_DIR }}
 
+      # 首跑踩坑：publish action 会把 dist 里所有文件当 Python 包校验，
+      # SHA256SUMS.txt 被拒 InvalidDistribution——发布前移出产物目录
+      # （校验清单仅供 GitHub Release job 使用，该 job 单独下载 artifact）
+      - name: 移出非发布文件（SHA256SUMS）
+        run: mv "$ARTIFACTS_DIR/SHA256SUMS.txt" ./SHA256SUMS.txt
+
       - name: 推送 TestPyPI（Trusted Publishing）
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
@@ -107,6 +113,9 @@ jobs:
         with:
           name: dist
           path: ${{ env.ARTIFACTS_DIR }}
+
+      - name: 移出非发布文件（SHA256SUMS）
+        run: mv "$ARTIFACTS_DIR/SHA256SUMS.txt" ./SHA256SUMS.txt
 
       - name: 推送 PyPI（Trusted Publishing）
         uses: pypa/gh-action-pypi-publish@release/v1
