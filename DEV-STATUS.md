@@ -5,31 +5,29 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-16 · v0.6.14 已发，CI 双绿）
+## 一句话现状（2026-12-17 · v0.6.15 已发，随版同批推齐 main+tag+dev）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-14 连续十四版均为真机反馈与稳定性建设。
-**v0.6.13 已发（2026-12-16）**：厂商配置 A 批——/model status 链路体检
-（厂商/端点/主模型/Key 来源/备用链/分工模型/首包延迟/连通性/缓存年龄一屏，
-llm 客户端埋点）+ 模型清单缓存（~/.mini-agent/models-cache.json，24h 新鲜期、
---refresh 强拉、失败退旧缓存、无缓存退预设建议，合并去重大小写不敏感）+
-审查模型分工（review_model，review 子代理独立客户端、不可用回落主模型，
-主/便宜/审查三模型分工齐备）；真机冒烟 --list-models / --refresh / 缓存命中 /
-status 已过；测试 427 → 446。
-v0.6.12（同日早些发）：WebSearch 生态闭环 + research 子代理 + 固定底部状态栏。
-main 与 dev 同批推齐于 v0.6.14；worktree 并行设计已定稿（前置：可写子代理），
-厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
+四期规划全部交付，v0.6.1-15 连续十五版均为真机反馈与稳定性建设。
+**v0.6.15 已发（2026-12-17）**：真机反馈修复——满屏启动状态栏救援（光标被顶到
+滚动区外时输入框压栏截断、回车复活但丢两行提示；enable 前用
+GetConsoleScreenBufferInfo 直查光标可见行，区外即拉回区内末行滚一行，
+真机 A/B 探针 + 用户复测通过）+ anthropic 预设前移第 3 位 + --init 用例改按
+预设 id 选（不绑菜单序号）；测试 467 → 470。
+发版批内补修三处文档事故：roadmap 里程碑 v0.6.12/0.6.13 行被本批编辑误删错贴
+（已按 HEAD 恢复）；README.en 徽章与 0.6.15 段补齐；status.md 文件级计数对齐 470。
 **v0.6.14 已发（2026-12-16）**：anthropic-messages 协议适配层——llm.py 双协议
 分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility 配置链贯通
-（fallbacks/summary/review 条目可声明协议，混合协议备用链）+ anthropic 预设
-（末位）+ CLI 放开 --compatibility anthropic；本地假 /v1/messages 端到端全覆盖，
-真 key 冒烟待补；测试 446 → 467。
+（fallbacks/summary/review 条目可声明协议，混合协议备用链）+ CLI 放开
+--compatibility anthropic；本地假 /v1/messages 端到端全覆盖，真 key 冒烟待补。
+worktree 并行设计已定稿（前置：可写子代理），厂商后续演进见
+roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.14）
-- 质量基线：467 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.15）
+- 质量基线：470 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -79,11 +77,11 @@ main 与 dev 同批推齐于 v0.6.14；worktree 并行设计已定稿（前置�
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.6.14 | anthropic-messages 协议适配层（llm.py 双协议分层 + compatibility 配置链贯通 + anthropic 预设末位 + 混合协议备用链）；测试 446 → 467 | roadmap 厂商后续 B 批 |
-| v0.6.10 | CI 修复：pyc 同秒陷阱（假 LLM 测试在 Linux 上脚本耗尽）+ FakeLLM 可诊断报错 + HTTPServer server_close | CI 红屏根因分析 |
-| v0.6.11 | web_fetch 健壮性：cf-mitigated 挑战诊断 + mtime 条件请求（last-modified 透出/304 短路）+ 重定向换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392 | roadmap P2 落地 |
-| v0.6.12 | WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 编排容错与验证 + 固定底部状态栏；测试 392 → 427 | 真机调研两轮闭环 |
+| v0.6.15 | 真机反馈修复：满屏启动状态栏救援（GetConsoleScreenBufferInfo 查光标行、区外拉回滚一行）+ anthropic 预设前移第 3 位 + --init 用例不绑菜单序号 + 状态栏用例钉死 80×24；测试 467 → 470 | 真机反馈（状态栏第四坑） |
+| v0.6.14 | anthropic-messages 协议适配层（llm.py 双协议分层 + compatibility 配置链贯通 + 混合协议备用链）；测试 446 → 467 | roadmap 厂商后续 B 批 |
 | v0.6.13 | 厂商配置 A 批：/model status 链路体检 + 模型清单缓存（24h + --refresh）+ 审查模型分工（review_model，主/便宜/审查三模型齐备）；测试 427 → 446 | roadmap 厂商后续 A 批 |
+| v0.6.12 | WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 编排容错与验证 + 固定底部状态栏；测试 392 → 427，生态接入雷达 7.5 → 9.0 | 真机调研两轮闭环 |
+| v0.6.11 | web_fetch 健壮性：cf-mitigated 挑战诊断 + mtime 条件请求（last-modified 透出/304 短路）+ 重定向换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392 | roadmap P2 落地 |
 
 **打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交（本地）→
 攒若干笔或用户要求时发版、届时统一推送。v0.6.2-06 五版两天内完成，均为此模式。
@@ -146,18 +144,26 @@ main 与 dev 同批推齐于 v0.6.14；worktree 并行设计已定稿（前置�
   theme.enable_vt()，否则传统 conhost 把转义序列当文本回显，探针结果全错；
   旁注：这次自己又踩了一遍 pyc 同秒陷阱（改完同秒跑测试读陈旧 pyc 假失败），
   -B 才定位——坑是真坑
+- **用例依赖真实终端尺寸（2026-12-17 撞上，v0.6.15 收尾）**：状态栏断言按 24 行
+  硬编码（1;23r、24;1H、23;1H），而 shutil.get_terminal_size 在真终端返回实际
+  高度（40 行窗口两条用例全红）、带 LINES 环境变量的伪终端同理；管道/脚本侧跑
+  退回 fallback 24 恰好掩盖——「本地全绿、用户真机全红」与 pyc 同秒陷阱同款的
+  环境依赖盲区。修复：StatusBarTests.setUp 全组 mock shutil.get_terminal_size 钉死
+  80×24；规矩：写终端尺寸敏感的用例，一律 setUp 钉死尺寸，不看真机窗口脸色。
+  附带发现：test_tui.py 的 if __name__ == "__main__" 曾被插在 StatusBarTests 类
+  定义之前——直跑该文件时其后两组用例（状态栏 / 编辑器钩子）整体漏跑且零提示
+  （unittest discover 不受影响，CI 一直是绿的才没暴露）；已移回文件末尾。
+  教训：往测试文件里插代码别顺手落在 if __name__ 块旁边，插完直跑一次全文件核对用例数
 
 ## 当前待办快照
 
-- **本地未发版的改动（2026-12-17）**：anthropic 预设菜单序号前移至第 3 位（teleai/deepseek
-  之后），其后预设序号整体后移一位（ollama 9 → 10）。理由：Claude 属常用选型，沉在列表末尾
-  不好找。同步项：providers.py 注释改写、`test_core` 的 --init 用例改按预设 id 选（不再绑定
-  序号，后续调序不会再挂）、README 中英版预设表与 config.example.json 说明；**v0.6.14 的
-  发版记录（changelog / status / roadmap 里的「末位」）保持原样**，那是当时的事实。
-  同日第二笔：状态栏第四坑修复（光标停在滚动区外时启动，输入框压栏截断、
-  回车复活但丢两行提示——详见已知坑 ④；真机 A/B 探针 + 用户真机复测均通过，
-  修复后继续观察二次启动路径），测试 467 → 470。
-  另：`stash@{0}`（docs-wip）仍未清理，待确认后再删。
+- **v0.6.15 已发（2026-12-17，随版同批推齐 main+tag+dev）**：状态栏第四坑修复
+  （满屏启动救援，真机 A/B 探针 + 用户复测通过，继续观察二次启动路径）+
+  anthropic 预设前移第 3 位（其后预设序号整体后移一位）+ --init 用例改按预设
+  id 选；测试 467 → 470 全绿。发版批内补修：状态栏用例钉死 80×24（真实终端尺寸
+  不再影响断言）、roadmap 里程碑 v0.6.12/0.6.13 行恢复（本批编辑事故）、README.en
+  徽章与 0.6.15 段、status.md 文件级计数；`stash@{0}`（docs-wip，v0.6.13 发版文档
+  半成品）核对 HEAD 已全部覆盖后清除
 - **v0.6.14 已发（2026-12-16，随版同批推齐 main+tag+dev）**：厂商配置 B 批 =
   anthropic-messages 协议适配层——
   llm.py 双协议分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility

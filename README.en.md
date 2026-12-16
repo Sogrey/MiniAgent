@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.14-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.15-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-467%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -404,6 +404,30 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.15 (2026-12-17 · Real-machine fixes: full-screen startup status-bar rescue + anthropic preset moved up)
+
+- **Input box no longer crushes the status bar on a full-screen startup** (real-machine fix):
+  when the screen is already full at startup (leftover from the previous exit plus the banner
+  pushing the cursor to the bottom row), the cursor sits outside the scroll region and
+  DECSC/DECRC in-place restore paints the input box onto the status bar — LF outside the region
+  does not scroll, a multi-line box overprints itself on one row, and an Enter press seems to
+  "revive" it while the /help and resume hint lines above get wiped. Fix: on status-bar enable,
+  query the cursor's visible row via GetConsoleScreenBufferInfo (structs defined locally — some
+  Python builds hide COORD inside ctypes.wintypes); when it lands outside the region, skip the
+  in-place restore and jump to the last row inside the region plus one LF so the input box gets
+  a proper landing spot (real-machine A/B probes: old sequence crushed the bar / new sequence
+  survives); when the row cannot be queried (non-TTY / non-Windows) the old path stays. No DSR
+  (its reply goes through stdin and competes with key events)
+- **anthropic preset moved up to slot 3** (after teleai / deepseek — real-machine feedback:
+  Claude is a common pick, burying it at the end made it hard to find), shifting every later
+  preset down one slot (ollama 9 → 10, custom 10 → 11); README preset tables and
+  config.example.json notes synced
+- **Test guard**: --init cases now select providers by preset id instead of menu position, so
+  reordering never breaks them again
+- Status-bar unit cases pin the terminal size to 80×24 (real terminals with a different height
+  or a LINES env var used to break the hard-coded row numbers); tests 467 → 470 (status-bar:
+  rescue / normal in-place restore / query fallback)
 
 ### 0.6.14 (2026-12-16 · Provider config batch B: anthropic-messages protocol adapter)
 

@@ -1,7 +1,7 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.12**（2026-12-16，WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 固定底部状态栏）
-> 代码规模：实现 ~9,000 行 + 测试 ~5,500 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，427 个离线用例全绿
+> 基准版本：**v0.6.15**（2026-12-17，真机反馈修复：满屏启动状态栏救援 + anthropic 预设前移）
+> 代码规模：实现 ~9,100 行 + 测试 ~5,600 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，470 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -79,7 +79,7 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.14 实测）
+## 模块与行数（v0.6.15 实测）
 
 ```
 miniagent/
@@ -113,13 +113,29 @@ miniagent/
 ```
 
 测试（runner 实测）：`test_core.py` 134 / `test_providers.py` 58 / `test_anthropic.py` 20（新）/
-`test_tui.py` 57 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
+`test_tui.py` 60 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
 `test_phase1.py` 24 / `test_fallbacks.py` 20 / `test_release.py` 17 /
-`test_editor_screen.py` 10 / `test_websearch.py` 23，共 467 用例。
+`test_editor_screen.py` 10 / `test_websearch.py` 23，共 470 用例。
 
 ## 已交付（按版本）
 
-**v0.6.14（待发版 · 厂商配置 B 批：anthropic-messages 协议适配层）**
+**v0.6.15（2026-12-17 · 真机反馈修复：满屏启动状态栏救援 + anthropic 预设前移）**
+
+- **满屏启动状态栏救援**（真机修复）：屏幕已满时启动，光标被顶到滚动区外的
+  状态行，原位恢复把输入框画到状态栏上、区外换行不滚屏、框体叠印同一行；
+  空回车后 erase 按帧内相对高度回跳，恰把上方 /help 与 resume 提示两行擦掉。
+  修复：StatusBar.enable 用 GetConsoleScreenBufferInfo 直查光标可见行
+  （结构体自带定义，部分 Python 版本 ctypes.wintypes 把 COORD 收成私有名），
+  落在区外（≥ 终端行数）就不做 DECRC 原位恢复，改拉到区内最后一行行首 +
+  LF 滚一行；查不到维持原路径。不用 DSR（回包走 stdin 会与按键竞争）。
+  真机 A/B 探针（conhost + VT）验证：旧序列压栏 / 新序列存活；用户真机复测通过
+- **anthropic 预设前移第 3 位**：teleai / deepseek 之后（Claude 属常用选型，
+  沉末尾不好找），其后序号整体后移一位（ollama 9 → 10、custom 10 → 11）；
+  同步 README 中英预设表与 config.example.json
+- **测试防回归**：--init 用例改按预设 id 选厂商，不绑定菜单序号
+- 测试 467 → 470（状态栏专项 3 例：救援 / 正常原位恢复 / 查询退路）
+
+**v0.6.14（2026-12-16 · 厂商配置 B 批：anthropic-messages 协议适配层）**
 
 - **llm.py 双协议分层**：请求构造（/chat/completions vs /v1/messages）、传输头
   （Bearer vs x-api-key + anthropic-version）、响应解析、SSE 归一（Anthropic 的
@@ -595,7 +611,7 @@ worktree 并行、LSP/tree-sitter 代码索引、OS 级沙箱、prompt caching�
 
 ## 质量基线
 
-- 446 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 470 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带离线回放 fixture）
 - 离线回放回归（`evals/run.py --replay`，fixtures 7 题，报告分离 last_report.replay.json，进 CI）
@@ -606,7 +622,7 @@ worktree 并行、LSP/tree-sitter 代码索引、OS 级沙箱、prompt caching�
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.12`，tag 至 `v0.6.12`）
+- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.15`，tag 至 `v0.6.15`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成
