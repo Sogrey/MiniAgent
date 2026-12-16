@@ -5,7 +5,7 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-16 · v0.6.14 已发，CI 待回填）
+## 一句话现状（2026-12-16 · v0.6.14 已发，CI 双绿）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
 四期规划全部交付，v0.6.1-14 连续十四版均为真机反馈与稳定性建设。
@@ -146,6 +146,7 @@ main 与 dev 同批推齐于 v0.6.14；worktree 并行设计已定稿（前置�
   配置链贯通（config/providers/fallbacks/summary/review）+ anthropic 预设（末位）
   + CLI 放开 --compatibility anthropic；测试 446 → 467 全绿（本地假 /v1/messages
   端到端非流式与 SSE 全覆盖）；有 ANTHROPIC_API_KEY 时补一轮真机冒烟；
+  CI 已验证双绿（main 54148cd / dev 8f5fb44，GitHub Actions runs 查证，发版后当日）；
   tools/release.py 的 MODULE_DESC 同步了 llm/providers/subagent/cli/tui 描述
 - **v0.6.13 已发（2026-12-16）**：厂商配置 A 批三件——/model status（链路/
   延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
