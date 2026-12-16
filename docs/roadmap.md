@@ -277,6 +277,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.13 | 2026-12-16 | 厂商配置 A 批：/model status 链路体检（厂商/端点/主模型/Key 来源/备用链/分工模型/首包延迟/连通性/缓存年龄一屏，llm 客户端埋点）；模型清单缓存（~/.mini-agent/models-cache.json，24h 新鲜期 + --refresh 强拉 + 失败退回旧缓存、无缓存退预设建议，合并去重大小写不敏感）；审查模型分工（review_model，review 子代理独立客户端、不可用回落主模型——主/便宜/审查三模型分工齐备）；测试 427 → 446 |
 | v0.6.14 | 2026-12-16 | 厂商配置 B 批：anthropic-messages 协议适配层（llm.py 双协议分层：/v1/messages + x-api-key、system 顶层化、max_tokens 8192、tool_calls ↔ tool_use/tool_result 双向转换、SSE 事件归一同形；compatibility 配置链贯通 fallbacks/summary/review——混合协议备用链；anthropic 预设入列末位、/provider 切换自动换协议；CLI 放开 --compatibility anthropic、status/config 显示协议）；测试 446 → 467（本地假 /v1/messages 端到端全覆盖，真 key 冒烟待补） |
 | v0.6.15 | 2026-12-17 | 真机反馈修复：满屏启动状态栏救援（光标被顶到滚动区外时输入框压栏截断、回车复活但丢两行提示——enable 前用 GetConsoleScreenBufferInfo 查光标可见行，区外拉回区内末行滚一行；真机 A/B 探针 + 用户复测通过；附带坑入档：ctypes.wintypes 部分版本 COORD 私有化、探针须先 enable_vt）+ anthropic 预设前移第 3 位（ollama 9→10、custom 10→11）+ --init 用例改按预设 id 选（不绑序号）；测试 467 → 470 |
+| v0.7.0 | 2026-12-17 | 发行基建：发行名定稿 codemist（三轮相似名被拦后全量 norm 预检落定；命令名仍 miniagent）+ pyproject 元数据补齐（PEP 639/classifiers/urls）+ 发版流水线 release.yml（tag 触发 → 单测门禁 → TestPyPI 演练 → Trusted Publishing 上 PyPI → GitHub Release 挂产物）；PyPI B 阶段就绪，本版首发上架；测试数不变 470 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 

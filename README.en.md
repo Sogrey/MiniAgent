@@ -405,6 +405,27 @@ miniagent/
 
 ## Changelog
 
+### 0.7.0 (2026-12-17 · Release infrastructure: PyPI-ready — codemist distribution name + release pipeline)
+
+- **Distribution name finalized as `codemist`** (the PyPI handle; the command stays `miniagent`): after
+  `miniagent` (a 2023 Flask framework) proved taken on both platforms, three candidates were rejected
+  by PyPI's similar-name check — `mini-agent` → collides with `miniagent`, `miniagent-cli` →
+  collides with `mini-agent-cli`, `agentlite` → collides with `agent-lite`. The real rule: names
+  that normalize equal (strip `-_.` separators, case-fold) to any existing project are rejected, so
+  a 404 from `/pypi/X/json` does not mean the name is free (hyphenated variants slip past API
+  checks). We downloaded the full simple index (~960k project names), compared normalized forms
+  locally, then verified in the form: codemist passed with zero collisions. Trusted Publishing
+  registered on both pypi.org and test.pypi.org (codemist / Sogrey / MiniAgent / release.yml)
+- **pyproject metadata filled in**: readme / license = "MIT" (PEP 639 + license-files) /
+  10 classifiers (Beta / Console / 3.10–3.13 / AI / Simplified Chinese) / [project.urls] ×4 /
+  keywords; build requires setuptools >= 77
+- **Release pipeline `.github/workflows/release.yml`**: triggered by tag v* → 470-test gate →
+  wheel + sdist (with a tag-vs-artifact version assertion, guarding the three-place version
+  sync) → TestPyPI rehearsal (uvx real install of --help/--version; gated by the
+  TESTPYPI_READY variable) → PyPI proper (Trusted Publishing, zero tokens in the repo) →
+  GitHub Release with artifacts + SHA256SUMS
+- Test count unchanged at 470 (infrastructure-only release)
+
 ### 0.6.15 (2026-12-17 · Real-machine fixes: full-screen startup status-bar rescue + anthropic preset moved up)
 
 - **Input box no longer crushes the status bar on a full-screen startup** (real-machine fix):
