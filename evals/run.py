@@ -292,6 +292,7 @@ def run_task_e2e(task: dict, keep_trace: bool = False, record: bool = False) -> 
         inner = LLMClient(
             base_url=cfg.base_url, api_key=cfg.require_api_key(),
             model=cfg.model, temperature=cfg.temperature, timeout=cfg.timeout,
+            compatibility=getattr(cfg, "compatibility", "openai"),
         )
         recorder: RecordingLLM | None = RecordingLLM(inner) if record else None
         llm = recorder or inner
