@@ -93,6 +93,9 @@ class Config:
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini"
     api_key: str = ""
+    # 端点协议（v0.6.14）：openai = /chat/completions + Bearer；anthropic = Messages API
+    # （/messages + x-api-key）。厂商块/预设可声明 compatibility，顶层显式字段优先
+    compatibility: str = "openai"
     # 厂商预留（v0.6.6）：provider = 当前生效的厂商 id；providers = 多厂商配置块
     provider: str = ""
     providers: dict = field(default_factory=dict)
@@ -236,6 +239,14 @@ class Config:
                 for key in ("base_url", "api_key", "model"):
                     if not str(data.get(key) or "").strip():
                         data[key] = defaults[key]
+                # 端点协议：厂商块/预设声明了 compatibility 且顶层未显式写时随厂商走
+                declared = ""
+                if isinstance(block, dict) and block.get("compatibility"):
+                    declared = str(block["compatibility"]).strip()
+                elif preset is not None and preset.compatibility:
+                    declared = preset.compatibility
+                if declared and not str(data.get("compatibility") or "").strip():
+                    data["compatibility"] = declared
             else:
                 # CLI --provider 会自己做登记/校验（含临时自定义厂商），这里不重复警告
                 if not provider_override:
@@ -267,6 +278,9 @@ class Config:
             cfg.fallbacks = [cfg.fallbacks]
         cfg.workspace = workspace
         cfg.temperature = float(cfg.temperature)
+        cfg.compatibility = str(cfg.compatibility or "openai").strip().lower()
+        if cfg.compatibility not in ("openai", "anthropic"):
+            raise SystemExit(f"compatibility 只支持 openai/anthropic，当前: {cfg.compatibility}")
         cfg.max_turns = int(cfg.max_turns)
         cfg.timeout = int(cfg.timeout)
         cfg.max_output_chars = int(cfg.max_output_chars)
@@ -321,16 +335,31 @@ class Config:
             self.api_key = defaults["api_key"]
         elif not same_target:
             self.api_key = ""
+        # 端点协议随厂商走：预设以预设声明为准（未声明即 OpenAI 兼容）；
+        # 自定义厂商声明了才换，未声明沿用当前——避免从 anthropic 切走后还拿旧协议打新端点
+        declared = ""
+        if isinstance(block, dict) and block.get("compatibility"):
+            declared = str(block["compatibility"]).strip()
+        if preset is not None:
+            self.compatibility = declared or preset.compatibility or "openai"
+        elif declared:
+            self.compatibility = declared
         return preset.name if preset else pid
 
     def _resolve_entry(self, entry, label: str) -> dict | None:
         """解析一个主备/辅助模型条目为具体目标；无效返回 None 并警告。
 
         条目：字符串（当前厂商另一模型）| {provider, model}（跨厂商）|
-        {base_url, api_key, model}（自定义端点直填）。Key 解析与运行时同序。
+        {base_url, api_key, model}（自定义端点直填）。Key 解析与运行时同序；
+        compatibility 解析优先级 条目声明 > 厂商块/预设声明 > 当前厂商协议。
         """
         if isinstance(entry, str):
-            return {"base_url": self.base_url, "api_key": self.api_key, "model": entry.strip()}
+            return {
+                "base_url": self.base_url,
+                "api_key": self.api_key,
+                "model": entry.strip(),
+                "compatibility": self.compatibility,
+            }
         if not isinstance(entry, dict):
             print(f"[config] 提示：{label} 条目不是字符串或对象，已跳过")
             return None
@@ -345,13 +374,24 @@ class Config:
             defaults = resolve_provider_defaults(pid, block, os.environ)
             base_url = str(entry.get("base_url") or defaults["base_url"] or "").strip()
             api_key = str(entry.get("api_key") or defaults["api_key"] or "").strip()
+            declared = (
+                str(entry.get("compatibility") or "").strip()
+                or str(block.get("compatibility") or "").strip()
+                or (preset.compatibility if preset else "")
+            )
         else:
             base_url = str(entry.get("base_url") or "").strip()
             api_key = str(entry.get("api_key") or "").strip()
+            declared = str(entry.get("compatibility") or "").strip()
         if not model or not base_url:
             print(f"[config] 提示：{label} 缺 model 或 base_url，已跳过")
             return None
-        return {"base_url": base_url, "api_key": api_key, "model": model}
+        return {
+            "base_url": base_url,
+            "api_key": api_key,
+            "model": model,
+            "compatibility": declared or self.compatibility,
+        }
 
     def resolved_fallbacks(self) -> list[dict]:
         """把 fallbacks 配置解析成具体目标（llm.FallbackTarget 的输入，dict 形式）。

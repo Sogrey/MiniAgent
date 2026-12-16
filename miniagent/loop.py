@@ -681,6 +681,7 @@ class AgentLoop:
             model=target["model"],
             temperature=self.config.temperature,
             timeout=self.config.timeout,
+            compatibility=target.get("compatibility") or "openai",
         )
 
     def _summarizer(self):

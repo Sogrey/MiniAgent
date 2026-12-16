@@ -68,6 +68,7 @@ def _review_client(parent: "AgentLoop") -> LLMClient | None:
         model=target["model"],
         temperature=parent.config.temperature,
         timeout=parent.config.timeout,
+        compatibility=target.get("compatibility") or "openai",
     )
     main_base = getattr(parent.llm, "base_url", "")
     main_model = getattr(parent.llm, "model", "")
@@ -77,6 +78,7 @@ def _review_client(parent: "AgentLoop") -> LLMClient | None:
             api_key=getattr(parent.llm, "api_key", ""),
             model=main_model,
             label="主模型",
+            compatibility=getattr(parent.llm, "compatibility", "openai") or "openai",
         )]
         client.on_fallback = lambda frm, to, reason: _notify(
             parent, f"[review] 审查模型调用失败（{reason}），本次回落 {to}"
