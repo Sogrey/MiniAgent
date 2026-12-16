@@ -669,6 +669,40 @@ class StatusBarTests(unittest.TestCase):
         # 退出：先抹状态栏行再复位滚动区（栏文字不得残留屏底），光标原位还原
         self.assertIn("\x1b7\x1b[24;1H\x1b[2K\x1b[r\x1b8", out)
 
+    def test_enable_rescues_cursor_on_status_row(self):
+        """光标停在状态行（滚动区外）：拉回区内最后一行并滚一行，不再原位恢复。
+
+        2026-12-17 真机：屏幕已满时启动（上次退出残留 + banner 顶到最底行），
+        原位恢复让输入框画在状态栏上、区外换行不滚屏，框体被屏幕底缘截断。
+        """
+
+        def run(console):
+            console._sb._cursor_row = lambda: 24  # 光标恰在状态行（24 行终端）
+            console.status_bar("左", "右")
+
+        out = self._capture(run)
+        self.assertIn("\x1b[1;23r", out)          # 滚动区照设
+        self.assertIn("\x1b[24;1H\x1b[2K", out)   # 状态栏照画在最后一行
+        self.assertIn("\x1b[23;1H\n", out)        # 救援：区内最后一行行首 + 滚一行
+        self.assertNotIn("\x1b8", out)            # 救援路径不做 DECRC 原位还原
+
+    def test_enable_restores_cursor_when_inside_region(self):
+        """光标在滚动区内（正常对话状态）：维持原位恢复老路径。"""
+
+        def run(console):
+            console._sb._cursor_row = lambda: 5
+            console.status_bar("左", "右")
+
+        out = self._capture(run)
+        self.assertIn("\x1b8", out)
+        self.assertNotIn("\x1b[23;1H\n", out)
+
+    def test_cursor_row_none_when_unqueryable(self):
+        """非 TTY / 非 Windows 查不到光标行：返回 None，enable 按老路径原位恢复。"""
+        console = Console(color=False, footer=False)
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNone(console._sb._cursor_row())
+
     def test_small_terminal_disabled(self):
         import os as _os
         import shutil as _sh
