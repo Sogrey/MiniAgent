@@ -5,10 +5,10 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-16 · v0.6.13 已发，CI 待回填）
+## 一句话现状（2026-12-16 · v0.6.14 已发，CI 待回填）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-13 连续十三版均为真机反馈与稳定性建设。
+四期规划全部交付，v0.6.1-14 连续十四版均为真机反馈与稳定性建设。
 **v0.6.13 已发（2026-12-16）**：厂商配置 A 批——/model status 链路体检
 （厂商/端点/主模型/Key 来源/备用链/分工模型/首包延迟/连通性/缓存年龄一屏，
 llm 客户端埋点）+ 模型清单缓存（~/.mini-agent/models-cache.json，24h 新鲜期、
@@ -17,14 +17,19 @@ llm 客户端埋点）+ 模型清单缓存（~/.mini-agent/models-cache.json，2
 主/便宜/审查三模型分工齐备）；真机冒烟 --list-models / --refresh / 缓存命中 /
 status 已过；测试 427 → 446。
 v0.6.12（同日早些发）：WebSearch 生态闭环 + research 子代理 + 固定底部状态栏。
-main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置：可写子代理），
+main 与 dev 同批推齐于 v0.6.14；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
+**v0.6.14 已发（2026-12-16）**：anthropic-messages 协议适配层——llm.py 双协议
+分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility 配置链贯通
+（fallbacks/summary/review 条目可声明协议，混合协议备用链）+ anthropic 预设
+（末位）+ CLI 放开 --compatibility anthropic；本地假 /v1/messages 端到端全覆盖，
+真 key 冒烟待补；测试 446 → 467。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.13）
-- 质量基线：446 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.14）
+- 质量基线：467 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -74,7 +79,7 @@ main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置�
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.6.9 | 发版脚本六项优化（badge 自动化 / runner 实测计数 / 行数表生成 / 绿标记缓存 / --no-ff / 单数正则）+ 评测回放扩充（报告分离 / fixture 通过才落盘 / fixtures 1→7 题）；测试 376 → 384 | v0.6.8 发版复盘 |
+| v0.6.14 | anthropic-messages 协议适配层（llm.py 双协议分层 + compatibility 配置链贯通 + anthropic 预设末位 + 混合协议备用链）；测试 446 → 467 | roadmap 厂商后续 B 批 |
 | v0.6.10 | CI 修复：pyc 同秒陷阱（假 LLM 测试在 Linux 上脚本耗尽）+ FakeLLM 可诊断报错 + HTTPServer server_close | CI 红屏根因分析 |
 | v0.6.11 | web_fetch 健壮性：cf-mitigated 挑战诊断 + mtime 条件请求（last-modified 透出/304 短路）+ 重定向换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392 | roadmap P2 落地 |
 | v0.6.12 | WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 编排容错与验证 + 固定底部状态栏；测试 392 → 427 | 真机调研两轮闭环 |
@@ -135,6 +140,13 @@ main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置�
 
 ## 当前待办快照
 
+- **v0.6.14 已发（2026-12-16，随版同批推齐 main+tag+dev）**：厂商配置 B 批 =
+  anthropic-messages 协议适配层——
+  llm.py 双协议分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility
+  配置链贯通（config/providers/fallbacks/summary/review）+ anthropic 预设（末位）
+  + CLI 放开 --compatibility anthropic；测试 446 → 467 全绿（本地假 /v1/messages
+  端到端非流式与 SSE 全覆盖）；有 ANTHROPIC_API_KEY 时补一轮真机冒烟；
+  tools/release.py 的 MODULE_DESC 同步了 llm/providers/subagent/cli/tui 描述
 - **v0.6.13 已发（2026-12-16）**：厂商配置 A 批三件——/model status（链路/
   延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
   24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理
@@ -142,12 +154,13 @@ main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置�
   --list-models / --refresh / 缓存命中 / status 已过；随版同批推齐 main+tag+dev
   （release.py ls-remote 验证通过），发版提交含版本三处同步与双语徽章；
   顺手修了一处配置遗留：项目 config.json 补 provider=teleai（与顶层天翼端点对齐），
-  预设合并去重改大小写不敏感；CI 状态待回填（惯例：下个对话开场核对）
-- **下一步候选**：① 厂商后续 B 批 = anthropic 协议适配层（llm.py 分层，独立一版）；
-  ② 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；③ OpenClaw 配置
-  导入（需一份真实 openclaw.json 样例）；④ 真机继续观察三类子代理选择准确性与
-  状态栏手感（窄窗口/WT 深浅色）；⑤ B 阶段 PyPI（等发布名拍板）；⑥ worktree 并行
-  （前置：可写子代理，未排期）；⑦ 按真机反馈继续攒批
+  预设合并去重改大小写不敏感；CI 已验证双绿（main 5ab589e / dev ec45705，
+  GitHub Actions runs 查证，发版后当日）
+- **下一步候选**：① 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；
+  ② OpenClaw 配置导入（需一份真实 openclaw.json 样例）；③ 真机继续观察三类子代理
+  选择准确性与状态栏手感（窄窗口/WT 深浅色）+ anthropic 真机冒烟（有 key 时）；
+  ④ B 阶段 PyPI（等发布名拍板）；⑤ worktree 并行（前置：可写子代理，未排期）；
+  ⑥ 按真机反馈继续攒批
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
   **包名暂不改**（Git 直装沿用现名），PyPI 改名讨论搁置
 
@@ -158,4 +171,5 @@ main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置�
 ```
 
 > AI生成
+
 

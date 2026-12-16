@@ -293,9 +293,13 @@ class ProviderCLITests(unittest.TestCase):
         self.assertEqual(args.compatibility, "openai")
         self.assertTrue(args.list_models)
 
-    def test_compatibility_only_openai(self):
+    def test_compatibility_accepts_anthropic(self):
+        args = cli.build_parser().parse_args(["--compatibility", "anthropic"])
+        self.assertEqual(args.compatibility, "anthropic")
+
+    def test_compatibility_rejects_unknown_protocol(self):
         with self.assertRaises(SystemExit):
-            cli.build_parser().parse_args(["--compatibility", "anthropic"])
+            cli.build_parser().parse_args(["--compatibility", "grpc"])
 
     def test_print_models_lists_and_hints(self):
         cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="sk", model="m1")
@@ -661,7 +665,7 @@ class ModelsCacheTests(unittest.TestCase):
     def test_cache_roundtrip_avoids_second_request(self):
         calls: list[str] = []
 
-        def fake(base, key="", timeout=0):
+        def fake(base, key="", timeout=0, **kwargs):
             calls.append(base)
             return ["b-model", "a-model"]
 

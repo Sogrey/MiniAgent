@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.14-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-467%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -132,7 +132,7 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 
 ### 模型厂商与多厂商配置
 
-内置 10 个厂商预设（选型不用查文档，`--init` 直接选）：
+内置 11 个厂商预设（选型不用查文档，`--init` 直接选；anthropic 放末位，不打乱既有序号）：
 
 | id | 厂商 | OpenAI 兼容根地址 | 专属环境变量 |
 | --- | --- | --- | --- |
@@ -146,6 +146,7 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `ollama` | Ollama（本地） | `http://localhost:11434/v1` | 无需 Key |
 | `custom` | 自定义（任意 OpenAI 兼容端点） | 自填 | — |
+| `anthropic` | Anthropic（Claude，官方，anthropic 协议） | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 
 配置结构（`config.example.json` 同款）——多厂商预留为数组（每条带 `id`），对话同一时刻只走 `provider` 指定的那一家：
 
@@ -181,7 +182,8 @@ miniagent --list-models                              # 拉取当前端点模型�
 miniagent --list-models --refresh                    # 忽略本地缓存，强制重拉端点清单
 ```
 
-> `--compatibility` 目前仅接受 `openai`（anthropic 协议在路线图预留）；`--api-key` 只在本进程生效，不落盘。
+> `--compatibility` 接受 `openai`（默认，/chat/completions + Bearer）与 `anthropic`
+> （官方 Messages API，/messages + x-api-key + anthropic-version）；`--api-key` 只在本进程生效，不落盘。
 
 交互命令：输入 `/` 自动弹出命令菜单（带描述，继续输入过滤，↑↓ 选择、Enter 采纳、
 Esc 关闭）；匹配不限首字母——`/cst` 能命中 `/cost`（子序列模糊匹配，前缀命中
@@ -296,7 +298,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型（本地缓存 24h + `--refresh` 强拉 + 失败退回旧缓存）、`/model status` 链路体检（备用链/分工模型/首包延迟/连通性）；`summary_model` 摘要分工、`review_model` 审查子代理分工（不可用回落主模型）；key 解析顺序 块 > 厂商专属 env > 通用 env |
+| **模型厂商** | 11 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义/Anthropic）；双协议适配层：`openai` = /chat/completions + Bearer（默认），`anthropic` = Messages API（/messages + x-api-key，anthropic-version 头，max_tokens 默认 8192）；`providers` 多厂商预留 + `provider` 选择，厂商块/预设可声明 `compatibility`，/provider 切换自动换协议；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型（本地缓存 24h + `--refresh` 强拉 + 失败退回旧缓存）、`/model status` 链路体检（协议/备用链/分工模型/首包延迟/连通性）；`summary_model` 摘要分工、`review_model` 审查子代理分工（不可用回落主模型）；fallbacks 支持混合协议备用；key 解析顺序 块 > 厂商专属 env > 通用 env |
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
@@ -360,6 +362,23 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.14（2026-12-16 · 厂商配置 B 批：anthropic-messages 协议适配层）
+
+- **llm.py 双协议分层**：`openai` = /chat/completions + Bearer；`anthropic` =
+  /messages + x-api-key + anthropic-version，system 顶层化、max_tokens 默认 8192；
+  tool_calls ↔ tool_use/tool_result 双向转换（[error] 前缀自动标 is_error）；
+  连续同角色消息合并（满足 user/assistant 交替要求）；SSE 事件归一
+  （text_delta / thinking_delta / input_json_delta → 与 OpenAI 分支同形的
+  text / reasoning / tool_call_delta / done），loop 与编辑器零改动
+- **compatibility 配置链贯通**：顶层显式 > 厂商块/预设声明 > openai 兜底；
+  anthropic 预设入列（末位，不打乱既有序号）；/provider 切换自动换协议；
+  fallbacks / summary_model / review_model 条目可声明协议——**备用链支持混合协议**；
+  fetch_models 按协议换鉴权头（Anthropic 的 GET /v1/models 照常拉清单）
+- **CLI**：`--compatibility/--custom-compatibility` 放开 anthropic 并透传
+  （临时自定义厂商也可声明协议）；/model status 与 /config 显示当前协议
+- 测试 446 → 467（anthropic 专项 20 例：转换纯函数 + 本地假 /v1/messages 端到端
+  非流式与 SSE + 配置链）；真 key 冒烟待补（配了 ANTHROPIC_API_KEY 可随时验证）
 
 ### 0.6.13（2026-12-16 · 厂商配置 A 批：/model status + 模型清单缓存 + 审查模型分工）
 
@@ -508,7 +527,7 @@ miniagent/
   会话内切换厂商（同端点沿用现有 key，跨厂商清空防拿错 key）
 - **OpenClaw 风格启动临时参数**（不落盘）：`--provider/--custom-provider-id`、
   `--base-url/--custom-base-url`、`--model/--custom-model-id`、`--api-key/--custom-api-key`、
-  `--compatibility/--custom-compatibility`（当前仅 openai，anthropic 路线图预留）
+  `--compatibility/--custom-compatibility`（openai / anthropic 双协议）
 - README 安装段（uv/pip Git 直装过渡渠道、信任与安全、`--yes` 风险、清华镜像）；
   发版检查单等后续项见 roadmap 打包分发计划
 - 测试 242 → 277（providers 25 例 + 配置链 10 例）；真实端点冒烟：天翼AI `/models`

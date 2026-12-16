@@ -7,8 +7,9 @@
 - 启动时可临时覆盖（--provider / --custom-base-url / --custom-model-id 等），
   不落盘，适合 CI 与多端点切换。
 
-只支持 OpenAI 兼容协议（/chat/completions + Bearer）。Anthropic 等协议
-在路线图里预留，不在本模块范围。零第三方依赖，只用标准库 urllib。
+预设端点默认 OpenAI 兼容（/chat/completions + Bearer）；Anthropic 官方 API 用
+compatibility="anthropic" 走 Messages API（/messages + x-api-key + anthropic-version）。
+零第三方依赖，只用标准库 urllib。
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
+
+from .llm import ANTHROPIC_VERSION
 
 
 class ProviderError(RuntimeError):
@@ -43,6 +46,8 @@ class Provider:
     models: tuple[str, ...] = ()
     env_key: str = ""
     note: str = ""
+    # 端点协议：空 = OpenAI 兼容（默认）；"anthropic" = Messages API（x-api-key + /messages）
+    compatibility: str = ""
 
 
 PROVIDERS: list[Provider] = [
@@ -126,6 +131,16 @@ PROVIDERS: list[Provider] = [
         "",
         "内网网关 / 中转站 / LM Studio 等，自填 base_url 与模型 ID",
     ),
+    # anthropic 放在末尾：菜单序号是用户习惯（1=teleai 2=deepseek …），插中间会推后全表
+    Provider(
+        "anthropic",
+        "Anthropic（Claude，官方）",
+        "https://api.anthropic.com/v1",
+        ("claude-sonnet-4-5", "claude-haiku-4-5"),
+        "ANTHROPIC_API_KEY",
+        "官方 Messages API（anthropic 协议）；国内网络通常需要代理或中转",
+        "anthropic",
+    ),
 ]
 
 _BY_ID = {p.id: p for p in PROVIDERS}
@@ -169,11 +184,12 @@ def resolve_provider_defaults(provider_id: str, block: dict | None, env: dict | 
     return {"base_url": base_url, "api_key": key, "model": model}
 
 
-def fetch_models(base_url: str, api_key: str = "", timeout: float = 15.0) -> list[str]:
+def fetch_models(base_url: str, api_key: str = "", timeout: float = 15.0, compatibility: str = "openai") -> list[str]:
     """GET {base_url}/models，返回模型 ID 列表（去重、排序）。
 
     兼容 OpenAI 的 {"data":[{"id":...}]}、Ollama 的 {"models":[...]} 与裸数组；
-    网络/HTTP/JSON 错误统一抛 ProviderError，消息带可操作提示。
+    Anthropic 的 GET /v1/models 也是 {"data":[...]}，但鉴权走 x-api-key +
+    anthropic-version 头。网络/HTTP/JSON 错误统一抛 ProviderError，消息带可操作提示。
     """
     base = (base_url or "").strip().rstrip("/")
     if not base:
@@ -183,7 +199,11 @@ def fetch_models(base_url: str, api_key: str = "", timeout: float = 15.0) -> lis
     if parsed.scheme not in ("http", "https"):
         raise ProviderError(f"base_url 必须是 http/https 地址: {base_url}")
     headers = {"Accept": "application/json", "User-Agent": "miniagent/models"}
-    if api_key:
+    if compatibility == "anthropic":
+        if api_key:
+            headers["x-api-key"] = api_key
+        headers["anthropic-version"] = ANTHROPIC_VERSION
+    elif api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
@@ -380,6 +400,7 @@ def fetch_models_cached(
     refresh: bool = False,
     ttl: float = MODELS_CACHE_TTL,
     timeout: float = 15.0,
+    compatibility: str = "openai",
     fetch=None,
 ) -> ModelsResult:
     """缓存优先的模型清单获取。
@@ -388,6 +409,7 @@ def fetch_models_cached(
     - 否则打网络，成功后刷新缓存（source=network）；
     - 网络失败但有旧缓存：返回旧清单并带上错误说明（source=cache-fallback），
       让「离线也能 /model status 看个大概」；没有缓存才把 ProviderError 抛出去。
+    compatibility 透传给 fetch（anthropic 端点换鉴权头）；
     fetch 可注入（测试替身 / 复用 cli 模块上的同名函数以便打桩）。
     """
     fetch = fetch or fetch_models
@@ -395,7 +417,7 @@ def fetch_models_cached(
     if cached and not refresh and cached[1] <= ttl:
         return ModelsResult(cached[0], "cache", cached[1])
     try:
-        models = fetch(base_url, api_key, timeout=timeout)
+        models = fetch(base_url, api_key, timeout=timeout, compatibility=compatibility)
     except ProviderError as exc:
         if cached:
             return ModelsResult(cached[0], "cache-fallback", cached[1], str(exc))

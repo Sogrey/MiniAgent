@@ -79,25 +79,25 @@
 
 目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.13 实测）
+## 模块与行数（v0.6.14 实测）
 
 ```
 miniagent/
-  cli.py         1340 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换
+  cli.py         1353 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换、清单缓存与 /model status
   tools.py       939 行  14 个工具 + JSON Schema + 按配置门控（gated）
   editor.py      713 行  输入框（边框、原始键事件、补全、历史、软折行）
-  loop.py        703 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
+  loop.py        704 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   mcp.py         646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
-  providers.py   419 行  厂商预设、多厂商配置合并、端点 /models 清单拉取
-  tui.py         415 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer）
-  config.py      410 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  llm.py         559 行  双协议模型客户端（OpenAI Chat Completions / Anthropic Messages，SSE / tool_calls / 主备 fallbacks）
+  config.py      450 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  providers.py   441 行  厂商预设、多厂商配置合并、模型清单缓存与 /models 清单拉取
+  tui.py         415 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏）
   memory.py      384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
   session.py     355 行  JSONL 事件日志、快照、检查点、列表/fork
   hooks.py       318 行  生命周期钩子（5 事件、退出码语义、零开销）
-  subagent.py    301 行  只读子代理（白名单工具、轮数预算、摘要回灌）
+  subagent.py    303 行  子代理（explore/review/research 三角色、白名单工具、轮数预算、审查模型分工）
   policy.py      297 行  权限决策、路径沙箱、项目级规则、危险命令分级
   menu.py        289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
-  llm.py         278 行  OpenAI 兼容客户端（SSE / tool_calls / 主备 fallbacks）
   plugins.py     270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
   theme.py       261 行  颜色、CJK 宽字符、折行、路径中间省略
   markdown.py    250 行  流式 Markdown 渲染
@@ -112,11 +112,31 @@ miniagent/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试（runner 实测）：`test_core.py` 134 / `test_tui.py` 57 / `test_providers.py` 57 / `test_menu.py` 43 /
-`test_hooks.py` 37 / `test_evals.py` 24 / `test_phase1.py` 24 / `test_fallbacks.py` 20 /
-`test_release.py` 17 / `test_editor_screen.py` 10 / `test_websearch.py` 23，共 446 用例。
+测试（runner 实测）：`test_core.py` 134 / `test_providers.py` 58 / `test_anthropic.py` 20（新）/
+`test_tui.py` 57 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
+`test_phase1.py` 24 / `test_fallbacks.py` 20 / `test_release.py` 17 /
+`test_editor_screen.py` 10 / `test_websearch.py` 23，共 467 用例。
 
 ## 已交付（按版本）
+
+**v0.6.14（待发版 · 厂商配置 B 批：anthropic-messages 协议适配层）**
+
+- **llm.py 双协议分层**：请求构造（/chat/completions vs /v1/messages）、传输头
+  （Bearer vs x-api-key + anthropic-version）、响应解析、SSE 归一（Anthropic 的
+  message_start / content_block_* / message_delta 事件流归一成与 OpenAI 同形的
+  text / reasoning / tool_call_delta / done 事件，loop 与编辑器无感知）；
+  tool_calls ↔ tool_use/tool_result 双向转换（arguments JSON ↔ input 对象），
+  tool 结果以 [error] 开头自动标 is_error；连续同角色消息合并（Anthropic 交替要求）；
+  system 顶层化；max_tokens 默认 8192（模型元数据落地后按模型覆盖）
+- **compatibility 配置链贯通**：Config 新增 compatibility（openai/anthropic，
+  顶层显式优先，厂商块/预设声明打底）；anthropic 预设（列表末位）自带声明；
+  /provider 切换自动换协议；fallbacks / summary_model / review_model 条目解析带协议
+  （条目声明 > 厂商声明 > 当前协议）——**备用链支持混合协议**；fetch_models 按协议
+  换鉴权头（Anthropic GET /v1/models 同样可拉清单）
+- **CLI**：--compatibility 放开 anthropic；/model status 与 /config 显示协议
+- 测试 446 → 467（anthropic 专项 20 例：转换纯函数 / 本地假 /v1/messages 端到端
+  非流式与 SSE / 配置链；预设序号回归 1 例）；anthropic 预设刻意放列表末位，
+  保住 1=teleai 2=deepseek 的既有用户习惯
 
 **v0.6.13（2026-12-16 · 厂商配置后续 A 批：/model status + 模型清单缓存 + 审查模型分工）**
 

@@ -65,6 +65,7 @@ class FallbackConfigTests(unittest.TestCase):
             "base_url": "https://api.deepseek.com/v1",
             "api_key": "sk-primary",
             "model": "deepseek-reasoner",
+            "compatibility": "openai",
         }])
 
     def test_dict_entry_cross_provider(self):
@@ -78,6 +79,7 @@ class FallbackConfigTests(unittest.TestCase):
             "base_url": "https://api-maas.teleai.com.cn/v1",
             "api_key": "sk-t",
             "model": "Xing4.1-Preview",
+            "compatibility": "openai",
         }])
 
     def test_custom_endpoint_entry(self):

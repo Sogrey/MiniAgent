@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--base-url", "--custom-base-url", dest="base_url", help="OpenAI 兼容端点，如 https://api.example.com/v1；临时覆盖")
     p.add_argument("--provider", "--custom-provider-id", dest="provider", help="临时指定厂商：预设 id（teleai/deepseek/…）或 providers 中的自定义 id")
     p.add_argument("--api-key", "--custom-api-key", dest="api_key", help="临时指定 API Key（仅本进程，不落盘；勿写入会被分享的脚本）")
-    p.add_argument("--compatibility", "--custom-compatibility", dest="compatibility", choices=["openai"], help="端点协议兼容性（兼容 OpenClaw 参数名）；当前仅支持 openai，anthropic 在路线图预留")
+    p.add_argument("--compatibility", "--custom-compatibility", dest="compatibility", choices=["openai", "anthropic"], help="端点协议兼容性（兼容 OpenClaw 参数名）：openai = /chat/completions + Bearer（默认）；anthropic = Messages API（/messages + x-api-key）")
     p.add_argument("--list-models", action="store_true", help="从当前端点拉取模型列表（GET /models）后退出，不发对话")
     p.add_argument("--refresh", action="store_true", help="配合 --list-models：忽略本地清单缓存，强制重拉端点")
     p.add_argument("-p", "--print", dest="prompt", help="一次性执行后退出")
@@ -426,6 +426,7 @@ def _register_transient_provider(
     base_url: str | None,
     model: str | None,
     api_key: str | None,
+    compatibility: str | None = None,
 ) -> bool:
     """OpenClaw 式临时自定义厂商：id 不在预设/配置里但带了 base_url 时本进程登记一个块。
 
@@ -442,6 +443,8 @@ def _register_transient_provider(
         "model": (model or "").strip(),
         "api_key": (api_key or "").strip(),
     }
+    if compatibility:
+        cfg.providers[pid]["compatibility"] = compatibility
     return True
 
 
@@ -520,7 +523,7 @@ def _model_status_lines(cfg: Config, llm, cache_path: Path | None = None, probe:
         provider_txt += f" · {preset.name}"
     lines = [theme.sgr(theme.BOLD, "模型状态"), ""]
     lines.append(f"  厂商     {provider_txt}")
-    lines.append(f"  端点     {cfg.base_url}")
+    lines.append(f"  端点     {cfg.base_url} · 协议 {cfg.compatibility}")
     lines.append(f"  主模型   {theme.sgr(theme.CYAN, cfg.model)}")
     lines.append(f"  Key      {_key_status_note(cfg)}")
 
@@ -549,7 +552,8 @@ def _model_status_lines(cfg: Config, llm, cache_path: Path | None = None, probe:
         started = time.perf_counter()
         try:
             result = fetch_models_cached(
-                cfg.base_url, cfg.api_key, cache_path=path, refresh=True, timeout=8, fetch=fetch_models
+                cfg.base_url, cfg.api_key, cache_path=path, refresh=True, timeout=8,
+                compatibility=cfg.compatibility, fetch=fetch_models,
             )
             ms = (time.perf_counter() - started) * 1000
             lines.append(f"  连通性   {theme.sgr(theme.GREEN, '✓')} {len(result.models)} 个模型 · {ms:.0f} ms")
@@ -577,7 +581,8 @@ def _print_models(cfg: Config, refresh: bool = False, cache_path: Path | None = 
     path = _models_cache_path() if cache_path is None else cache_path
     try:
         result = fetch_models_cached(
-            cfg.base_url, cfg.api_key, cache_path=path, refresh=refresh, timeout=20, fetch=fetch_models
+            cfg.base_url, cfg.api_key, cache_path=path, refresh=refresh, timeout=20,
+            compatibility=cfg.compatibility, fetch=fetch_models,
         )
     except ProviderError as exc:
         print(f"[models] 拉取失败：{exc}")
@@ -615,7 +620,7 @@ def _validate_config(cfg: Config) -> int:
         return 1
     print(f"[config] 验证配置：{cfg.base_url}/models …")
     try:
-        models = fetch_models(cfg.base_url, cfg.api_key, timeout=10)
+        models = fetch_models(cfg.base_url, cfg.api_key, timeout=10, compatibility=cfg.compatibility)
     except ProviderError as exc:
         if exc.code in (401, 403):
             print(f"[config] 验证失败（HTTP {exc.code}）：Key 无效或无权限，拒绝以该配置启动。")
@@ -681,6 +686,7 @@ def main(argv: list[str] | None = None) -> int:
             "read_only": True if args.plan else None,
             "allow_outside_workspace": True if args.outside else None,
             "stream": False if args.no_stream else None,
+            "compatibility": args.compatibility,
             "plugin_paths": list(args.plugin) or None,
         },
         config_path=args.config,
@@ -688,7 +694,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # --provider 显式选择：切换厂商要压过顶层旧字段（临时选择优先级最高）
     if args.provider:
-        _register_transient_provider(cfg, args.provider, args.base_url, args.model, args.api_key)
+        _register_transient_provider(cfg, args.provider, args.base_url, args.model, args.api_key, args.compatibility)
         try:
             cfg.select_provider(args.provider)
         except ValueError as exc:
@@ -724,7 +730,12 @@ def main(argv: list[str] | None = None) -> int:
 def _fallback_targets(cfg: Config) -> list[FallbackTarget]:
     """把 cfg.fallbacks 解析成 LLMClient 的备用目标列表（v0.6.8 主备模型）。"""
     return [
-        FallbackTarget(base_url=t["base_url"], api_key=t["api_key"], model=t["model"])
+        FallbackTarget(
+            base_url=t["base_url"],
+            api_key=t["api_key"],
+            model=t["model"],
+            compatibility=t.get("compatibility") or "openai",
+        )
         for t in cfg.resolved_fallbacks()
     ]
 
@@ -739,6 +750,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
         model=cfg.model,
         temperature=cfg.temperature,
         timeout=cfg.timeout,
+        compatibility=cfg.compatibility,
     )
 
     theme.enable_vt()
@@ -998,6 +1010,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 f"model      {cfg.model}\n"
                 f"base_url   {cfg.base_url}\n"
                 f"provider   {provider_line}\n"
+                f"protocol   {cfg.compatibility}\n"
                 f"config     {files}\n"
                 f"workspace  {cfg.workspace}\n"
                 f"shell      {cfg.effective_shell}\n"
@@ -1016,7 +1029,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 try:
                     result = fetch_models_cached(
                         cfg.base_url, cfg.api_key, cache_path=_models_cache_path(),
-                        refresh=refresh, timeout=20, fetch=fetch_models,
+                        refresh=refresh, timeout=20, compatibility=cfg.compatibility, fetch=fetch_models,
                     )
                 except ProviderError as exc:
                     console.info(theme.sgr(theme.YELLOW, f"[models] 拉取失败：{exc}"))
