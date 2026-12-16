@@ -118,6 +118,25 @@ miniagent/
 
 ## 已交付（按版本）
 
+**v0.6.14（待发版 · 厂商配置 B 批：anthropic-messages 协议适配层）**
+
+- **llm.py 双协议分层**：请求构造（/chat/completions vs /v1/messages）、传输头
+  （Bearer vs x-api-key + anthropic-version）、响应解析、SSE 归一（Anthropic 的
+  message_start / content_block_* / message_delta 事件流归一成与 OpenAI 同形的
+  text / reasoning / tool_call_delta / done 事件，loop 与编辑器无感知）；
+  tool_calls ↔ tool_use/tool_result 双向转换（arguments JSON ↔ input 对象），
+  tool 结果以 [error] 开头自动标 is_error；连续同角色消息合并（Anthropic 交替要求）；
+  system 顶层化；max_tokens 默认 8192（模型元数据落地后按模型覆盖）
+- **compatibility 配置链贯通**：Config 新增 compatibility（openai/anthropic，
+  顶层显式优先，厂商块/预设声明打底）；anthropic 预设（列表末位）自带声明；
+  /provider 切换自动换协议；fallbacks / summary_model / review_model 条目解析带协议
+  （条目声明 > 厂商声明 > 当前协议）——**备用链支持混合协议**；fetch_models 按协议
+  换鉴权头（Anthropic GET /v1/models 同样可拉清单）
+- **CLI**：--compatibility 放开 anthropic；/model status 与 /config 显示协议
+- 测试 446 → 467（anthropic 专项 20 例：转换纯函数 / 本地假 /v1/messages 端到端
+  非流式与 SSE / 配置链；预设序号回归 1 例）；anthropic 预设刻意放列表末位，
+  保住 1=teleai 2=deepseek 的既有用户习惯
+
 **v0.6.13（2026-12-16 · 厂商配置后续 A 批：/model status + 模型清单缓存 + 审查模型分工）**
 
 - **/model status**：一屏看链路——厂商/端点/主模型/Key 来源（只报变量名不露值）/

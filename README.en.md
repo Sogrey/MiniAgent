@@ -148,7 +148,8 @@ user-level nor root config exists); `/config` shows which files were actually lo
 
 ### Model providers
 
-Ten built-in presets (pick by number in `--init`):
+Eleven built-in presets (pick by number in `--init`; Anthropic sits last so the menu
+numbering of the others is unchanged):
 
 | id | Provider | OpenAI-compatible base URL | Provider env var |
 | --- | --- | --- | --- |
@@ -162,6 +163,7 @@ Ten built-in presets (pick by number in `--init`):
 | `openai` | OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `ollama` | Ollama (local) | `http://localhost:11434/v1` | none |
 | `custom` | Custom (any OpenAI-compatible endpoint) | your own | — |
+| `anthropic` | Anthropic (Claude, official) | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 
 Config structure (same as `config.example.json`) — reserved providers form an array
 (one entry per provider, each with an `id`); a conversation talks to exactly the one
@@ -201,7 +203,8 @@ miniagent --list-models   # fetch and print the endpoint's model list, then exit
 miniagent --list-models --refresh   # ignore the local cache and refetch
 ```
 
-> `--compatibility` currently accepts `openai` only (anthropic is reserved on the roadmap); `--api-key` applies to this process only.
+ > `--compatibility` accepts `openai` (default, /chat/completions + Bearer) or `anthropic`
+> (official Messages API, /messages + x-api-key + anthropic-version); `--api-key` applies to this process only.
 
 Slash commands: typing `/` auto-opens the command menu (with descriptions,
 filters as you type, ↑↓ to select, Enter to accept, Esc to close); matching is
@@ -334,6 +337,7 @@ auto-opened command menu lists file commands too.
 | Mechanism | Description |
 | --- | --- |
 | Agent Loop | Streaming output → tool_calls → execute → feed back → repeat until no more tool calls |
+| **Model providers** | 11 presets + dual-protocol adapter: `openai` = /chat/completions + Bearer (default), `anthropic` = Messages API (/messages + x-api-key, anthropic-version header, max_tokens default 8192); `providers` blocks + `provider` selection, blocks/presets may declare `compatibility`, `/provider` switch swaps the protocol; `--init` wizard; `/provider` switch, `/model list` (24h cache + `--refresh`) and `/model status` chain check; `summary_model` summary split, `review_model` review split (falls back to primary); mixed-protocol fallbacks supported |
 | Tools | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read** (13 total) |
 | Permissions | deny > ask > allow; hard denials, per-call confirmation for high risk, workspace path sandbox, sensitive-file rules, **project-level rules** (settings.json permissions, effective on clone) |
 | Context | Token estimation, head/tail truncation of tool output, compression by "indivisible units", orphan tool_call cleanup |

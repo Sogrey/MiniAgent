@@ -135,6 +135,12 @@ main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置�
 
 ## 当前待办快照
 
+- **v0.6.14 待发（2026-12-16）**：厂商配置 B 批 = anthropic-messages 协议适配层——
+  llm.py 双协议分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility
+  配置链贯通（config/providers/fallbacks/summary/review）+ anthropic 预设（末位）
+  + CLI 放开 --compatibility anthropic；测试 446 → 467 全绿（本地假 /v1/messages
+  端到端非流式与 SSE 全覆盖）；未升版本号，等用户拍板发版时机；
+  有 ANTHROPIC_API_KEY 时补一轮真机冒烟
 - **v0.6.13 已发（2026-12-16）**：厂商配置 A 批三件——/model status（链路/
   延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
   24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理

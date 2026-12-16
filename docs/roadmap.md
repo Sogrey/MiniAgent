@@ -293,8 +293,12 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       task 工具加 parallel 参数，派工时为每个子代理建 git worktree 隔离副本
       （非 git 工作区降级回串行现状），子代理完成后主代理逐个审查 diff 再合并；
       依赖 git，冲突以"主代理审查合并"为策略而非自动 rebase
-- [ ] **anthropic 协议兼容**：--compatibility 增加 anthropic-messages 适配层
-      （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
+- [x] **anthropic 协议兼容**（v0.6.14，待发版）：--compatibility 增加 anthropic-messages
+      适配层——/v1/messages + x-api-key + anthropic-version，system 顶层化，
+      工具 schema 与 tool_use/tool_result 双向转换，SSE 事件归一（text/thinking/
+      input_json_delta → 内部同形事件），max_tokens 默认 8192；anthropic 预设入列
+      （末位，不打乱既有菜单序号），/provider 切换自动换协议，fallbacks/summary/review
+      条目可声明协议（混合协议备用链）；离线用本地假 /v1/messages 全覆盖，真 key 冒烟待补
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
       / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
 - [x] **模型别名与多模型分工**（2026-12-13 起，2026-12-16 补全）：辅助模型摘要
