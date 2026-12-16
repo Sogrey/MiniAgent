@@ -1,6 +1,6 @@
 name: release
 
-# 发版流水线（PyPI B 阶段，2026-12-17 起草）：
+# 发版流水线（PyPI B 阶段，2026-12-17 起草，发行名定稿 codemist）：
 # tag v* 触发 → 单测全量 → 构建（wheel + sdist）→ TestPyPI 演练 → PyPI 正式 → GitHub Release。
 # 全程 Trusted Publishing（OIDC）：仓库里不存任何 token，
 # 首跑前需在 PyPI / TestPyPI 各自完成发布配置（见文件尾注释 DEV-NOTES）。
@@ -38,21 +38,21 @@ jobs:
       - name: 构建 wheel + sdist
         run: python -m build --outdir ${{ env.ARTIFACTS_DIR }}
 
-      - name: 校验产物命名与配对（发行名 mini-agent）
+      - name: 校验产物命名与配对（发行名 codemist）
         run: |
           ls -l "$ARTIFACTS_DIR"
-          test -f "$ARTIFACTS_DIR"/mini_agent-*.whl   || { echo 'wheel 缺失'; exit 1; }
-          test -f "$ARTIFACTS_DIR"/mini_agent-*.tar.gz || { echo 'sdist 缺失'; exit 1; }
+          test -f "$ARTIFACTS_DIR"/codemist-*.whl   || { echo 'wheel 缺失'; exit 1; }
+          test -f "$ARTIFACTS_DIR"/codemist-*.tar.gz || { echo 'sdist 缺失'; exit 1; }
           # 版本号必须与 tag 一致（防 tag 打错文件没改全的三处同步事故）
           tag_ver="${GITHUB_REF_NAME#v}"
-          whl_ver=$(ls "$ARTIFACTS_DIR" | sed -n 's/^mini_agent-\(.*\)-py3-none-any\.whl$/\1/p')
+          whl_ver=$(ls "$ARTIFACTS_DIR" | sed -n 's/^codemist-\(.*\)-py3-none-any\.whl$/\1/p')
           echo "tag=${tag_ver} wheel=${whl_ver}"
           test "$tag_ver" = "$whl_ver" || { echo 'tag 与 wheel 版本不一致'; exit 1; }
 
       - name: 生成 sha256 清单
         run: |
           cd "$ARTIFACTS_DIR"
-          sha256sum mini_agent-* > SHA256SUMS.txt
+          sha256sum codemist-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: 上传构建产物（供后续 job 下载）
@@ -89,10 +89,10 @@ jobs:
           ver="${GITHUB_REF_NAME#v}"
           uvx --index-url https://test.pypi.org/legacy/ \
               --index-strategy unsafe-best-match \
-              "mini-agent==${ver}" --help
+              "codemist==${ver}" --help
           uvx --index-url https://test.pypi.org/legacy/ \
               --index-strategy unsafe-best-match \
-              "mini-agent==${ver}" --version
+              "codemist==${ver}" --version
 
   pypi:
     name: PyPI 正式发布
@@ -130,18 +130,18 @@ jobs:
         with:
           generate-release-notes: true
           files: |
-            ${{ env.ARTIFACTS_DIR }}/mini_agent-*.whl
-            ${{ env.ARTIFACTS_DIR }}/mini_agent-*.tar.gz
+            ${{ env.ARTIFACTS_DIR }}/codemist-*.whl
+            ${{ env.ARTIFACTS_DIR }}/codemist-*.tar.gz
             ${{ env.ARTIFACTS_DIR }}/SHA256SUMS.txt
 
 # ─────────────────────────────────────────────────────────────────────────────
 # DEV-NOTES：首跑前的人工配置清单（做一次，之后全自动）
 #
-# 1. TestPyPI（ytrekfund 那种占位坑我们踩过——演练先行，PyPI 不可删只可 yank）
+# 1. TestPyPI（演练先行，PyPI 不可删只可 yank）
 #    a. 用 GitHub 账号登录 test.pypi.org（账号与正式 PyPI 不互通，需分别注册）
 #    b. 进入 https://test.pypi.org/manage/account/publishing/
-#       添加 pending publisher：
-#         PyPI project name: mini-agent（项目名可预占，无需先有项目）
+#       添加 pending publisher（2026-12-17 已完成正式站，演练站待配）：
+#         PyPI project name: codemist（项目名可预占，无需先有项目）
 #         owner: Sogrey    repository: MiniAgent
 #         workflow name: release.yml
 #         environment: testpypi
@@ -149,20 +149,29 @@ jobs:
 #       新建 repository variable：TESTPYPI_READY = true
 #       （不建或设 false → TestPyPI job 自动跳过，不影响 PyPI）
 #
-# 2. PyPI 正式
-#    a. 登录 pypi.org → https://pypi.org/manage/account/publishing/
-#       添加 pending publisher（同上四项，environment 填 pypi）
-#    b. 仓库 Settings → Environments：
-#       创建 pypi 环境与 testpypi 环境（名字与 environment: 字段一致），
-#       如需额外保护可在 pypi 环境配置 required reviewers
+# 2. PyPI 正式（✅ 2026-12-17 已登记：codemist / Sogrey / MiniAgent / release.yml / pypi）
 #
-# 3. 触发即发版：git tag v0.7.0 && git push origin v0.7.0
+#    仓库 Settings → Environments：创建 pypi 环境与 testpypi 环境
+#    （名字与 environment: 字段一致），如需保护可在 pypi 环境配 required reviewers
+#
+# 3. 触发即发版：git tag vX.Y.Z && git push origin vX.Y.Z
 #    （或沿用 tools/release.py --tag/--push，脚本推 tags 时本文件自动触发）
 #
-# 4. 已知边界：
+# 4. 已知边界与踩坑：
 #    - Trusted Publishing 首次发布要求 workflow 文件已在默认分支（main）上，
 #      所以首版发版前需至少把本文件合入 main
-#    - PyPI 上同名 miniagent（Flask 框架）与本包无关联，README 已声明
+#    - 命名踩坑实录（2026-12-17，三轮实测 + 96 万项目名全量反推）：
+#      PyPI 相似名拦截实际规则 = 候选名去掉 -_. 分隔符（norm 归一化）后
+#      与任何现有项目 norm 等价即拒。mini-agent 撞 miniagent、
+#      miniagent-cli 撞 mini-agent-cli（带杠形态存在，API 查重会漏）、
+#      agentlite 撞 agent-lite（同理）。结论：/pypi/X/json 404 ≠ 可注册，
+#      必须查全部分隔符变体；可靠预检 = 全量 simple index 下载后本地 norm 比对。
+#      codemist 已全量验证 norm 零碰撞（近似词 codemint/demist/codist
+#      编辑距离 ≥2，不触发拦截），并经表单实测登记成功
+#    - 发行名 codemist 与项目品牌的关系：PyPI 门牌为 codemist，
+#      项目名/仓库名/模块名/命令名仍全部是 miniagent；README 需明写
+#      「pip install codemist」与「miniagent 命令」的对应关系，
+#      并声明 PyPI 上的 miniagent（Flask 框架）与本包无关联
 #    - TestPyPI 真装用 unsafe-best-match：mixing index 下拉到 PyPI 的传递依赖
 #      （本包零依赖，此策略只为演练口径与正式环境一致）
 # ─────────────────────────────────────────────────────────────────────────────

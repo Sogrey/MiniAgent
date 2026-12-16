@@ -345,27 +345,35 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
       （baseUrl/apiKey/api/models 字段名不同）
 
-## 待办：打包分发（发行名已定 mini-agent，2026-12-17）
+## 待办：打包分发（发行名已定 codemist，2026-12-17 表单实测登记成功）
 
-> 背景（2026-12-13 讨论）：打包骨架已可用（wheel 109KB 实测生成，入口 + 内置技能均打进包），
+> 背景（2026-12-13 讨论）：打包骨架已可用（wheel 实测生成，入口 + 内置技能均打进包），
 > 阻塞项原为**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单。
 > 2026-12-13 更新：A 阶段配置链、--init 厂商向导与安装段已完成，随 v0.6.6 发布。
-> 2026-12-17 更新：**发行名已拍板 `mini-agent`（命令名保持 `miniagent`）**，
-> 双通道复核空闲（PyPI JSON API / simple index 均 404，npm 裸名同样空闲）；
-> pyproject 元数据已备，B 阶段随时可启动。
+> 2026-12-17 更新：**发行名定稿 `codemist`（命令名保持 `miniagent`）**，
+> 正式站 pending publisher 已登记（codemist / Sogrey / MiniAgent / release.yml / pypi）；
+> pyproject 元数据与 release.yml 已同步，B 阶段随时可启动。
 
-### 命名现状（2026-12-13 首查 · 2026-12-17 复核确认）
+### 命名史（三轮被拦战史，2026-12-17 全量反推 + 表单实测）
 
-| 名字 | PyPI | npm | 备注 |
-| --- | --- | --- | --- |
-| `miniagent` | 已占用（v0.0.28，Flask 服务框架，2023-09 后沉寂无转手可能） | 已占用 | 排除 |
-| `mini-agent` | **空闲（已复核，双通道 404）** | **空闲（裸名未注册；搜到的 @yindongfang/mini-agent、@chesterzhao/mini-agent 均为带 scope，不占裸名）** | **已拍板；PyPI 归一下 mini_agent / Mini-Agent / mini.agent 同占** |
-| `miniagent-cli` / `miniagent-cli-ai` | 空闲 | — | 备选（未用） |
-| `agentlet` | 已占用（2026-03「agent for fun」占位包） | — | 复核时排除 |
+| 名字 | PyPI | 结果 |
+| --- | --- | --- |
+| `miniagent` | 已占用（v0.0.28，Flask 服务框架，2023-09 后沉寂无转手可能） | 排除 |
+| `mini-agent` / `miniagent-cli` / `agentlite` | API 均 404「空闲」 | **全部被拒**（too similar） |
+| `codemist` | API 404 + norm 零碰撞 | **定稿，表单实测登记成功** |
 
-原则：发行名与命令名可以不一致（发行 `mini-agent`、命令 `miniagent`），README 已明写；
-**抢注原则：PyPI 不可删只可 yank，注册与首次发布同日进行，之前先走 TestPyPI 演练**。
-另注：GitHub 上存在其他同名仓（如 MiniMax-AI/Mini-Agent），不影响 PyPI 注册。
+> **踩坑结晶（比文档严得多的实际规则）**：PyPI 相似名拦截 = 候选名去掉 `-_.`
+> 分隔符（norm 归一化）后与任何现有项目 norm 等价即拒——`mini-agent` 撞
+> `miniagent`、`miniagent-cli` 撞 `mini-agent-cli`（带杠形态存在但 API 查重会漏）、
+> `agentlite` 撞 `agent-lite`（同理）。**/pypi/X/json 404 ≠ 可注册**；
+> 可靠预检 = 下载全量 simple index（~50MB，96 万项目名）本地 norm 比对，
+> 脚本见 .temp/pypi_name_check.py 思路；最终以 pending publisher 表单实测为准（项目名可预占）。
+> 次要参考规则（warehouse 源码中另有提及）：与现有名仅末位数字不同、仅 
+> 拼写纠错距离极近（cruntime vs cruntime）等也拒；候选避数字结尾更稳。
+
+`codemist` 语义：code（编程）+ mist（轻雾），贴合「零依赖、轻量如雾的命令行
+编程智能体」，读感近 Mistral；仓库/模块/命令仍全叫 miniagent，PyPI 门牌独用 codemist
+（pip install codemist → miniagent 命令，README 需明写对应关系）。
 
 ### A. 最小可分发（不依赖任何账号，命名定稿即可做）
 
@@ -392,11 +400,10 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 
 - [ ] 注册 PyPI 账号 + 仓库 Trusted Publishing（OIDC，仓库不存 token）；
       同步注册 TestPyPI 做发布演练
-- [x] 元数据补齐（2026-12-17 已备，随下版发布）：`name = "mini-agent"`（发行名定稿，
-      命令名仍 miniagent）、`readme` / `license = "MIT"` + `license-files`（PEP 639，
-      构建 requires 相应 setuptools>=68 → >=77） / classifiers（Beta / Console / 3.10-3.13 /
-      AI / 中文）、`[project.urls]`（Homepage/Source/Issues/Changelog）、keywords。
-      上架时 PyPI 项目描述首行写明：PyPI 上的 `miniagent` 是另一个无关项目，防手滑
+- [x] 元数据补齐（2026-12-17 已备，发行名 codemist，随下版发布）：
+      `name = "codemist"`（命令名仍 miniagent）、`readme` / `license = "MIT"` +
+      `license-files`（PEP 639，构建 requires setuptools>=77） / classifiers
+      （Beta / Console / 3.10-3.13 / AI / 中文）/ `[project.urls]` / keywords
 - [ ] 版本号单一来源：`dynamic = ["version"]` 从 `miniagent/__init__.py` 取，
       终结 pyproject 与 `__init__.py` 双处 bump。**与 release.py 三处同步逻辑一起改**
       （单独改会让 --check 的版本一致性检查失效），放 B 阶段实施
@@ -415,9 +422,11 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 
 ### 决策已定与待定
 
-- 命名：**已拍板（2026-12-17）——发行名 `mini-agent`，命令名保持 `miniagent`**；
-      PyPI 双通道复核空闲（JSON API / simple index 均 404），npm 裸名空闲；
-      PyPI 命名归一下 mini_agent / Mini-Agent / mini.agent 同占，注册即全占
+- 命名：**已定稿（2026-12-17 表单实测登记成功）——发行名 `codemist`，命令名保持
+      `miniagent`**。前史：mini-agent / miniagent-cli / agentlite 三轮被 PyPI 相似名
+      拦截（实际规则比文档严：norm 归一化等价即拒，详见命名史），最终 codemist 全量
+      验证零碰撞 + 表单实测通过；正式站 pending publisher 已登记（environment pypi）。
+      TestPyPI 侧待配同款（environment testpypi）
 - 首发版本号：倾向 0.7.0（延续 minor 节奏；骨架定位下承诺 1.0 语义稳定为时过早），
       待定（随 B 阶段启动时一并定）
 
