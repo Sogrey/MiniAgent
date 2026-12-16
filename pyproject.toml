@@ -1,13 +1,35 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "miniagent"
+name = "mini-agent"
 version = "0.6.15"
 description = "一个零依赖的命令行编程智能体骨架，用于理解 Agent Loop / 工具 / 上下文 / 权限"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = []
+keywords = ["agent", "cli", "llm", "coding-agent", "tui", "zero-dependency"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: Chinese (Simplified)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://github.com/Sogrey/MiniAgent"
+Source = "https://github.com/Sogrey/MiniAgent"
+Issues = "https://github.com/Sogrey/MiniAgent/issues"
+Changelog = "https://github.com/Sogrey/MiniAgent/blob/main/README.md#更新日志"
 
 [project.scripts]
 miniagent = "miniagent.cli:entrypoint"
