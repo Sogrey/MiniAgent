@@ -23,6 +23,7 @@ from dataclasses import replace
 
 from . import tools
 from .config import Config
+from .llm import FallbackTarget, LLMClient
 from .loop import AgentLoop, Approver
 from .policy import Policy
 from .session import Session
@@ -44,6 +45,45 @@ def _changes_digest(parent: "AgentLoop", limit: int = 30) -> str:
         return ""
     lines = [f"- {p}" for p in seen]
     return "\n\n# 主代理本会话改动过的文件\n" + "\n".join(lines)
+
+
+def _notify(parent: "AgentLoop", text: str) -> None:
+    hook = getattr(getattr(parent, "console", None), "hook_hint", None)
+    if callable(hook):
+        hook(text)
+
+
+def _review_client(parent: "AgentLoop") -> LLMClient | None:
+    """审查模型客户端（cfg.review_model）；未配置返回 None（review 跟随主模型）。
+
+    审查常要通读长文件，允许单独指定「第二双眼睛」（便宜模型省成本 / 强模型找茬）。
+    审查模型调用失败（限流/故障/网络）回落主模型——审查这一步不能因选型失败而缺席。
+    """
+    target = parent.config.resolved_review_model()
+    if not target:
+        return None
+    client = LLMClient(
+        base_url=target["base_url"],
+        api_key=target["api_key"] or getattr(parent.llm, "api_key", ""),
+        model=target["model"],
+        temperature=parent.config.temperature,
+        timeout=parent.config.timeout,
+    )
+    main_base = getattr(parent.llm, "base_url", "")
+    main_model = getattr(parent.llm, "model", "")
+    if main_base and main_model:
+        client.fallbacks = [FallbackTarget(
+            base_url=main_base,
+            api_key=getattr(parent.llm, "api_key", ""),
+            model=main_model,
+            label="主模型",
+        )]
+        client.on_fallback = lambda frm, to, reason: _notify(
+            parent, f"[review] 审查模型调用失败（{reason}），本次回落 {to}"
+        )
+    host = (target["base_url"].split("//", 1)[-1]).split("/", 1)[0]
+    _notify(parent, f"[review] 审查模型：{target['model']} @ {host}")
+    return client
 
 SUBAGENT_SYSTEM = """你是 MiniAgent 的子代理，负责替主代理做只读探索。
 
@@ -211,9 +251,10 @@ def run_subagent(
     )
     # 子会话落在主会话目录下：审计时能看到子代理走过哪些路
     sub_session = Session(cfg.workspace, parent.session.dir / "subagents")
+    review_llm = _review_client(parent) if agent_type == "review" else None
     sub_loop = AgentLoop(
         sub_cfg,
-        parent.llm,
+        review_llm or parent.llm,
         sub_session,
         Approver(auto=True, console=_NullConsole()),
         _NullConsole(),

@@ -286,6 +286,27 @@ class SummaryModelTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertIsNone(self._cfg({"model": "缺端点"}).resolved_summary_model())
 
+    # ---------- 审查模型分工（v0.6.13）：与 summary_model 同一套条目写法 ----------
+
+    def test_review_model_string_and_cross_provider(self):
+        cfg = self._cfg(None)
+        self.assertIsNone(cfg.resolved_review_model(), "未配置时 review 跟随主模型")
+        cfg.review_model = "deepseek-reasoner"
+        self.assertEqual(cfg.resolved_review_model()["model"], "deepseek-reasoner")
+        cfg.review_model = {"provider": "teleai", "model": "Xing4.1-Preview"}
+        cfg.providers = {"teleai": {"base_url": "https://api-maas.teleai.com.cn/v1",
+                                    "api_key": "sk-t", "model": "Xing4.1-Preview"}}
+        with patch.dict("os.environ", CLEAN_ENV, clear=False):
+            target = cfg.resolved_review_model()
+        self.assertEqual(target["base_url"], "https://api-maas.teleai.com.cn/v1")
+        self.assertEqual(target["api_key"], "sk-t")
+
+    def test_review_model_invalid_entry_returns_none(self):
+        cfg = self._cfg(None)
+        cfg.review_model = {"model": "缺端点"}
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNone(cfg.resolved_review_model())
+
     def test_session_cache_hit_variants(self):
         from miniagent.session import Session
 

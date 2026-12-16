@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.12-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-427%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -182,6 +182,11 @@ picked by `provider`:
 - Precedence: env vars > top-level `base_url` / `model` / `api_key` (explicit override) > the `providers` entry whose `id` matches > preset defaults
 - Provider-specific env vars (e.g. `TELEAI_API_KEY`) are recognized automatically
 - In-session: `/provider` lists/switches providers, `/model list` fetches the real model list from the endpoint (GET `/models`), `/model <ID>` switches
+- `/model status` shows the whole chain at a glance: provider, endpoint, primary model, key source,
+  fallback chain, summary/review models, last first-byte latency, connectivity and list-cache age
+- Model list cache (`~/.mini-agent/models-cache.json`, reused for 24h): `/model list` and `--list-models`
+  stop hitting the network after the first call; `--refresh` forces a fetch; on network failure the stale
+  cache is used with a note, falling back to preset suggestions when no cache exists
 
 One-shot overrides (not persisted; flag names follow the OpenClaw habit):
 
@@ -193,6 +198,7 @@ miniagent --custom-provider-id my-local-model \
          --custom-api-key "your-api-key-if-needed" \
          --custom-compatibility openai
 miniagent --list-models   # fetch and print the endpoint's model list, then exit
+miniagent --list-models --refresh   # ignore the local cache and refetch
 ```
 
 > `--compatibility` currently accepts `openai` only (anthropic is reserved on the roadmap); `--api-key` applies to this process only.
@@ -394,6 +400,24 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.13 (2026-12-16 · Provider config batch A: /model status + model list cache + review model)
+
+- **/model status**: the whole chain at a glance — provider, endpoint, primary model, key
+  source (env var names only, never values), fallback chain, summary/review models, last
+  first-byte latency (client instrumentation incl. last error), connectivity probe (timed
+  GET /models that also refreshes the cache), list-cache age — matching the OpenClaw habit
+  of checking status after every config change
+- **Model list cache**: GET /models results persist to `~/.mini-agent/models-cache.json`
+  (shared across projects, 24h freshness, max 20 entries); `--list-models` and `/model list`
+  reuse the cache by default, `--refresh` forces a fetch; on network failure the stale cache
+  is used with a note, and with no cache the preset suggestions are shown marked as
+  "unverified"; presets merge into the endpoint list case-insensitively with explicit markers
+- **Review model**: `review_model` (same entry forms as summary_model/fallbacks) — the review
+  subagent gets its own client and follows the primary model when unset; if the review model
+  is rate-limited/broken/offline it falls back to the primary automatically, so the review
+  step never disappears; primary/cheap/review model split is now complete
+- config.example.json gains a review_model example; tests 427 → 446
 
 ### 0.6.12 (2026-12-16 · WebSearch ecosystem closure + research subagent + fixed bottom status bar)
 

@@ -4,20 +4,27 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import time
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from miniagent import cli
 from miniagent.config import Config
 from miniagent.providers import (
     ProviderError,
+    cached_models,
     fetch_models,
+    fetch_models_cached,
     get_provider,
+    load_models_cache,
+    merge_model_choices,
     merge_provider_block,
     resolve_provider_defaults,
+    save_models_cache,
 )
 
 CLEAN_ENV = {
@@ -292,12 +299,14 @@ class ProviderCLITests(unittest.TestCase):
 
     def test_print_models_lists_and_hints(self):
         cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="sk", model="m1")
-        with patch("miniagent.cli.fetch_models", return_value=["m1", "m2"]) as fake, \
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("miniagent.cli.fetch_models", return_value=["m1", "m2"]) as fake, \
              redirect_stdout(io.StringIO()) as out:
-            code = cli._print_models(cfg)
+            code = cli._print_models(cfg, cache_path=Path(tmp) / "models-cache.json")
         fake.assert_called_once()
         self.assertEqual(code, 0)
         self.assertIn("m2", out.getvalue())
+        self.assertIn("端点实时", out.getvalue())
 
     def test_transient_custom_provider_openclaw_style(self):
         """--custom-provider-id + --custom-base-url：未登记的 id 也能临时成厂（不落盘）。"""
@@ -318,11 +327,30 @@ class ProviderCLITests(unittest.TestCase):
 
     def test_print_models_failure_returns_one(self):
         cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="", model="m1")
-        with patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
              redirect_stdout(io.StringIO()) as out:
-            code = cli._print_models(cfg)
+            code = cli._print_models(cfg, cache_path=Path(tmp) / "models-cache.json")
         self.assertEqual(code, 1)
         self.assertIn("拉取失败", out.getvalue())
+
+    def test_print_models_failure_falls_back_to_preset(self):
+        """无缓存且网络失败：退回厂商预设建议，明确标注未经端点验证。"""
+        cfg = Config(workspace=Path("."), base_url="https://api.deepseek.com/v1",
+                     api_key="", model="deepseek-chat", provider="deepseek")
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
+             redirect_stdout(io.StringIO()) as out:
+            code = cli._print_models(cfg, cache_path=Path(tmp) / "models-cache.json")
+        text = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn("deepseek-reasoner", text)
+        self.assertIn("未经端点验证", text)
+
+    def test_refresh_flag_parses(self):
+        args = cli.build_parser().parse_args(["--list-models", "--refresh"])
+        self.assertTrue(args.list_models)
+        self.assertTrue(args.refresh)
 
 
 
@@ -617,3 +645,189 @@ class ConfigValidationTests(unittest.TestCase):
             code = cli._validate_config(self._cfg())
         self.assertEqual(code, 0)
         self.assertIn("默认模型 deepseek-chat（不在端点清单里", out.getvalue())
+
+
+class ModelsCacheTests(unittest.TestCase):
+    """模型清单缓存（v0.6.13）：落盘复用、--refresh 强拉、过期/失败退回、坏文件免疫。"""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "models-cache.json"
+        self.base = "https://api.example.com/v1"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_cache_roundtrip_avoids_second_request(self):
+        calls: list[str] = []
+
+        def fake(base, key="", timeout=0):
+            calls.append(base)
+            return ["b-model", "a-model"]
+
+        first = fetch_models_cached(self.base + "/", "sk", cache_path=self.path, fetch=fake)
+        self.assertEqual(first.source, "network")
+        self.assertEqual(first.models, ["b-model", "a-model"])
+
+        second = fetch_models_cached(self.base, "sk", cache_path=self.path, fetch=fake)
+        self.assertEqual(second.source, "cache")
+        self.assertEqual(second.models, ["b-model", "a-model"])
+        self.assertEqual(len(calls), 1, "第二次应命中缓存，不再打端点")
+
+    def test_refresh_forces_network(self):
+        save_models_cache(self.path, self.base, ["old-model"])
+        result = fetch_models_cached(self.base, "sk", cache_path=self.path, refresh=True,
+                                     fetch=lambda *a, **k: ["new-model"])
+        self.assertEqual(result.source, "network")
+        self.assertEqual(result.models, ["new-model"])
+        cached = cached_models(self.path, self.base)
+        self.assertEqual(cached[0], ["new-model"], "强拉结果应覆盖缓存")
+
+    def test_stale_cache_refetches(self):
+        payload = {
+            "version": 1,
+            "entries": {self.base: {"fetched_at": time.time() - 90000, "models": ["old"]}},
+        }
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+        result = fetch_models_cached(self.base, "sk", cache_path=self.path,
+                                     fetch=lambda *a, **k: ["fresh"])
+        self.assertEqual(result.source, "network")
+        self.assertEqual(result.models, ["fresh"])
+
+    def test_network_failure_returns_stale_cache(self):
+        save_models_cache(self.path, self.base, ["cached"])
+
+        def boom(*a, **k):
+            raise ProviderError("连接失败：refused")
+
+        result = fetch_models_cached(self.base, "sk", cache_path=self.path, ttl=0, fetch=boom)
+        self.assertEqual(result.source, "cache-fallback")
+        self.assertEqual(result.models, ["cached"])
+        self.assertIn("refused", result.error)
+
+    def test_network_failure_without_cache_raises(self):
+        def boom(*a, **k):
+            raise ProviderError("连接失败：refused")
+
+        with self.assertRaises(ProviderError):
+            fetch_models_cached(self.base, "sk", cache_path=self.path, fetch=boom)
+
+    def test_bad_cache_file_is_ignored(self):
+        self.path.write_text("{ not json", encoding="utf-8")
+        self.assertEqual(load_models_cache(self.path)["entries"], {})
+        self.assertIsNone(cached_models(self.path, self.base))
+
+    def test_entry_cap_keeps_recent(self):
+        for i in range(25):
+            save_models_cache(self.path, f"https://host{i}.example.com/v1", [f"m{i}"])
+        entries = load_models_cache(self.path)["entries"]
+        self.assertEqual(len(entries), 20)
+        self.assertIn("https://host24.example.com/v1", entries, "最新写入的端点应保留")
+        self.assertNotIn("https://host0.example.com/v1", entries)
+
+    def test_merge_model_choices_marks_preset_extras(self):
+        merged, extras = merge_model_choices(["a", "b"], ("b", "c"))
+        self.assertEqual(merged, ["a", "b", "c"])
+        self.assertEqual(extras, {"c"})
+
+    def test_merge_model_choices_dedupes_case_insensitively(self):
+        """端点小写 id 与预设官方大小写是同一模型，不能当预设补充重复列出。"""
+        merged, extras = merge_model_choices(["xing4.1-preview"], ("Xing4.1-Preview",))
+        self.assertEqual(merged, ["xing4.1-preview"])
+        self.assertEqual(extras, set())
+
+
+class ModelCacheCLITests(unittest.TestCase):
+    """--list-models 走缓存：第二次不再联网，--refresh 强制重拉。"""
+
+    def _cfg(self) -> Config:
+        return Config(workspace=Path("."), base_url="https://api.example.com/v1",
+                      api_key="sk", model="m1", provider="")
+
+    def test_second_print_models_uses_cache(self):
+        cfg = self._cfg()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "models-cache.json"
+            with patch("miniagent.cli.fetch_models", return_value=["m1", "m2"]), \
+                 redirect_stdout(io.StringIO()) as first:
+                cli._print_models(cfg, cache_path=path)
+            self.assertIn("端点实时", first.getvalue())
+            with patch("miniagent.cli.fetch_models", side_effect=AssertionError("不应联网")), \
+                 redirect_stdout(io.StringIO()) as second:
+                code = cli._print_models(cfg, cache_path=path)
+        self.assertEqual(code, 0)
+        self.assertIn("m2", second.getvalue())
+        self.assertIn("本地缓存", second.getvalue())
+
+    def test_refresh_reprints_from_network(self):
+        cfg = self._cfg()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "models-cache.json"
+            with patch("miniagent.cli.fetch_models", return_value=["old-model"]), \
+                 redirect_stdout(io.StringIO()):
+                cli._print_models(cfg, cache_path=path)
+            with patch("miniagent.cli.fetch_models", return_value=["new-model"]) as fake, \
+                 redirect_stdout(io.StringIO()) as out:
+                cli._print_models(cfg, refresh=True, cache_path=path)
+        fake.assert_called_once()
+        self.assertIn("new-model", out.getvalue())
+
+
+class ModelStatusTests(unittest.TestCase):
+    """/model status：主备链路、分工模型、延迟、连通性与缓存状态一屏可见。"""
+
+    def _cfg(self) -> Config:
+        cfg = Config(
+            workspace=Path("."),
+            base_url="https://api.deepseek.com/v1",
+            api_key="sk-primary",
+            model="deepseek-chat",
+            provider="deepseek",
+        )
+        cfg.fallbacks = ["deepseek-reasoner"]
+        cfg.summary_model = "deepseek-chat"
+        cfg.review_model = {"provider": "teleai", "model": "Xing4.1-Preview"}
+        cfg.providers = {"teleai": {"base_url": "https://api-maas.teleai.com.cn/v1",
+                                    "api_key": "sk-t", "model": "Xing4.1-Preview"}}
+        return cfg
+
+    def _llm(self, latency=321.0):
+        return SimpleNamespace(
+            last_latency_ms=latency,
+            last_model="deepseek-chat @ api.deepseek.com",
+            last_error="",
+        )
+
+    def test_status_shows_chain_and_connectivity(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]):
+            lines = cli._model_status_lines(self._cfg(), self._llm(),
+                                            cache_path=Path(tmp) / "models-cache.json")
+        text = "\n".join(lines)
+        self.assertIn("deepseek-chat", text)
+        self.assertIn("deepseek-reasoner", text)
+        self.assertIn("摘要模型", text)
+        self.assertIn("Xing4.1-Preview", text)
+        self.assertIn("321 ms", text)
+        self.assertIn("2 个模型", text)
+        self.assertIn("清单缓存", text)
+
+    def test_status_offline_reports_failure_but_still_lists_config(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict("os.environ", CLEAN_ENV, clear=False), \
+             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused")):
+            lines = cli._model_status_lines(self._cfg(), self._llm(latency=None),
+                                            cache_path=Path(tmp) / "models-cache.json")
+        text = "\n".join(lines)
+        self.assertIn("主模型", text)
+        self.assertIn("连接失败：refused", text)
+        self.assertIn("本会话还没有调用", text)
+
+    def test_key_note_uses_env_without_exposing_value(self):
+        cfg = self._cfg()
+        cfg.api_key = ""
+        with patch.dict("os.environ", {**CLEAN_ENV, "DEEPSEEK_API_KEY": "sk-secret-value"}, clear=False):
+            note = cli._key_status_note(cfg)
+        self.assertIn("DEEPSEEK_API_KEY", note)
+        self.assertNotIn("sk-secret-value", note)

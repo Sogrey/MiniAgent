@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import json
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
 
 
 class ProviderError(RuntimeError):
@@ -294,3 +297,123 @@ def merge_provider_block(
 def describe_preset(provider: Provider) -> str:
     models = "、".join(provider.models) if provider.models else "模型名自填"
     return f"{provider.name} · {models}"
+
+
+# ---------- 模型清单缓存（v0.6.13） ----------
+# /model list 与 --list-models 的 GET /models 结果落盘，跨项目共享：
+# 新缓存直接用（省一次网络往返与可能的 timeout），--refresh 强拉；网络失败退回旧缓存。
+# 缓存是尽力而为的加速层：读坏了当没有、写失败了不挡主流程。
+
+MODELS_CACHE_VERSION = 1
+MODELS_CACHE_TTL = 24 * 3600  # 24 小时内视为新鲜
+MODELS_CACHE_MAX_ENTRIES = 20  # 按最近拉取时间保留，防止长期使用无限增长
+
+
+class ModelsResult(NamedTuple):
+    """一次清单获取的结果与来源（展示层据此说清「实时/缓存/旧缓存」）。"""
+
+    models: list[str]
+    source: str  # network | cache | cache-fallback
+    age_seconds: float = 0.0
+    error: str = ""
+
+
+def default_cache_path(home: Path | None = None) -> Path:
+    """用户级缓存位置：与用户级配置同根（~/.mini-agent/），跨项目共享。"""
+    base = Path(home).expanduser() if home is not None else Path.home()
+    return base / ".mini-agent" / "models-cache.json"
+
+
+def _cache_key(base_url: str) -> str:
+    return (base_url or "").strip().rstrip("/")
+
+
+def load_models_cache(path: Path) -> dict:
+    """读缓存文件；缺失/坏 JSON/结构不对一律返回空表（不阻塞启动）。"""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"version": MODELS_CACHE_VERSION, "entries": {}}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, dict):
+        entries = {}
+    return {
+        "version": MODELS_CACHE_VERSION,
+        "entries": {str(k): v for k, v in entries.items() if isinstance(v, dict)},
+    }
+
+
+def save_models_cache(path: Path, base_url: str, models: list[str]) -> None:
+    """写入一个端点的清单（原子替换 + 条目上限）；失败静默，缓存不挡主流程。"""
+    path = Path(path)
+    entries = dict(load_models_cache(path)["entries"])
+    entries[_cache_key(base_url)] = {"fetched_at": time.time(), "models": [str(m) for m in models]}
+    if len(entries) > MODELS_CACHE_MAX_ENTRIES:
+        ordered = sorted(entries.items(), key=lambda kv: float(kv[1].get("fetched_at") or 0), reverse=True)
+        entries = dict(ordered[:MODELS_CACHE_MAX_ENTRIES])
+    payload = {"version": MODELS_CACHE_VERSION, "entries": entries}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def cached_models(path: Path, base_url: str) -> tuple[list[str], float] | None:
+    """取某端点的缓存：(模型清单, 距今秒数)；没有有效缓存返回 None。"""
+    entry = load_models_cache(path)["entries"].get(_cache_key(base_url))
+    if not entry:
+        return None
+    models, fetched_at = entry.get("models"), entry.get("fetched_at")
+    if not isinstance(models, list) or not isinstance(fetched_at, (int, float)):
+        return None
+    return [str(m) for m in models], max(0.0, time.time() - float(fetched_at))
+
+
+def fetch_models_cached(
+    base_url: str,
+    api_key: str = "",
+    *,
+    cache_path: Path | None = None,
+    refresh: bool = False,
+    ttl: float = MODELS_CACHE_TTL,
+    timeout: float = 15.0,
+    fetch=None,
+) -> ModelsResult:
+    """缓存优先的模型清单获取。
+
+    - 缓存新鲜且未 --refresh：直接返回（source=cache）；
+    - 否则打网络，成功后刷新缓存（source=network）；
+    - 网络失败但有旧缓存：返回旧清单并带上错误说明（source=cache-fallback），
+      让「离线也能 /model status 看个大概」；没有缓存才把 ProviderError 抛出去。
+    fetch 可注入（测试替身 / 复用 cli 模块上的同名函数以便打桩）。
+    """
+    fetch = fetch or fetch_models
+    cached = cached_models(cache_path, base_url) if cache_path is not None else None
+    if cached and not refresh and cached[1] <= ttl:
+        return ModelsResult(cached[0], "cache", cached[1])
+    try:
+        models = fetch(base_url, api_key, timeout=timeout)
+    except ProviderError as exc:
+        if cached:
+            return ModelsResult(cached[0], "cache-fallback", cached[1], str(exc))
+        raise
+    if cache_path is not None:
+        save_models_cache(cache_path, base_url, models)
+    return ModelsResult(models, "network")
+
+
+def merge_model_choices(models: list[str], preset_models: tuple[str, ...] = ()) -> tuple[list[str], set[str]]:
+    """端点真实清单优先，预设建议补在后面（去重）。
+
+    去重按大小写不敏感比较：端点常见小写 id（xing4.1-preview），预设多按官方
+    大小写写（Xing4.1-Preview），同一模型的两种写法不该当成两条。
+    返回 (合并列表, 仅来自预设的条目集合)——后者供展示层标注「预设建议」，
+    避免把没在端点上验证过的模型名当成可用清单。
+    """
+    merged = list(dict.fromkeys(str(m) for m in models))
+    seen = {m.lower() for m in merged}
+    extras = [m for m in preset_models if m and m.lower() not in seen]
+    return merged + extras, set(extras)

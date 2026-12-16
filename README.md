@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.12-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-427%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -164,6 +164,9 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 - 取值优先级：环境变量 > 顶层 `base_url` / `model` / `api_key`（显式覆盖） > `providers` 中 `id` 匹配的条目 > 预设默认值
 - 厂商专属环境变量（如 `TELEAI_API_KEY`）按厂商自动识别，一家一个变量互不干扰
 - 会话内 `/provider` 查看与切换厂商、`/model list` 拉取端点真实模型清单（GET `/models`）、`/model <ID>` 切换模型
+- `/model status` 一屏看链路：厂商/端点/主模型/Key 来源/备用链/摘要与审查模型/最近首包延迟/连通性/清单缓存
+- 模型清单本地缓存（`~/.mini-agent/models-cache.json`，24h 内复用）：`/model list` 或
+  `--list-models` 第二次起不再联网，`--refresh` 强拉；网络失败退回旧缓存，无缓存时退回预设建议并标注
 
 临时参数（不落盘，适合 CI / 多端点；参数名兼容 OpenClaw 习惯）：
 
@@ -175,6 +178,7 @@ miniagent --custom-provider-id my-local-model \
          --custom-api-key "your-api-key-if-needed" \
          --custom-compatibility openai              # 与 OpenClaw 同形
 miniagent --list-models                              # 拉取当前端点模型清单后退出
+miniagent --list-models --refresh                    # 忽略本地缓存，强制重拉端点清单
 ```
 
 > `--compatibility` 目前仅接受 `openai`（anthropic 协议在路线图预留）；`--api-key` 只在本进程生效，不落盘。
@@ -190,7 +194,7 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；输入 `/` 自动弹�
 /help     命令列表          /clear    清空上下文
 /compact  立即压缩          /undo     回滚最近一次文件修改
 /cost     token 用量        /todo     查看任务清单
-/config   当前配置          /model    查看或切换模型（list 拉清单）
+/config   当前配置          /model    查看或切换模型（list 拉清单 / status 看链路）
 /provider 厂商列表与切换    /auto     自动批准开关
 /plan     只读/计划模式      /skills   技能列表
 /skill    指定技能执行      /mcp      服务器列表
@@ -292,7 +296,7 @@ description: 部署到指定环境
 | 机制 | 说明 |
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
-| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型；key 解析顺序 块 > 厂商专属 env > 通用 env |
+| **模型厂商** | 10 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义）；`providers` 多厂商预留 + `provider` 选择；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型（本地缓存 24h + `--refresh` 强拉 + 失败退回旧缓存）、`/model status` 链路体检（备用链/分工模型/首包延迟/连通性）；`summary_model` 摘要分工、`review_model` 审查子代理分工（不可用回落主模型）；key 解析顺序 块 > 厂商专属 env > 通用 env |
 | 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
@@ -356,6 +360,22 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.13（2026-12-16 · 厂商配置 A 批：/model status + 模型清单缓存 + 审查模型分工）
+
+- **/model status 链路体检**：厂商/端点/主模型/Key 来源（只报变量名不露值）/备用链/
+  摘要与审查模型/最近一次首包延迟（llm 客户端埋点，含最近错误）/连通性探测
+  （GET /models 计时，顺带刷新缓存）/清单缓存年龄一屏可见——对齐 OpenClaw
+  「改完配置必看 status」的验证习惯
+- **模型清单缓存**：GET /models 结果落盘 `~/.mini-agent/models-cache.json`
+  （跨项目共享，24h 新鲜期、条目上限 20）；`--list-models` 与 `/model list`
+  默认命中缓存不再联网，`--list-models --refresh` 与 `/model list --refresh` 强拉；
+  网络失败退回旧缓存并标注失败原因，无缓存退回厂商预设建议并标注「未经端点验证」；
+  预设建议与端点真实清单合并去重（大小写不敏感，预设补充项显式标注）
+- **审查模型分工**：`review_model`（写法同 summary_model / fallbacks 条目）——review
+  子代理改走独立客户端，未配置跟随主模型；审查模型限流/故障/网络不通自动回落主模型，
+  审查这一步不因选型失败而缺席；主/便宜/审查三模型分工至此齐备
+- config.example.json 同步 review_model 示例；测试 427 → 446
 
 ### 0.6.12（2026-12-16 · WebSearch 生态闭环 + research 联网调研子代理 + 固定底部状态栏）
 

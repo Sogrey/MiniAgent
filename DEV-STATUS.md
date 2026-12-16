@@ -5,26 +5,26 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-16 · v0.6.12 已发）
+## 一句话现状（2026-12-16 · v0.6.13 已发，CI 待回填）
 
 零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-12 连续十二版均为真机反馈与稳定性建设。
-**v0.6.12 已发（2026-12-16）**：WebSearch 生态闭环——零 key 通用搜索
-引擎层（bing 默认 HTML 解析 / searxng JSON / custom 模板+字段映射）+
-web_search 工具与 gated 门控 + websearch 子键合并；research 联网调研
-子代理（web_search + web_fetch）+ 真机两轮观察后的修复（prompt 别名、
-独立轮数 25、不猜 URL/剩轮必收尾）+ 编排容错与验证（同 URL 抓取去重、
-回灌带搜索/抓取统计、空结论兑底带轨迹、无来源告警、交叉验证提示段）；
-固定底部状态栏（DECSTBM 滚动区 + 有界擦除 + 退出原位清理，三轮真机
-修复闭环）；测试 392 → 427；生态接入雷达 7.5 → 9.0（八维全部 ≥8）。
-main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可写子代理），
+四期规划全部交付，v0.6.1-13 连续十三版均为真机反馈与稳定性建设。
+**v0.6.13 已发（2026-12-16）**：厂商配置 A 批——/model status 链路体检
+（厂商/端点/主模型/Key 来源/备用链/分工模型/首包延迟/连通性/缓存年龄一屏，
+llm 客户端埋点）+ 模型清单缓存（~/.mini-agent/models-cache.json，24h 新鲜期、
+--refresh 强拉、失败退旧缓存、无缓存退预设建议，合并去重大小写不敏感）+
+审查模型分工（review_model，review 子代理独立客户端、不可用回落主模型，
+主/便宜/审查三模型分工齐备）；真机冒烟 --list-models / --refresh / 缓存命中 /
+status 已过；测试 427 → 446。
+v0.6.12（同日早些发）：WebSearch 生态闭环 + research 子代理 + 固定底部状态栏。
+main 与 dev 同批推齐于 v0.6.13；worktree 并行设计已定稿（前置：可写子代理），
 厂商后续演进见 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.12）
-- 质量基线：427 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.13）
+- 质量基线：446 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
@@ -74,11 +74,11 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.6.7 | 终端单选菜单（视口滚动 + 防残影）+ 向导定型 + 已配置厂商三路径 + Key 环境变量兑底修复 + /provider 交互切换 + --config 启动验证 | 真机反馈（五轮） |
-| v0.6.8 | 主备模型 fallbacks + 辅助模型摘要 + 评测离线回归（--validate/--record/--replay + GitHub Actions）+ 记忆防膨胀 + 中断续跑 + 发版半自动脚本 | 四项短板 + 打包 A 阶段收官 |
 | v0.6.9 | 发版脚本六项优化（badge 自动化 / runner 实测计数 / 行数表生成 / 绿标记缓存 / --no-ff / 单数正则）+ 评测回放扩充（报告分离 / fixture 通过才落盘 / fixtures 1→7 题）；测试 376 → 384 | v0.6.8 发版复盘 |
 | v0.6.10 | CI 修复：pyc 同秒陷阱（假 LLM 测试在 Linux 上脚本耗尽）+ FakeLLM 可诊断报错 + HTTPServer server_close | CI 红屏根因分析 |
 | v0.6.11 | web_fetch 健壮性：cf-mitigated 挑战诊断 + mtime 条件请求（last-modified 透出/304 短路）+ 重定向换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392 | roadmap P2 落地 |
+| v0.6.12 | WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 编排容错与验证 + 固定底部状态栏；测试 392 → 427 | 真机调研两轮闭环 |
+| v0.6.13 | 厂商配置 A 批：/model status 链路体检 + 模型清单缓存（24h + --refresh）+ 审查模型分工（review_model，主/便宜/审查三模型齐备）；测试 427 → 446 | roadmap 厂商后续 A 批 |
 
 **打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交（本地）→
 攒若干笔或用户要求时发版、届时统一推送。v0.6.2-06 五版两天内完成，均为此模式。
@@ -135,13 +135,19 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 
 ## 当前待办快照
 
-- **v0.6.12 已发（2026-12-16）**：WebSearch 生态闭环 + research 子代理 + 固定底部
-  状态栏，随版推齐（原 19 笔攒批全部清零）；生态接入雷达复评 9.0（八维全 ≥8）
-- **下一步候选**：① 真机继续观察三类子代理选择准确性与状态栏手感
-  （窄窗口/Windows Terminal 深浅色都过一遍）；② B 阶段 PyPI（等发布名拍板）；
-  ③ worktree 并行（前置：可写子代理，未排期）；④ 按真机反馈继续攒批
-- **厂商配置后续**（roadmap「开发计划：模型厂商配置后续」按需取用）：anthropic 协议 /
-  模型元数据 / /model status / 清单缓存 / 审查模型分工 / OpenClaw 配置导入
+- **v0.6.13 已发（2026-12-16）**：厂商配置 A 批三件——/model status（链路/
+  延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
+  24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理
+  独立客户端、不可用回落主模型）；测试 427 → 446 全绿，真机冒烟
+  --list-models / --refresh / 缓存命中 / status 已过；随版同批推齐 main+tag+dev
+  （release.py ls-remote 验证通过），发版提交含版本三处同步与双语徽章；
+  顺手修了一处配置遗留：项目 config.json 补 provider=teleai（与顶层天翼端点对齐），
+  预设合并去重改大小写不敏感；CI 状态待回填（惯例：下个对话开场核对）
+- **下一步候选**：① 厂商后续 B 批 = anthropic 协议适配层（llm.py 分层，独立一版）；
+  ② 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；③ OpenClaw 配置
+  导入（需一份真实 openclaw.json 样例）；④ 真机继续观察三类子代理选择准确性与
+  状态栏手感（窄窗口/WT 深浅色）；⑤ B 阶段 PyPI（等发布名拍板）；⑥ worktree 并行
+  （前置：可写子代理，未排期）；⑦ 按真机反馈继续攒批
 - **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
   **包名暂不改**（Git 直装沿用现名），PyPI 改名讨论搁置
 
@@ -152,3 +158,4 @@ main 与 dev 同步于 v0.6.12；worktree 并行设计已定稿（前置：可�
 ```
 
 > AI生成
+

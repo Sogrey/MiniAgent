@@ -273,6 +273,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.9 | 2026-12-13 | 发版工具链打磨（v0.6.8 复盘六项：--bump 顺带同步双语徽章、基线数字改 runner 实测、status 行数表整块生成、测试全绿指纹缓存 + --force-tests、--push merge --no-ff、Ran tests? 单数正则；另 bump 失败回传输出尾部）+ 评测回放扩充（--replay 报告分离 last_report.replay.json、fixture 只在任务通过时落盘、离线 fixtures 1→7 题 tools/context/verify 回放 7/7）；测试 376 → 384 |
 | v0.6.10 | 2026-12-13 | CI 修复：Linux 上 DefaultStopHookLoopTests 假 LLM 脚本耗尽（pyc 秒级 mtime + size 失效检查的陷阱——假 LLM 毫秒级循环内同秒同长度改写，第二次 Stop discover 读陈旧 pyc 仍失败被再拦；CI 快机器稳定复现，Windows 慢启动跨秒一直全绿）；用例注入 PYTHONDONTWRITEBYTECODE=1 隔离 + FakeLLM 耗尽可诊断报错 + HTTPServer 补 server_close()；测试数不变 384 |
 | v0.6.11 | 2026-12-15 | web_fetch 健壮性：cf-mitigated 挑战诊断（响应头 + 挑战页 body 特征，可读文案替代裸 HTTPError）+ mtime 条件请求（Last-Modified/ETag 透出、if_modified_since、304 短路）+ 换源续传 relink（重定向标注最终地址 + SafeRedirect 拒绝公开站→本地地址，SSRF 闭环；offset Range 续传，206 标注字节段/下一段 offset，忽略 Range 明确告知）；测试 384 → 392 |
+| v0.6.13 | 2026-12-16 | 厂商配置 A 批：/model status 链路体检（厂商/端点/主模型/Key 来源/备用链/分工模型/首包延迟/连通性/缓存年龄一屏，llm 客户端埋点）；模型清单缓存（~/.mini-agent/models-cache.json，24h 新鲜期 + --refresh 强拉 + 失败退回旧缓存、无缓存退预设建议，合并去重大小写不敏感）；审查模型分工（review_model，review 子代理独立客户端、不可用回落主模型——主/便宜/审查三模型分工齐备）；测试 427 → 446 |
 | v0.6.12 | 2026-12-16 | WebSearch 生态闭环：三引擎 web_search（bing 默认 keyless HTML 解析 / searxng JSON / custom 模板+字段映射）+ gated 门控 + research 联网调研子代理（独立轮数 25、防注入提示词、不猜 URL 纪律）+ 编排容错与验证（抓取去重/回灌统计/耗尽兑底/无来源告警）+ 固定底部状态栏（DECSTBM 滚动区、有界擦除、退出原位清理）；生态接入雷达 7.5 → 9.0；测试 392 → 427 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
@@ -296,14 +297,19 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       （messages API 与 SSE 事件格式与 openai-completions 不同，需在 llm.py 分层）
 - [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
       / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
-- [x] **模型别名与多模型分工**（2026-12-13 部分落地：辅助模型摘要 + 主备模型；主/便宜/
-      审查三模型的完整分工待续）：上下文压缩摘要可配 summary_model（写法同 fallbacks
-      条目），摘要失败自动退回规则摘要；usage 缓存命中字段兼容三种端点并在 /cost 展示；
-      system prompt / 工具 schema 顺序 / 消息前缀已确认稳定，自动前缀缓存可直接命中
-- [ ] **/model status 命令**：当前 primary/fallback、连通性、最近一次调用延迟
-      一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）
-- [ ] **模型清单缓存与刷新**：/models 结果落盘（.mini-agent/models-cache.json），
-      --list-models --refresh 强拉；预设建议与端点真实清单合并去重
+- [x] **模型别名与多模型分工**（2026-12-13 起，2026-12-16 补全）：辅助模型摘要
+      `summary_model` + 主备模型 + 审查模型 `review_model`（v0.6.13，review 子代理
+      独立客户端，不可用回落主模型）——主/便宜/审查三模型分工齐备；上下文压缩摘要
+      可配 summary_model（写法同 fallbacks 条目），摘要失败自动退回规则摘要；usage
+      缓存命中字段兼容三种端点并在 /cost 展示；system prompt / 工具 schema 顺序 /
+      消息前缀已确认稳定，自动前缀缓存可直接命中
+- [x] **/model status 命令**（v0.6.13，待发版）：当前 primary/fallback、连通性、
+      最近一次调用延迟一屏可见（对齐 OpenClaw 的验证习惯：改完配置必看 status）；
+      附 Key 来源（只报变量名）、摘要/审查模型分工、清单缓存年龄与最近错误
+- [x] **模型清单缓存与刷新**（v0.6.13，待发版）：/models 结果落盘
+      （~/.mini-agent/models-cache.json，24h 新鲜期、条目上限 20），
+      --list-models --refresh 强拉；网络失败退回旧缓存，无缓存退预设建议；
+      预设建议与端点真实清单合并去重并标注预设补充项
 - [x] **向导 TUI 化**（2026-12-13 真机反馈修复）：--init 厂商/模型菜单支持 ↑↓ 单选
       （`miniagent/menu.py`：原地重绘、回车确认、Esc 取消、可直接键入序号/自定义 id，
       非终端自动退回编号输入）——对齐 OpenClaw onboard 体验；
