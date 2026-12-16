@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -641,11 +643,19 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(state.handle("eof")[0], "eof")
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
 class StatusBarTests(unittest.TestCase):
     """固定底部状态栏：滚动区预留、写入后重绘、退出复位（v0.6.12 真机反馈）。"""
+
+    def setUp(self) -> None:
+        # 终端尺寸必须钉死：断言里的滚动区/行号（1;23r、24;1H、23;1H）按 24 行算，
+        # 而 shutil.get_terminal_size 在真终端下返回实际高度（40 行的窗口直接全红），
+        # 带 LINES 环境变量的 CI/伪终端同理。用例钉成 80×24，与设计口径一致。
+        patcher = unittest.mock.patch(
+            "shutil.get_terminal_size",
+            return_value=os.terminal_size((80, 24)),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _capture(self, fn):
         buffer = io.StringIO()
@@ -704,22 +714,13 @@ class StatusBarTests(unittest.TestCase):
             self.assertIsNone(console._sb._cursor_row())
 
     def test_small_terminal_disabled(self):
-        import os as _os
-        import shutil as _sh
-
         def run(console):
             console.status_bar("x", "y")
 
-        real = _sh.get_terminal_size
-
-        def _small(size):
-            return _os.terminal_size((80, 8))  # <10 行：不启用
-
-        _sh.get_terminal_size = _small
-        try:
-            out = self._capture(run)
-        finally:
-            _sh.get_terminal_size = real
+        with unittest.mock.patch(
+            "shutil.get_terminal_size", return_value=os.terminal_size((80, 8))
+        ):
+            out = self._capture(run)  # <10 行：不启用
         self.assertNotIn("\x1b[1;", out)  # 小屏不启用，避免挤压正文
 
     def test_non_tty_noop(self):
@@ -745,3 +746,7 @@ class EditorHookTests(unittest.TestCase):
             ed._emit("box-line")
         self.assertEqual(hooked, ["box-line"])          # 钩子收到内容（触发状态栏重绘）
         self.assertIn("box-line", buffer.getvalue())    # 正文照常写出（输入框不消失）
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
