@@ -277,6 +277,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.13 | 2026-12-16 | 厂商配置 A 批：/model status 链路体检（厂商/端点/主模型/Key 来源/备用链/分工模型/首包延迟/连通性/缓存年龄一屏，llm 客户端埋点）；模型清单缓存（~/.mini-agent/models-cache.json，24h 新鲜期 + --refresh 强拉 + 失败退回旧缓存、无缓存退预设建议，合并去重大小写不敏感）；审查模型分工（review_model，review 子代理独立客户端、不可用回落主模型——主/便宜/审查三模型分工齐备）；测试 427 → 446 |
 | v0.6.14 | 2026-12-16 | 厂商配置 B 批：anthropic-messages 协议适配层（llm.py 双协议分层：/v1/messages + x-api-key、system 顶层化、max_tokens 8192、tool_calls ↔ tool_use/tool_result 双向转换、SSE 事件归一同形；compatibility 配置链贯通 fallbacks/summary/review——混合协议备用链；anthropic 预设入列末位、/provider 切换自动换协议；CLI 放开 --compatibility anthropic、status/config 显示协议）；测试 446 → 467（本地假 /v1/messages 端到端全覆盖，真 key 冒烟待补） |
 | v0.6.15 | 2026-12-17 | 真机反馈修复：满屏启动状态栏救援（光标被顶到滚动区外时输入框压栏截断、回车复活但丢两行提示——enable 前用 GetConsoleScreenBufferInfo 查光标可见行，区外拉回区内末行滚一行；真机 A/B 探针 + 用户复测通过；附带坑入档：ctypes.wintypes 部分版本 COORD 私有化、探针须先 enable_vt）+ anthropic 预设前移第 3 位（ollama 9→10、custom 10→11）+ --init 用例改按预设 id 选（不绑序号）；测试 467 → 470 |
+| v0.7.0 | 2026-12-17 | 发行基建：发行名定稿 codemist（三轮相似名被拦后全量 norm 预检落定；命令名仍 miniagent）+ pyproject 元数据补齐（PEP 639/classifiers/urls）+ 发版流水线 release.yml（tag 触发 → 单测门禁 → TestPyPI 演练 → Trusted Publishing 上 PyPI → GitHub Release 挂产物）；PyPI B 阶段就绪，本版首发上架；测试数不变 470 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 
@@ -345,22 +346,35 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 - [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
       （baseUrl/apiKey/api/models 字段名不同）
 
-## 待办：打包分发准备（包名暂不改，不设版本号）
+## 待办：打包分发（发行名已定 codemist，2026-12-17 表单实测登记成功）
 
-> 背景（2026-12-13 讨论）：打包骨架已可用（wheel 109KB 实测生成，入口 + 内置技能均打进包），
-> 阻塞项是**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单，
-> 命名定稿后按 A → B → C 顺序推进。
+> 背景（2026-12-13 讨论）：打包骨架已可用（wheel 实测生成，入口 + 内置技能均打进包），
+> 阻塞项原为**包名待定**（发布名与命令名，急不得）；以下为各路渠道所需的配置与资料清单。
 > 2026-12-13 更新：A 阶段配置链、--init 厂商向导与安装段已完成，随 v0.6.6 发布。
+> 2026-12-17 更新：**发行名定稿 `codemist`（命令名保持 `miniagent`）**，
+> 正式站 pending publisher 已登记（codemist / Sogrey / MiniAgent / release.yml / pypi）；
+> pyproject 元数据与 release.yml 已同步，B 阶段随时可启动。
 
-### 命名现状（2026-12-13 查证，发布前需复核）
+### 命名史（三轮被拦战史，2026-12-17 全量反推 + 表单实测）
 
-| 名字 | PyPI | npm | 备注 |
-| --- | --- | --- | --- |
-| `miniagent` | 已占用（v0.0.28） | 已占用 | 直接排除 |
-| `mini-agent` | 空闲 | 空闲 | 当前首选候选 |
-| `miniagent-cli` / `miniagent-cli-ai` | 空闲 | — | 备选 |
+| 名字 | PyPI | 结果 |
+| --- | --- | --- |
+| `miniagent` | 已占用（v0.0.28，Flask 服务框架，2023-09 后沉寂无转手可能） | 排除 |
+| `mini-agent` / `miniagent-cli` / `agentlite` | API 均 404「空闲」 | **全部被拒**（too similar） |
+| `codemist` | API 404 + norm 零碰撞 | **定稿，表单实测登记成功** |
 
-原则：发行名与命令名可以不一致（如发行 `mini-agent`、命令 `miniagent`），README 需明写。
+> **踩坑结晶（比文档严得多的实际规则）**：PyPI 相似名拦截 = 候选名去掉 `-_.`
+> 分隔符（norm 归一化）后与任何现有项目 norm 等价即拒——`mini-agent` 撞
+> `miniagent`、`miniagent-cli` 撞 `mini-agent-cli`（带杠形态存在但 API 查重会漏）、
+> `agentlite` 撞 `agent-lite`（同理）。**/pypi/X/json 404 ≠ 可注册**；
+> 可靠预检 = 下载全量 simple index（~50MB，96 万项目名）本地 norm 比对，
+> 脚本见 .temp/pypi_name_check.py 思路；最终以 pending publisher 表单实测为准（项目名可预占）。
+> 次要参考规则（warehouse 源码中另有提及）：与现有名仅末位数字不同、仅 
+> 拼写纠错距离极近（cruntime vs cruntime）等也拒；候选避数字结尾更稳。
+
+`codemist` 语义：code（编程）+ mist（轻雾），贴合「零依赖、轻量如雾的命令行
+编程智能体」，读感近 Mistral；仓库/模块/命令仍全叫 miniagent，PyPI 门牌独用 codemist
+（pip install codemist → miniagent 命令，README 需明写对应关系）。
 
 ### A. 最小可分发（不依赖任何账号，命名定稿即可做）
 
@@ -387,10 +401,13 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 
 - [ ] 注册 PyPI 账号 + 仓库 Trusted Publishing（OIDC，仓库不存 token）；
       同步注册 TestPyPI 做发布演练
-- [ ] 元数据补齐（当前 METADATA 几乎为空）：`readme`、`license`、classifiers
-      （3.10+、零依赖、CLI）、`[project.urls]`（Homepage/Source/Issues）、keywords
+- [x] 元数据补齐（2026-12-17 已备，发行名 codemist，随下版发布）：
+      `name = "codemist"`（命令名仍 miniagent）、`readme` / `license = "MIT"` +
+      `license-files`（PEP 639，构建 requires setuptools>=77） / classifiers
+      （Beta / Console / 3.10-3.13 / AI / 中文）/ `[project.urls]` / keywords
 - [ ] 版本号单一来源：`dynamic = ["version"]` 从 `miniagent/__init__.py` 取，
-      终结 pyproject 与 `__init__.py` 双处 bump
+      终结 pyproject 与 `__init__.py` 双处 bump。**与 release.py 三处同步逻辑一起改**
+      （单独改会让 --check 的版本一致性检查失效），放 B 阶段实施
 - [ ] `.github/workflows/release.yml`：`on: push: tags: ['v*']`，
       job 顺序 pytest → build(wheel+sdist) → TestPyPI（首次演练）→ PyPI →
       GitHub Release 挂二进制 + sha256
@@ -404,10 +421,14 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 - [ ] Scoop manifest / Winget（Windows 包管理体验）
 - [ ] Docker：**不做**（TUI + 改本地仓库场景不适合容器化）
 
-### 决策待定项
+### 决策已定与待定
 
-- 命名：发行名候选 `mini-agent`（两平台均空闲）；**2026-12-13 用户定：包名暂时不改**，
-      Git 直装渠道沿用现名，PyPI 上架前的改名讨论搁置
-- 首发版本号：0.7.0（延续 minor 节奏）还是 1.0.0（对外承诺语义稳定），待定
+- 命名：**已定稿（2026-12-17 表单实测登记成功）——发行名 `codemist`，命令名保持
+      `miniagent`**。前史：mini-agent / miniagent-cli / agentlite 三轮被 PyPI 相似名
+      拦截（实际规则比文档严：norm 归一化等价即拒，详见命名史），最终 codemist 全量
+      验证零碰撞 + 表单实测通过；正式站 pending publisher 已登记（environment pypi）。
+      TestPyPI 侧待配同款（environment testpypi）
+- 首发版本号：倾向 0.7.0（延续 minor 节奏；骨架定位下承诺 1.0 语义稳定为时过早），
+      待定（随 B 阶段启动时一并定）
 
 > AI生成

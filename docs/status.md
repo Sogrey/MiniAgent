@@ -1,6 +1,6 @@
 # MiniAgent 开发状态
 
-> 基准版本：**v0.6.15**（2026-12-17，真机反馈修复：满屏启动状态栏救援 + anthropic 预设前移）
+> 基准版本：**v0.7.0**（2026-12-17，发行基建：PyPI 上架就绪——发行名 codemist 定稿 + 发版流水线）
 > 代码规模：实现 ~9,100 行 + 测试 ~5,600 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，470 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
@@ -118,6 +118,21 @@ miniagent/
 `test_editor_screen.py` 10 / `test_websearch.py` 23，共 470 用例。
 
 ## 已交付（按版本）
+
+**v0.7.0（2026-12-17 · 发行基建：PyPI 上架就绪——发行名 codemist 定稿 + 发版流水线）**
+
+- **发行名定稿 `codemist`**（PyPI 门牌，命令名仍 `miniagent`）：三轮相似名被拦
+  （mini-agent / miniagent-cli / agentlite，实际规则 = norm 归一化等价即拒，
+  详见 roadmap 命名史）后，全量 simple index（96 万项目名）本地 norm 比对预检
+  + 表单实测零碰撞落定；正式站与 TestPyPI 双站 Trusted Publishing 已登记
+  （codemist / Sogrey / MiniAgent / release.yml）
+- **pyproject 元数据补齐**：readme / license = "MIT"（PEP 639 + license-files）/
+  classifiers ×10 / [project.urls] ×4 / keywords；构建 requires setuptools >= 77
+- **发版流水线 release.yml**：tag v* 触发 → 470 单测门禁 → wheel + sdist
+  （含 tag 与产物版本一致性断言）→ TestPyPI 演练（uvx 真装；TESTPYPI_READY
+  控开关）→ PyPI 正式（OIDC，零 token）→ GitHub Release 挂产物 + SHA256SUMS；
+  仓库 Environments（pypi / testpypi）与 TESTPYPI_READY 变量已配，流水线就绪
+- 测试数不变 470（本版纯基建，无新增用例）；本版为 PyPI 首发上架版
 
 **v0.6.15（2026-12-17 · 真机反馈修复：满屏启动状态栏救援 + anthropic 预设前移）**
 

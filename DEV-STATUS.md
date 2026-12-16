@@ -184,10 +184,17 @@ roadmap「开发计划：模型厂商配置后续」。
 - **下一步候选**：① 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；
   ② OpenClaw 配置导入（需一份真实 openclaw.json 样例）；③ 真机继续观察三类子代理
   选择准确性与状态栏手感（窄窗口/WT 深浅色）+ anthropic 真机冒烟（有 key 时）；
-  ④ B 阶段 PyPI（等发布名拍板）；⑤ worktree 并行（前置：可写子代理，未排期）；
+  ④ B 阶段 PyPI（命名已定稿 codemist，可启动）；⑤ worktree 并行（前置：可写子代理，未排期）；
   ⑥ 按真机反馈继续攒批
-- **打包分发**：A 阶段已交付；tools/release.py 六项优化后实战两版（v0.6.9/10）；
-  **包名暂不改**（Git 直装沿用现名），PyPI 改名讨论搁置
+- **打包分发**：A 阶段已交付；**发行名定稿 `codemist`（2026-12-17 表单实测登记成功，
+  命令名仍 miniagent；正式站 pending publisher 已配：codemist / Sogrey / MiniAgent /
+  release.yml / pypi）**；命名劫难史与 PyPI 实际拦截规则（norm 归一化等价即拒，
+  API 404 ≠ 可注册）详见 roadmap 命名史一节；pyproject 元数据与 release.yml 已同步
+  （name / readme / license MIT / classifiers / urls / keywords，发版流水线
+  tag 触发 → build → TestPyPI → PyPI → GitHub Release）；随版待办：TestPyPI 侧
+  pending publisher（environment testpypi）+ 仓库 Environments 两个环境 +
+  TESTPYPI_READY 变量；版本单一来源 dynamic 化与 release.py 三处同步逻辑的
+  适配一起做（现在单改会让 --check 版本检查失效）
 
 ## 接手新对话的推荐开场
 

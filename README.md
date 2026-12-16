@@ -8,7 +8,7 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.15-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.7.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#测试)
@@ -362,6 +362,25 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.7.0（2026-12-17 · 发行基建：PyPI 上架就绪——发行名 codemist 定稿 + 发版流水线）
+
+- **发行名定稿 `codemist`**（PyPI 门牌，命令名仍 `miniagent`）：miniagent（2023 年
+  Flask 框架）双平台被占后，mini-agent / miniagent-cli / agentlite 三轮被 PyPI
+  相似名拦截——实际规则为去掉 `-_.` 分隔符后与现有项目归一化等价即拒
+  （`mini-agent` 撞 `miniagent`、`miniagent-cli` 撞 `mini-agent-cli`、
+  `agentlite` 撞 `agent-lite`；`/pypi/X/json` 404 不代表可注册，带杠形态存在时
+  API 查重必漏）。下载全量 simple index（96 万项目名）本地归一化比对预检 +
+  表单实测，codemist 零碰撞落定；正式站与 TestPyPI 双站 Trusted Publishing
+  已登记（codemist / Sogrey / MiniAgent / release.yml）
+- **pyproject 元数据补齐**：readme / license = "MIT"（PEP 639 + license-files）/
+  classifiers ×10（Beta / Console / 3.10–3.13 / AI / 中文简体）/ [project.urls] ×4 /
+  keywords；构建 requires setuptools >= 77
+- **发版流水线 `.github/workflows/release.yml`**：tag v* 触发 → 470 单测门禁 →
+  wheel + sdist（含 tag 与产物版本一致性断言，防三处同步漏改）→ TestPyPI 演练
+  （uvx 真装 --help/--version；TESTPYPI_READY 变量控开关）→ PyPI 正式
+  （Trusted Publishing，零 token 入库）→ GitHub Release 挂产物 + SHA256SUMS
+- 测试数不变 470（本版纯基建，无新增用例）
 
 ### 0.6.15（2026-12-17 · 真机反馈修复：满屏启动状态栏救援 + anthropic 预设前移）
 
