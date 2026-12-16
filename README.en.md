@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.6.14-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-467%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -404,6 +404,27 @@ miniagent/
 ```
 
 ## Changelog
+
+### 0.6.14 (2026-12-16 · Provider config batch B: anthropic-messages protocol adapter)
+
+- **llm.py dual-protocol layering**: `openai` = /chat/completions + Bearer; `anthropic` =
+  /messages + x-api-key + anthropic-version with top-level system and max_tokens defaulting
+  to 8192; tool_calls ↔ tool_use/tool_result two-way conversion ([error]-prefixed results
+  auto-flagged as is_error); consecutive same-role messages merged (Anthropic alternation
+  requirement); SSE events normalized (text_delta / thinking_delta / input_json_delta →
+  the same text / reasoning / tool_call_delta / done shapes as the OpenAI branch) — loop
+  and editor untouched
+- **compatibility threaded through the config chain**: top-level explicit > provider
+  block/preset declaration > openai fallback; the anthropic preset joins the list (last, so
+  existing menu numbers stay); `/provider` switches swap the protocol automatically;
+  fallbacks / summary_model / review_model entries may declare a protocol — **mixed-protocol
+  fallback chains supported**; fetch_models swaps auth headers per protocol (Anthropic's
+  GET /v1/models works as usual)
+- **CLI**: `--compatibility/--custom-compatibility` accepts anthropic and passes through
+  (transient custom providers can declare it too); /model status and /config show the
+  active protocol
+- Tests 446 → 467 (20 anthropic-specific cases: conversion pure functions + local fake
+  /v1/messages end-to-end non-stream and SSE + config chain); real-key smoke pending
 
 ### 0.6.13 (2026-12-16 · Provider config batch A: /model status + model list cache + review model)
 

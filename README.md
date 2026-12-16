@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.6.13-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.6.14-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-446%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-467%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -362,6 +362,23 @@ miniagent/
 ```
 
 ## 更新日志
+
+### 0.6.14（2026-12-16 · 厂商配置 B 批：anthropic-messages 协议适配层）
+
+- **llm.py 双协议分层**：`openai` = /chat/completions + Bearer；`anthropic` =
+  /messages + x-api-key + anthropic-version，system 顶层化、max_tokens 默认 8192；
+  tool_calls ↔ tool_use/tool_result 双向转换（[error] 前缀自动标 is_error）；
+  连续同角色消息合并（满足 user/assistant 交替要求）；SSE 事件归一
+  （text_delta / thinking_delta / input_json_delta → 与 OpenAI 分支同形的
+  text / reasoning / tool_call_delta / done），loop 与编辑器零改动
+- **compatibility 配置链贯通**：顶层显式 > 厂商块/预设声明 > openai 兜底；
+  anthropic 预设入列（末位，不打乱既有序号）；/provider 切换自动换协议；
+  fallbacks / summary_model / review_model 条目可声明协议——**备用链支持混合协议**；
+  fetch_models 按协议换鉴权头（Anthropic 的 GET /v1/models 照常拉清单）
+- **CLI**：`--compatibility/--custom-compatibility` 放开 anthropic 并透传
+  （临时自定义厂商也可声明协议）；/model status 与 /config 显示当前协议
+- 测试 446 → 467（anthropic 专项 20 例：转换纯函数 + 本地假 /v1/messages 端到端
+  非流式与 SSE + 配置链）；真 key 冒烟待补（配了 ANTHROPIC_API_KEY 可随时验证）
 
 ### 0.6.13（2026-12-16 · 厂商配置 A 批：/model status + 模型清单缓存 + 审查模型分工）
 
