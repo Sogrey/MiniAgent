@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agmind"
-version = "0.8.1"
+dynamic = ["version"]
 description = "A lightweight command-line AI coding agent. It understands your repository, reasons over code and applies targeted edits."
 readme = "README.en.md"
 license = "MIT"
@@ -33,6 +33,11 @@ Changelog = "https://github.com/Sogrey/agmind/blob/main/README.md#更新日志"
 
 [project.scripts]
 agmind = "agmind.cli:entrypoint"
+
+# 版本单一来源（v0.8.2，B 阶段收官项）：从 agmind/__init__.py 的 __version__ 动态取，
+# pyproject 不再手写版本号——发版只改 __init__.py 与 mcp.py 两处
+[tool.setuptools.dynamic]
+version = { attr = "agmind.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["agmind*"]

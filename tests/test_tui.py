@@ -748,5 +748,82 @@ class EditorHookTests(unittest.TestCase):
         self.assertIn("box-line", buffer.getvalue())    # 正文照常写出（输入框不消失）
 
 
+class StatusBarGeometryTests(unittest.TestCase):
+    """几何哨兵（2026-12-17 真机：长 turn 期间窗口缩放→状态栏被挤出屏幕）。
+
+    长分钟级 run_turn 期间只有 spinner 心跳在跑；字体缩放/窗口拖拽改变行数后，
+    旧 DECSTBM 与新窗口失步，内容会直接写到真实底行。哨兵发现几何变化就
+    完整重布（重设滚动区+重绘+光标救援）。
+    """
+
+    def setUp(self) -> None:
+        patcher = unittest.mock.patch(
+            "shutil.get_terminal_size", return_value=os.terminal_size((80, 24))
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _capture(self, fn):
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        console._tty = True
+        with redirect_stdout(buffer):
+            fn(console)
+        return buffer.getvalue()
+
+    def test_geometry_change_triggers_full_relayout(self):
+        def run(console):
+            console.status_bar("左", "右")          # 80×24 布区：DECSTBM 1;23r
+            with unittest.mock.patch(              # 模拟用户缩放窗口到 30 行
+                "shutil.get_terminal_size",
+                return_value=os.terminal_size((80, 30)),
+            ):
+                console.status_bar_touch()         # editor 每键重绘路径
+
+        out = self._capture(run)
+        self.assertIn("\x1b[1;23r", out)           # 初次布区（24 行）
+        self.assertIn("\x1b[1;29r", out)           # 哨兵发现变化→按 30 行重布
+
+    def test_geometry_stable_no_relayout(self):
+        def run(console):
+            console.status_bar("左", "右")
+            console.status_bar_touch()             # 几何没变：只重绘栏行，不重设滚动区
+
+        out = self._capture(run)
+        self.assertEqual(out.count("\x1b[1;23r"), 1)
+
+    def test_check_geometry_false_when_unchanged_true_when_changed(self):
+        console = Console(color=False, footer=False)
+        console._tty = True
+        with redirect_stdout(io.StringIO()):
+            console.status_bar("a", "b")
+            self.assertFalse(console._sb.check_geometry())
+            with unittest.mock.patch(
+                "shutil.get_terminal_size",
+                return_value=os.terminal_size((120, 40)),
+            ):
+                self.assertTrue(console._sb.check_geometry())
+
+    def test_guard_region_rescues_cursor_outside(self):
+        """审批 input 前守卫：光标在区外（≥ 行数）时拉回区内末行滚一行。"""
+
+        def run(console):
+            console.status_bar("左", "右")
+            console._sb._cursor_row = lambda: 24   # 光标恰在状态行（24 行终端）
+            console.guard_region()                 # Approver.ask 会调用的守卫
+
+        out = self._capture(run)
+        self.assertIn("\x1b[23;1H\n", out)         # 拉回区内最后一行行首 + 滚一行
+
+    def test_guard_region_noop_when_inside(self):
+        def run(console):
+            console.status_bar("左", "右")
+            console._sb._cursor_row = lambda: 10
+            console.guard_region()
+
+        out = self._capture(run)
+        self.assertNotIn("\x1b[23;1H\n", out)      # 区内：不折腾，零额外输出
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

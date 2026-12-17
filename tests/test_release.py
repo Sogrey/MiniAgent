@@ -23,7 +23,8 @@ _spec.loader.exec_module(release_tools)
 def _make_root(tmp: Path) -> Path:
     root = tmp / "repo"
     root.mkdir()
-    (root / "pyproject.toml").write_text('name = "agmind"\nversion = "0.6.7"\n', encoding="utf-8")
+    # v0.8.2 起 pyproject dynamic 化（version 从 __init__.py 动态取，不再手写静态字段）
+    (root / "pyproject.toml").write_text('name = "agmind"\n', encoding="utf-8")
     (root / "agmind").mkdir()
     (root / "agmind" / "__init__.py").write_text('__version__ = "0.6.7"\n', encoding="utf-8")
     (root / "agmind" / "mcp.py").write_text('CLIENT_INFO = {"name": "agmind", "version": "0.6.7"}\n', encoding="utf-8")
@@ -77,21 +78,23 @@ class ReleaseVersionTests(unittest.TestCase):
         ok, _ = release_tools.versions_consistent(self.root)
         self.assertFalse(ok)
 
-    def test_bump_replaces_three_files(self):
+    def test_bump_replaces_version_sources(self):
         self.assertEqual(self._bump(self.root, "9.9.9"), 0)
         ok, versions = release_tools.versions_consistent(self.root)
         self.assertTrue(ok)
         self.assertEqual(set(versions.values()), {"9.9.9"})
+        # pyproject 已 dynamic 化：不再在 VERSION_PATTERNS 里（只读写两处代码）
+        self.assertNotIn("pyproject.toml", versions)
 
     def test_bump_rejects_bad_version_format(self):
         self.assertEqual(self._bump(self.root, "abc"), 1)
-        self.assertEqual(release_tools.read_versions(self.root)["pyproject.toml"], "0.6.7")
+        self.assertEqual(release_tools.read_versions(self.root)["agmind/__init__.py"], "0.6.7")
 
     def test_bump_rolls_back_on_pattern_miss(self):
-        # mcp.py 没有版本号模式（命中 0 次）→ 中止并回滚已改的 pyproject
+        # mcp.py 没有版本号模式（命中 0 次）→ 中止并回滚已改的 __init__.py
         (self.root / "agmind" / "mcp.py").write_text("CLIENT_INFO = {}\n", encoding="utf-8")
         self.assertEqual(self._bump(self.root, "9.9.9"), 1)
-        self.assertEqual(release_tools.read_versions(self.root)["pyproject.toml"], "0.6.7")
+        self.assertEqual(release_tools.read_versions(self.root)["agmind/__init__.py"], "0.6.7")
 
     def test_check_blocked_outside_git(self):
         # 非工作目录：分支拿不到 → 判 dev 阻塞；临时目录无 git → 视为干净但不满足 dev
@@ -125,7 +128,7 @@ class ReleaseGitGuardTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             code = release_tools.bump(root=self.root, version="9.9.9", skip_tests=True)
         self.assertEqual(code, 1)
-        self.assertEqual(release_tools.read_versions(self.root)["pyproject.toml"], "0.6.7")
+        self.assertEqual(release_tools.read_versions(self.root)["agmind/__init__.py"], "0.6.7")
 
     def test_bump_full_flow_updates_badges(self):
         """skip_tests=False 走真测试（假仓库 1 例）→ README 双语 badge 同步顺带验证。"""

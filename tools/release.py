@@ -1,9 +1,9 @@
 """发版半自动脚本（方案 A，2026-12-13）：机械步代码化，判断步留给模型/人。
 
 对应 DEV-STATUS「提交与发版规则」的 SOP：
-- --check        只读体检：分支/工作区/版本号三处一致性/与远端分叉/最近 tag
-- --bump X.Y.Z   版本号三处同步 + 全量测试 + 打印文档要用的基线数字
-- --tag          版本一致 + 测试绿 + 工作区干净后打 tag vX.Y.Z（发版提交由人/模型先做好）
+ - --check        只读体检：分支/工作区/版本号两处一致性（pyproject dynamic 化）/与远端分叉/最近 tag
+ - --bump X.Y.Z   版本号两处同步（pyproject 动态取）+ 全量测试 + 打印文档要用的基线数字
+ - --tag          版本一致 + 测试绿 + 工作区干净后打 tag vX.Y.Z（发版提交由人/模型先做好）
 - --push         SOP 推送：checkout main → merge dev → push main --tags → checkout dev → push dev；
                  每步失败即停，最后用 git ls-remote 比对远端 SHA 验证推送成功（不检测 CI 部署）
 
@@ -24,12 +24,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GREEN_MARKER = ROOT / ".temp" / "release-green.json"  # 测试全绿指纹（.temp 已 gitignore）
 
-# 版本号三处：文件 → (提取正则, 替换模板)
+# 版本号两处（v0.8.2 起：pyproject 改 dynamic 从 __init__.py 取，不再手写
+# 静态 version 字段——B 阶段版本单一来源收官）：文件 → (提取正则, 替换模板)
 VERSION_PATTERNS = {
-    "pyproject.toml": (re.compile(r'version = "([^"]+)"'), 'version = "{}"'),
     "agmind/__init__.py": (re.compile(r'__version__ = "([^"]+)"'), '__version__ = "{}"'),
     "agmind/mcp.py": (re.compile(r'"version": "([^"]+)"'), '"version": "{}"'),
 }
+
+# pyproject dynamic 声明（写入/校验用；release.py 首此迁移时补写）
+DYNAMIC_VERSION_BLOCK = (
+    "[tool.setuptools.dynamic]\nversion = { attr = \"agmind.__version__\" }\n"
+)
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
@@ -79,7 +84,7 @@ def run(cmd: list[str], cwd: Path = ROOT) -> tuple[int, str]:
 
 
 def read_versions(root: Path = ROOT) -> dict[str, str | None]:
-    """读版本号三处的当前值；缺失为 None。"""
+    """读版本号两处的当前值（pyproject 已 dynamic 化）；缺失为 None。"""
     versions: dict[str, str | None] = {}
     for rel, (pattern, _) in VERSION_PATTERNS.items():
         path = root / rel
@@ -141,9 +146,10 @@ def check(root: Path = ROOT, with_tests: bool = False) -> int:
     for rel, value in versions.items():
         print(f"[check] {rel}: {value}")
     if not ok:
-        blockers.append("版本号三处不一致（--bump 可修复）")
+        blockers.append("版本号两处不一致（--bump 可修复）")
     else:
-        print(f"[check] 版本号三处一致：{next(v for v in versions.values() if v)}")
+        print(f"[check] 版本号两处一致：{next(v for v in versions.values() if v)}"
+              "（pyproject 已 dynamic 化，从 __init__.py 取）")
 
     for branch_name in ("dev", "main"):
         ab = git_ahead_behind(branch_name, root)
@@ -272,7 +278,7 @@ def run_full_tests(root: Path = ROOT, version: str = "", force: bool = False) ->
 
 
 def bump(root: Path = ROOT, version: str = "", skip_tests: bool = False) -> int:
-    """版本号三处同步 + 测试 + 打印基线数字。失败不改文件（先检后写）。"""
+    """版本号两处同步（pyproject 动态取）+ 测试 + 打印基线数字。失败不改文件（先检后写）。"""
     if not SEMVER.match(version):
         print(f"[bump] 版本号必须是 X.Y.Z 数字格式，当前：{version!r}")
         return 1
@@ -304,16 +310,17 @@ def bump(root: Path = ROOT, version: str = "", skip_tests: bool = False) -> int:
 
     ok, versions = versions_consistent(root)
     if not ok:
-        print("[bump] 写入后三处不一致，请手工检查（这就是 --check 的用途）")
+        print("[bump] 写入后两处不一致，请手工检查（这就是 --check 的用途）")
         return 1
-    print(f"[bump] 版本号三处已同步：{old_versions['pyproject.toml']} → {version}")
+    first_old = next(v for v in old_versions.values() if v)
+    print(f"[bump] 版本号两处已同步（pyproject 动态取）：{first_old} → {version}")
 
     total = 0
     if not skip_tests:
         print("[bump] 跑全量测试 …")
         ok_tests, total = run_full_tests(root, version)
         if not ok_tests:
-            print("[bump] 测试未全绿。版本号已改未提交：修复后重跑 --bump，或 git checkout 撤销三处版本号。")
+            print("[bump] 测试未全绿。版本号已改未提交：修复后重跑 --bump，或 git checkout 撤销两处版本号。")
             return 1
         print(f"[bump] 测试 {total} 例全绿")
         replaced = replace_badges(root, version, total)
@@ -339,9 +346,9 @@ def _require_release_state(root: Path, version: str, force_tests: bool = False) 
         blockers.append("工作区不干净（发版提交没做完？）")
     ok, versions = versions_consistent(root)
     if not ok:
-        blockers.append("版本号三处不一致")
+        blockers.append("版本号两处不一致（--bump 可修复）")
     elif version and versions and next(v for v in versions.values() if v) != version:
-        blockers.append(f"版本号三处 = {next(v for v in versions.values() if v)}，与参数 {version} 不一致")
+        blockers.append(f"版本号两处 = {next(v for v in versions.values() if v)}，与参数 {version} 不一致")
     tests_ok, _ = run_full_tests(root, version, force=force_tests)
     if not tests_ok:
         blockers.append("测试未全绿（tag/push 前必须全绿）")
@@ -438,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="agmind 发版半自动脚本（方案 A）")
     parser.add_argument("--check", action="store_true", help="只读体检：分支/工作区/版本一致/分叉；--with-tests 附带测试")
     parser.add_argument("--with-tests", action="store_true", help="--check 时附带跑全量测试")
-    parser.add_argument("--bump", metavar="X.Y.Z", help="版本号三处同步 + 测试 + 打印基线数字")
+    parser.add_argument("--bump", metavar="X.Y.Z", help="版本号两处同步（pyproject 动态取）+ 测试 + 打印基线数字")
     parser.add_argument("--skip-tests", action="store_true", help="--bump 时跳过测试（迭代用）")
     parser.add_argument("--tag", metavar="X.Y.Z", help="打 tag vX.Y.Z（前置：发版提交完成、测试绿）")
     parser.add_argument("--push", metavar="X.Y.Z", help="SOP 推送 main+tag+dev 并验证远端 SHA")
