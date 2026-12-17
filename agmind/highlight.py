@@ -17,6 +17,7 @@ FAMILIES = {
     "ts": "typescript", "typescript": "typescript", "tsx": "typescript",
     "json": "json", "jsonc": "json",
     "sh": "bash", "shell": "bash", "bash": "bash", "zsh": "bash", "console": "bash",
+    "diff": "diff", "patch": "diff", "udiff": "diff",
 }
 
 PY_KEYWORDS = (
@@ -67,12 +68,26 @@ _BASH = re.compile(
     r"|(?P<keyword>\b(?:" + "|".join(BASH_KEYWORDS) + r")\b)"
 )
 
+# unified diff：整行分类（替代逐词分词）——diff 的语义就是行级的。
+# 顺序敏感：--- / +++ 必须先于单个 - / +；meta 类头行（diff --git / index 等）不冲突。
+_DIFF = re.compile(
+    r"(?P<metaline>^(?:diff\s|index\s|new file mode|deleted file mode|old mode|new mode|"
+    r"similarity index|dissimilarity index|rename from|rename to|copy from|copy to).*$)"
+    r"|(?P<oldfile>^---.*$)"
+    r"|(?P<newfile>^\+\+\+.*$)"
+    r"|(?P<hunk>^@@.*$)"
+    r"|(?P<added>^\+.*)"
+    r"|(?P<removed>^-.*)"
+    r"|(?P<nonewline>^\\.*$)"
+)
+
 _RULES = {
     "python": _PY,
     "javascript": _JS,
     "typescript": _JS,
     "json": _JSON,
     "bash": _BASH,
+    "diff": _DIFF,
 }
 
 _STYLES = {
@@ -84,6 +99,14 @@ _STYLES = {
     "decorator": theme.YELLOW,
     "variable": theme.CYAN,
     "key": theme.CYAN,
+    # diff 家族：新增绿 / 删除红 / hunk 青 / 文件头加粗 / 元信息灰
+    "metaline": theme.GREY,
+    "oldfile": theme.BOLD + theme.RED,
+    "newfile": theme.BOLD + theme.GREEN,
+    "hunk": theme.CYAN,
+    "added": theme.GREEN,
+    "removed": theme.RED,
+    "nonewline": theme.GREY,
 }
 
 

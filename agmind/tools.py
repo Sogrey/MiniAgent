@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -21,6 +22,24 @@ from typing import Any, Callable
 MAX_READ_LINES = 600
 MAX_LINE_CHARS = 2_000
 SKIP_DIRS = {".git", "node_modules", ".agent", "__pycache__", ".venv", "dist", "build", ".next", ".agmind"}
+# 展示用 diff 的行数上限：超限保头截断并标注总行数（write_file 覆盖大文件时够看清改动主题）
+DIFF_MAX_LINES = 40
+# 覆盖前读旧内容算 diff 的大小护栏：超过就不算（大文件整读没意义，检查点备份不受影响）
+DIFF_READ_CAP_BYTES = 512 * 1024
+
+
+def _unified_diff(before: str, after: str, path: str, max_lines: int = DIFF_MAX_LINES) -> str:
+    """统一 diff 文本（仅展示用，进 meta 不进工具正文——进模型上下文的 content 不变）。
+
+    new 文件（before 为空）自然产出全 + 行；超限保头截断，标注总行数。
+    """
+    lines = list(difflib.unified_diff(
+        before.splitlines(), after.splitlines(),
+        fromfile=f"a/{path}", tofile=f"b/{path}", lineterm="",
+    ))
+    if len(lines) > max_lines:
+        lines = lines[:max_lines] + [f"…（diff 共 {len(lines)} 行，已截断）"]
+    return "\n".join(lines)
 
 
 @dataclass
@@ -132,6 +151,13 @@ def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
     target = ctx.session.policy.resolve(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     existed = target.exists()
+    # 展示用 diff：覆盖且有旧内容时算差异（大文件有护栏）；新建文件全 + 行
+    previous = ""
+    if existed and target.stat().st_size <= DIFF_READ_CAP_BYTES:
+        try:
+            previous = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            previous = ""
     # 覆盖与新建都记检查点：新建记 existed=False（无备份），/undo 与 /rewind code 可据此删除文件
     ctx.session.checkpoint(target)
     target.write_text(content, encoding="utf-8", newline="\n")
@@ -144,7 +170,8 @@ def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
     return ToolResult(
         True,
         body,
-        {"path": str(target), "created": not existed, "verify_ok": not verify},
+        {"path": str(target), "created": not existed, "verify_ok": not verify,
+         "diff": _unified_diff(previous, content, path)},
     )
 
 
@@ -188,7 +215,8 @@ def edit_file(
     return ToolResult(
         True,
         body,
-        {"path": str(target), "replacements": count if replace_all else 1, "verify_ok": not verify},
+        {"path": str(target), "replacements": count if replace_all else 1, "verify_ok": not verify,
+         "diff": _unified_diff(original, updated, path)},
     )
 
 

@@ -531,8 +531,8 @@ class AgentLoop:
             results = [self._execute_raw(item["name"], item["args"]) for item in runnable]
 
         # 第二段（串行，按原顺序）：钩子回灌、截断、console、transcript、messages
-        for item, (ok, content) in zip(runnable, results):
-            self._finish_tool_call(item, ok, content)
+        for item, (ok, content, meta) in zip(runnable, results):
+            self._finish_tool_call(item, ok, content, meta)
 
     def _prepare_tool_call(self, call: dict) -> dict | None:
         """解析参数 + 审批 + PreToolUse 钩子 + 熔断检查。
@@ -583,15 +583,19 @@ class AgentLoop:
             return None
         return {"call": call, "call_id": call_id, "name": name, "args": args}
 
-    def _execute_raw(self, name: str, args: dict) -> tuple[bool, str]:
-        """只跑 tools.execute，不做任何共享状态变更（可并行调用的部分）。"""
+    def _execute_raw(self, name: str, args: dict) -> tuple[bool, str, dict]:
+        """只跑 tools.execute，不做任何共享状态变更（可并行调用的部分）。
+
+        返回 (ok, content, meta)：meta 是展示层专用通道（如 edit/write 的 diff），
+        不进模型上下文，由 _finish_tool_call 递给终端可选钩子。
+        """
         try:
             result = tools.execute(self.tool_ctx, name, args)
-            return result.ok, result.content
+            return result.ok, result.content, result.meta or {}
         except Exception as exc:  # 防御：工具层异常不该炸线程池
-            return False, f"[error] {exc}"
+            return False, f"[error] {exc}", {}
 
-    def _finish_tool_call(self, item: dict, result_ok: bool, raw_content: str) -> None:
+    def _finish_tool_call(self, item: dict, result_ok: bool, raw_content: str, meta: dict | None = None) -> None:
         """执行后处理（串行，原顺序）：PostToolUse、截断、提示、回灌。"""
         name, args, call_id = item["name"], item["args"], item["call_id"]
         content = raw_content
@@ -615,6 +619,13 @@ class AgentLoop:
             if body:
                 preview = body[0][:120]
         self.console.tool_result(result_ok, preview)
+        # 彩色 diff 视图（v0.9.0）：edit/write 的统一 diff 经可选钩子递给富终端；
+        # 与 tool_exec 同款 getattr 模式，PlainConsole/测试 SilentConsole 无此方法则零动作
+        diff = ((meta or {}).get("diff") or "").strip("\n")
+        if diff:
+            diff_hook = getattr(self.console, "tool_diff", None)
+            if callable(diff_hook):
+                diff_hook(diff)
         self.session.append(
             {"type": "tool_result", "name": name, "ok": result_ok, "args": args, "preview": content[:400]}
         )
@@ -624,8 +635,8 @@ class AgentLoop:
         prepared = self._prepare_tool_call(call)
         if prepared is None:
             return
-        ok, content = self._execute_raw(prepared["name"], prepared["args"])
-        self._finish_tool_call(prepared, ok, content)
+        ok, content, meta = self._execute_raw(prepared["name"], prepared["args"])
+        self._finish_tool_call(prepared, ok, content, meta)
 
     def close(self) -> None:
         """会话收尾：关掉 MCP 子进程。"""
