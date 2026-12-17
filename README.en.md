@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.8.2-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.9.0-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-475%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-509%20passing-brightgreen.svg)](#tests)
 
 </div>
 
