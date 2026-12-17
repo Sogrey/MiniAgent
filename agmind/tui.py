@@ -60,6 +60,15 @@ class StatusBar:
     def __init__(self) -> None:
         self.active = False
         self.text = ""
+        # 几何哨兵（2026-12-17 真机：状态栏偶现消失）：终端行/列数变化
+        # （WT 字体缩放 Ctrl+滚轮、窗口拖拽、最大化还原）会让先前设的
+        # DECSTBM 滚动区与新窗口尺寸失步——内容直接写到真实底行把状态栏
+        # 挤出屏幕，且长 turn（分钟级）期间无人重设。记下最近一次布区几何，
+        # redraw/检查点发现变化就完整重设。
+        self._left = ""
+        self._right = ""
+        self._width = 0
+        self._geom: tuple[int, int] | None = None
 
     def _rows(self) -> int:
         return theme.terminal_height()
@@ -115,6 +124,14 @@ class StatusBar:
             return
         self.active = True
         self.text = compose_status(left, right, width)
+        self._left, self._right, self._width = left, right, width
+        import shutil
+
+        try:
+            size = shutil.get_terminal_size((80, 24))
+        except OSError:
+            size = os.terminal_size((80, 24))
+        self._geom = (size.lines, size.columns)
         # 设滚动区为 1..H-1。注意：部分终端（conhost/WT）在 DECSTBM 后把光标归位
         # 到 (1,1)，不包住的话后续输出会从屏幕顶部重画、把 banner 擦掉
         # （真机踩坑 2026-12-16）。
@@ -139,8 +156,15 @@ class StatusBar:
         sys.stdout.flush()
 
     def redraw(self) -> None:
-        """重画最后一行并保持光标位置（editor 每次重绘后都会调用）。"""
+        """重画最后一行并保持光标位置（editor 每次重绘后都会调用）。
+
+        附带几何哨兵：终端尺寸变了就完整重布（重设滚动区+重绘+光标救援），
+        治「长 turn 期间字体缩放/窗口拖拽后状态栏被挤出屏幕」。
+        """
         if not self.active:
+            return
+        if self._geom_changed():
+            self.enable(self._left, self._right, self._width)
             return
         rows = self._rows()
         sys.stdout.write(
@@ -150,6 +174,37 @@ class StatusBar:
             + "\x1b8"                                # 还原光标（DECRC）
         )
         sys.stdout.flush()
+
+    def check_geometry(self) -> bool:
+        """周期检查点（spinner 每 0.2s）：几何变化则重布，返回是否重布过。
+
+        长分钟级 turn 里唯一存活的心跳是执行期转圈线程，状态栏的自愈挂它身上。"""
+        if not self.active:
+            return False
+        if not self._geom_changed():
+            return False
+        self.enable(self._left, self._right, self._width)
+        return True
+
+    def _geom_changed(self) -> bool:
+        if self._geom is None:
+            return False
+        import shutil
+
+        try:
+            size = shutil.get_terminal_size((80, 24))
+        except OSError:
+            return False
+        return (size.lines, size.columns) != self._geom
+
+    def rescue_cursor(self) -> None:
+        """光标救援（v0.6.15 同款检查下沉为公共方法）：光标在滚动区外时
+        拉回区内最后一行并滚一行。审批 input() 前调用，防提示落在区外行。"""
+        rows = self._rows()
+        cur_row = self._cursor_row()
+        if cur_row is not None and cur_row >= rows:
+            sys.stdout.write(f"\x1b[{rows - 1};1H\n")
+            sys.stdout.flush()
 
     def disable(self) -> None:
         if not self.active:
@@ -367,6 +422,9 @@ class Console:
         def _spin() -> None:
             i = 0
             while not stop.wait(0.2):
+                # 几何哨兵（2026-12-17 真机：状态栏偶现消失）：分钟级长 turn 里
+                # 这是唯一的心跳；字体缩放/窗口拖拽后 0.2s 内重设滚动区+重绘状态栏
+                self._sb.check_geometry()
                 frame = SPINNER[i % len(SPINNER)]
                 i += 1
                 line = "  " + theme.sgr(theme.YELLOW, frame) + " " + theme.sgr(
@@ -402,6 +460,12 @@ class Console:
         """editor 写入后调用（带写入内容参数）：擦除序列会波及状态栏，按需重绘。"""
         if self._tty:
             self._sb.redraw()
+
+    def guard_region(self) -> None:
+        """审批/交互 input 前的光标守卫（v0.6.17 真机）：光标若在滚动区外
+        （几何失步后的典型残留），提示行会画到状态栏外/被截断，先拉回。"""
+        if self._tty and self._sb.active:
+            self._sb.rescue_cursor()
 
     def status_bar_off(self) -> None:
         if self._tty:

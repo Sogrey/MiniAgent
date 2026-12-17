@@ -119,6 +119,11 @@ class Approver:
         self.console.info(f"\n需要确认: {Policy.describe(tool, args)}")
         if decision.reason:
             self.console.info(f"原因: {decision.reason}")
+        # 光标守卫（2026-12-17 真机：审批提示偶发叠印/截断）：几何失步后光标
+        # 可能停在滚动区外，input() 前拉回区内，保证提示与回显落在正文区
+        guard = getattr(self.console, "guard_region", None)
+        if guard is not None:
+            guard()
         try:
             answer = self.input_fn("允许执行？[y]是 / [n]否 / [a]本次会话总是允许: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
