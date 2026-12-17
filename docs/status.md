@@ -1,6 +1,6 @@
 # agmind 开发状态
 
-> 基准版本：**v0.8.0**（2026-12-17，全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体，旧 ~/.mini-agent 只读回退）
+> 基准版本：**v0.8.1**（2026-12-17，品牌定稿：官方文案落地 + PyPI 页面换装 + 安装段切正式渠道）
 > 代码规模：实现 ~9,100 行 + 测试 ~5,600 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，470 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
@@ -118,6 +118,18 @@ agmind/
 `test_editor_screen.py` 10 / `test_websearch.py` 23，共 470 用例。
 
 ## 已交付（按版本）
+
+**v0.8.1（2026-12-17 · 品牌定稿与安装渠道：PyPI 页面换装）**
+
+- **官方文案落地**：标题 Agmind、Slogan「Agent mind for your codebase.」、
+  读音 /ˈæɡmaɪnd/ + 词源 ag(agent)+mind、前身 MiniAgent 说明块——README 双版开篇；
+  英文长描述采用官方文案（renamed successor of MiniAgent…）
+- **pyproject 元数据换装**：description 英文定稿；readme 指向 README.en.md
+  （PyPI 长描述页英文版，GitHub 落地页仍中文版）；keywords 首位 agmind；
+  本版发布后 PyPI 页焕新
+- **安装段切正式渠道**：pip / uv tool install agmind + 清华镜像；
+  Git 直装降开发渠道备注；roadmap B 阶段清单收官（仅剩 dynamic 单一版本源）
+- 测试数不变 470（纯品牌/文档/元数据版，无代码变更）
 
 **v0.8.0（2026-12-17 · 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体）**
 

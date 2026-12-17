@@ -420,6 +420,21 @@ agmind/
 
 ## Changelog
 
+### 0.8.1 (2026-12-17 · Branding finalized & install channel: PyPI page refresh)
+
+- **Official copy landed**: title Agmind, slogan "Agent mind for your codebase.",
+  pronunciation /ˈæɡmaɪnd/ and etymology ag(agent)+mind in both README headers;
+  MiniAgent-renaming note (codemist historical release & unrelated-project disclaimer)
+- **pyproject metadata refresh** (effective on the PyPI page once this release is out):
+  description switched to the official one-liner; readme now points to README.en.md —
+  **the PyPI long-description page renders the English version** (the GitHub landing
+  page stays Chinese, cross-links unchanged); agmind added as the first keyword
+- **Install section switched to PyPI proper**: `pip install agmind` /
+  `uv tool install agmind` + TUNA mirror command; Git install demoted to a
+  dev-channel note
+- roadmap B-phase checklist closed (only the dynamic single-version-source item remains)
+- Test count unchanged at 470 (branding/docs/metadata-only release, no code changes)
+
 ### 0.8.0 (2026-12-17 · Full rename to agmind: distribution / repo / module / command / data dir in one)
 
 - **Brand unified as `agmind`** (agent + mind): v0.7.0 shipped as `codemist` on PyPI with

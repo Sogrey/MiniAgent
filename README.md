@@ -374,6 +374,19 @@ agmind/
 
 ## 更新日志
 
+### 0.8.1（2026-12-17 · 品牌定稿与安装渠道：PyPI 页面换装）
+
+- **官方文案落地**：标题 Agmind、Slogan「Agent mind for your codebase.」、
+  读音 /ˈæɡmaɪnd/ 与词源 ag(agent)+mind 进 README 双版开篇；前身 MiniAgent
+  说明块（含 codemist 历史发行与无关项目澄清）
+- **pyproject 元数据换装**（本版发布后 PyPI 页生效）：description 换
+  官方英文短文案；readme 指向 README.en.md——**PyPI 长描述页展示英文版**
+  （GitHub 落地页仍中文版，双语互链不变）；keywords 首位加 agmind
+- **安装段切正式渠道**：主推 `pip install agmind` / `uv tool install agmind`
+  + 清华镜像命令；Git 直装降级为开发渠道备注（原「上架前过渡渠道」口径作废）
+- roadmap B 阶段清单收官勾选（仅剩版本单一来源 dynamic 化留待下个发版窗口）
+- 测试数不变 470（纯品牌/文档/元数据版，无代码变更）
+
 ### 0.8.0（2026-12-17 · 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体）
 
 - **品牌统一为 `agmind`**（agent + mind，智能体的心智）：v0.7.0 曾以

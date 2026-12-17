@@ -279,6 +279,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.6.15 | 2026-12-17 | 真机反馈修复：满屏启动状态栏救援（光标被顶到滚动区外时输入框压栏截断、回车复活但丢两行提示——enable 前用 GetConsoleScreenBufferInfo 查光标可见行，区外拉回区内末行滚一行；真机 A/B 探针 + 用户复测通过；附带坑入档：ctypes.wintypes 部分版本 COORD 私有化、探针须先 enable_vt）+ anthropic 预设前移第 3 位（ollama 9→10、custom 10→11）+ --init 用例改按预设 id 选（不绑序号）；测试 467 → 470 |
 | v0.7.0 | 2026-12-17 | 发行基建：发行名定稿 codemist（三轮相似名被拦后全量 norm 预检落定；命令名仍 miniagent）+ pyproject 元数据补齐（PEP 639/classifiers/urls）+ 发版流水线 release.yml 五轮磨合成型（tag 触发 → 单测门禁 → TestPyPI 演练 → Trusted Publishing 上 PyPI → GitHub Release 挂产物）；PyPI B 阶段首发上架；测试数不变 470 |
 | v0.8.0 | 2026-12-17 | 全量改名 agmind（agent+mind）：发行名/仓库（Sogrey/agmind）/模块/命令/数据目录（~/.agmind）五位一体；改名前全变体冲突检查（本体+连字符+下划线 simple 全 404，minicode 被占/nanocode 撞 nano-code 提前排除）；旧 ~/.mini-agent 与 ~/.miniagent 保留只读回退；Trusted Publishing 双站重配；测试 470 全绿（全量替换回归） |
+| v0.8.1 | 2026-12-17 | 品牌定稿与安装渠道：官方文案（标题 Agmind / Slogan "Agent mind for your codebase." / 读音词源 / 前身说明）落地 README 双版开篇；pyproject 元数据换装（英文 description，readme 指向 README.en.md——PyPI 页展示英文长描述，keywords 加 agmind）；安装段切 PyPI 正式渠道（pip/uv + 清华镜像，Git 直装降开发渠道）；roadmap B 阶段收官；测试数不变 470（纯品牌/文档版） |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 
