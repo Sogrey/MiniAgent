@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🤖 agmind
+# 🤖 Agmind
 
-**agmind — 一个零第三方依赖的命令行编程智能体骨架。**
+**Agent mind for your codebase.**
 
 Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TUI · MCP / Skills / Hooks / Plugins / 三级记忆
 
@@ -16,6 +16,12 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 </div>
 
 ---
+
+> **Agmind** /ˈæɡmaɪnd/ · **ag**(ent) + **mind**（心智、推理）—— 拥有自主心智的编程智能体。
+>
+> Agmind 的前身是 **MiniAgent**——同一个项目，v0.8.0 起全量更名：pip 包名、GitHub 仓库、
+> 命令、数据目录五位一体统一为 `agmind`（v0.7.0 的历史发行仍以 `codemist` 之名留在 PyPI；
+> PyPI 上的 miniagent 是他人的 Flask 框架，与本项目无关联）。
 
 agmind 把「Agent 编程」的内核拆开看：Agent Loop、工具层（ACI）、上下文压缩、
 权限沙箱、会话检查点。它不是产品，而是一块可以改的实验田：把模型换成任意

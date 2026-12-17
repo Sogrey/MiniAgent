@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🤖 agmind
+# 🤖 Agmind
 
-**agmind — a zero-dependency command-line coding agent skeleton.**
+**Agent mind for your codebase.**
 
 Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled terminal TUI · MCP / Skills / Hooks / Plugins / 3-level memory
 
@@ -17,7 +17,16 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 ---
 
-agmind takes apart the core of "agent programming" and looks inside: Agent
+> **Agmind** /ˈæɡmaɪnd/ — **ag**(ent) + **mind**: agent mind for your codebase.
+>
+> Agmind is the renamed successor of **MiniAgent**. It is a terminal-first autonomous
+> agent, designed to explore source trees, analyze code, fix bugs, refactor and complete
+> programming tasks from natural language instructions. Renamed in v0.8.0 — package,
+> repo, command and data directory are all `agmind` now (the v0.7.0 release remains on
+> PyPI under the former distribution name `codemist`; the PyPI `miniagent` package is an
+> unrelated Flask framework).
+
+Agmind takes apart the core of "agent programming" and looks inside: Agent
 Loop, tool layer (ACI), context compression, permission sandbox, session
 checkpoints. It is not a product — it is a field you can experiment in. Swap
 the model for any OpenAI-compatible endpoint (TeleAI MaaS, DeepSeek, Qwen,
