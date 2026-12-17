@@ -1,14 +1,14 @@
 <div align="center">
 
-# 🤖 agmind
+# 🤖 Agmind
 
-**agmind — a zero-dependency command-line coding agent skeleton.**
+**Agent mind for your codebase.**
 
 Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled terminal TUI · MCP / Skills / Hooks / Plugins / 3-level memory
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.8.0-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.8.1-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#tests)
@@ -17,7 +17,16 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 ---
 
-agmind takes apart the core of "agent programming" and looks inside: Agent
+> **Agmind** /ˈæɡmaɪnd/ — **ag**(ent) + **mind**: agent mind for your codebase.
+>
+> Agmind is the renamed successor of **MiniAgent**. It is a terminal-first autonomous
+> agent, designed to explore source trees, analyze code, fix bugs, refactor and complete
+> programming tasks from natural language instructions. Renamed in v0.8.0 — package,
+> repo, command and data directory are all `agmind` now (the v0.7.0 release remains on
+> PyPI under the former distribution name `codemist`; the PyPI `miniagent` package is an
+> unrelated Flask framework).
+
+Agmind takes apart the core of "agent programming" and looks inside: Agent
 Loop, tool layer (ACI), context compression, permission sandbox, session
 checkpoints. It is not a product — it is a field you can experiment in. Swap
 the model for any OpenAI-compatible endpoint (TeleAI MaaS, DeepSeek, Qwen,
@@ -47,19 +56,25 @@ is available.
 
 Requires Python 3.10+, no third-party dependencies.
 
-### Install (transition channel before PyPI)
+### Install
 
 ```bash
-uv tool install git+https://github.com/Sogrey/agmind
-# without uv:
-pip install git+https://github.com/Sogrey/agmind
+# pip (either way)
+pip install agmind
+
+# uv (recommended, isolated tool installation)
+uv tool install agmind
+
+# Mainland-China networks can use the TUNA mirror
+pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 The installed command is `agmind`; running from source with
 `python -m agmind` still works.
 
-> Once published on PyPI, networks in mainland China can use a mirror:
-> `pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple` (final package name TBD).
+> The development channel (tracking main) is still available via Git:
+> `pip install git+https://github.com/Sogrey/agmind` (non-release commits,
+> not recommended for daily use).
 
 ### First-run configuration (pick one)
 
@@ -404,6 +419,21 @@ agmind/
 ```
 
 ## Changelog
+
+### 0.8.1 (2026-12-17 · Branding finalized & install channel: PyPI page refresh)
+
+- **Official copy landed**: title Agmind, slogan "Agent mind for your codebase.",
+  pronunciation /ˈæɡmaɪnd/ and etymology ag(agent)+mind in both README headers;
+  MiniAgent-renaming note (codemist historical release & unrelated-project disclaimer)
+- **pyproject metadata refresh** (effective on the PyPI page once this release is out):
+  description switched to the official one-liner; readme now points to README.en.md —
+  **the PyPI long-description page renders the English version** (the GitHub landing
+  page stays Chinese, cross-links unchanged); agmind added as the first keyword
+- **Install section switched to PyPI proper**: `pip install agmind` /
+  `uv tool install agmind` + TUNA mirror command; Git install demoted to a
+  dev-channel note
+- roadmap B-phase checklist closed (only the dynamic single-version-source item remains)
+- Test count unchanged at 470 (branding/docs/metadata-only release, no code changes)
 
 ### 0.8.0 (2026-12-17 · Full rename to agmind: distribution / repo / module / command / data dir in one)
 

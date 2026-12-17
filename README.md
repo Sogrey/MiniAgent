@@ -1,14 +1,14 @@
 <div align="center">
 
-# 🤖 agmind
+# 🤖 Agmind
 
-**agmind — 一个零第三方依赖的命令行编程智能体骨架。**
+**Agent mind for your codebase.**
 
 Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TUI · MCP / Skills / Hooks / Plugins / 三级记忆
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.8.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.8.1-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#测试)
@@ -16,6 +16,12 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 </div>
 
 ---
+
+> **Agmind** /ˈæɡmaɪnd/ · **ag**(ent) + **mind**（心智、推理）—— 拥有自主心智的编程智能体。
+>
+> Agmind 的前身是 **MiniAgent**——同一个项目，v0.8.0 起全量更名：pip 包名、GitHub 仓库、
+> 命令、数据目录五位一体统一为 `agmind`（v0.7.0 的历史发行仍以 `codemist` 之名留在 PyPI；
+> PyPI 上的 miniagent 是他人的 Flask 框架，与本项目无关联）。
 
 agmind 把「Agent 编程」的内核拆开看：Agent Loop、工具层（ACI）、上下文压缩、
 权限沙箱、会话检查点。它不是产品，而是一块可以改的实验田：把模型换成任意
@@ -38,18 +44,23 @@ Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与�
 
 需要 Python 3.10+，零第三方依赖。
 
-### 安装（PyPI 上架前的过渡渠道）
+### 安装
 
 ```bash
-uv tool install git+https://github.com/Sogrey/agmind
-# 没有 uv 时：
-pip install git+https://github.com/Sogrey/agmind
+# pip（任一方式）
+pip install agmind
+
+# uv（推荐，隔离环境安装工具）
+uv tool install agmind
+
+# 国内网络可换清华镜像
+pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 装好后命令是 `agmind`；也可以从源码直接 `python -m agmind` 运行。
 
-> PyPI 上架后国内网络可换镜像：
-> `pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple`（包名以正式发布为准）。
+> 开发版（跟踪 main 分支）仍可 Git 直装：
+> `pip install git+https://github.com/Sogrey/agmind`（非发布提交，不推荐日常使用）。
 
 ### 首次配置（三选一）
 
@@ -362,6 +373,19 @@ agmind/
 ```
 
 ## 更新日志
+
+### 0.8.1（2026-12-17 · 品牌定稿与安装渠道：PyPI 页面换装）
+
+- **官方文案落地**：标题 Agmind、Slogan「Agent mind for your codebase.」、
+  读音 /ˈæɡmaɪnd/ 与词源 ag(agent)+mind 进 README 双版开篇；前身 MiniAgent
+  说明块（含 codemist 历史发行与无关项目澄清）
+- **pyproject 元数据换装**（本版发布后 PyPI 页生效）：description 换
+  官方英文短文案；readme 指向 README.en.md——**PyPI 长描述页展示英文版**
+  （GitHub 落地页仍中文版，双语互链不变）；keywords 首位加 agmind
+- **安装段切正式渠道**：主推 `pip install agmind` / `uv tool install agmind`
+  + 清华镜像命令；Git 直装降级为开发渠道备注（原「上架前过渡渠道」口径作废）
+- roadmap B 阶段清单收官勾选（仅剩版本单一来源 dynamic 化留待下个发版窗口）
+- 测试数不变 470（纯品牌/文档/元数据版，无代码变更）
 
 ### 0.8.0（2026-12-17 · 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体）
 

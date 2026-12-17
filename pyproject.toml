@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agmind"
-version = "0.8.0"
-description = "一个零依赖的命令行编程智能体骨架，用于理解 Agent Loop / 工具 / 上下文 / 权限"
-readme = "README.md"
+version = "0.8.1"
+description = "A lightweight command-line AI coding agent. It understands your repository, reasons over code and applies targeted edits."
+readme = "README.en.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = []
-keywords = ["agent", "cli", "llm", "coding-agent", "tui", "zero-dependency"]
+keywords = ["agmind", "agent", "cli", "llm", "coding-agent", "tui", "zero-dependency"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",

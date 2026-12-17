@@ -5,28 +5,26 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-17 · v0.6.15 已发，随版同批推齐 main+tag+dev）
+## 一句话现状（2026-12-17 晚 · v0.8.0 已发，agmind 全量改名完成、PyPI 上线）
 
-零依赖命令行编程智能体骨架，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.1-15 连续十五版均为真机反馈与稳定性建设。
-**v0.6.15 已发（2026-12-17）**：真机反馈修复——满屏启动状态栏救援（光标被顶到
-滚动区外时输入框压栏截断、回车复活但丢两行提示；enable 前用
-GetConsoleScreenBufferInfo 直查光标可见行，区外即拉回区内末行滚一行，
-真机 A/B 探针 + 用户复测通过）+ anthropic 预设前移第 3 位 + --init 用例改按
-预设 id 选（不绑菜单序号）；测试 467 → 470。
-发版批内补修三处文档事故：roadmap 里程碑 v0.6.12/0.6.13 行被本批编辑误删错贴
-（已按 HEAD 恢复）；README.en 徽章与 0.6.15 段补齐；status.md 文件级计数对齐 470。
-**v0.6.14 已发（2026-12-16）**：anthropic-messages 协议适配层——llm.py 双协议
-分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility 配置链贯通
-（fallbacks/summary/review 条目可声明协议，混合协议备用链）+ CLI 放开
---compatibility anthropic；本地假 /v1/messages 端到端全覆盖，真 key 冒烟待补。
+零依赖命令行编程智能体，**功能开发收官、进入实测反馈驱动打磨期**：
+四期规划全部交付，v0.6.x 连续多版均为真机反馈与稳定性建设。
+**v0.8.0 已发（2026-12-17 晚）**：全量改名 **agmind**（ag(agent) + mind，智能体的
+心智，读音 /ˈæɡmaɪnd/）——发行名/仓库/模块/命令/数据目录五位一体统一；
+pypi.org/project/agmind 在线，pip install agmind → agmind 命令 → ~/.agmind
+数据目录（旧 ~/.mini-agent 保留只读回退）。品牌文案定稿：Slogan
+"Agent mind for your codebase."，PyPI 描述英文定稿，前身 MiniAgent 说明进 README 开篇。
+**v0.7.0（同日凌晨）**：发行基建——以 codemist 之名首发上架 PyPI（流水线五坑磨合成型：
+SHA256SUMS 移出发布目录、/simple/ 端点、uvx --from、pypi 显式 needs、skip-existing）。
+命名战史：mini-agent/miniant-cli/agentlite 三轮被 norm 归一化等价拦截、
+minicode 被他人占用、nanocode 撞 nano-code——详见 roadmap 命名史。
 worktree 并行设计已定稿（前置：可写子代理），厂商后续演进见
 roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
-- 本地：`F:\AIWork\CursorAgent的任务编排\agmind`
-- 远程：github.com/Sogrey/agmind（main 稳定 + dev 工作分支，tag 至 v0.6.15）
+- 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`（**目录名未改**，内容与远端均已是 agmind；要不要连目录一起改名待用户定）
+- 远程：github.com/Sogrey/agmind（main 稳定 + dev 工作分支，tag 至 v0.8.0；旧 MiniAgent 地址 301 保留）
 - 质量基线：470 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
@@ -77,11 +75,11 @@ roadmap「开发计划：模型厂商配置后续」。
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
+| v0.8.0 | 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体；55 文件（git rename 保留历史），旧 ~/.mini-agent 只读回退；Trusted Publishing 双站重配，两轮发布正式上线；测试 470 全绿 | 品牌统一（三轮撞名战史后落定） |
+| v0.7.0 | 发行基建：发行名 codemist 定稿（三轮 norm 拦截后全量预检落定）+ 元数据 + 发版流水线五坑磨合成型；PyPI 首发上架 | PyPI B 阶段 |
 | v0.6.15 | 真机反馈修复：满屏启动状态栏救援（GetConsoleScreenBufferInfo 查光标行、区外拉回滚一行）+ anthropic 预设前移第 3 位 + --init 用例不绑菜单序号 + 状态栏用例钉死 80×24；测试 467 → 470 | 真机反馈（状态栏第四坑） |
 | v0.6.14 | anthropic-messages 协议适配层（llm.py 双协议分层 + compatibility 配置链贯通 + 混合协议备用链）；测试 446 → 467 | roadmap 厂商后续 B 批 |
 | v0.6.13 | 厂商配置 A 批：/model status 链路体检 + 模型清单缓存（24h + --refresh）+ 审查模型分工（review_model，主/便宜/审查三模型齐备）；测试 427 → 446 | roadmap 厂商后续 A 批 |
-| v0.6.12 | WebSearch 生态闭环：三引擎 web_search + research 联网调研子代理 + 编排容错与验证 + 固定底部状态栏；测试 392 → 427，生态接入雷达 7.5 → 9.0 | 真机调研两轮闭环 |
-| v0.6.11 | web_fetch 健壮性：cf-mitigated 挑战诊断 + mtime 条件请求（last-modified 透出/304 短路）+ 重定向换源标注与 SSRF 闭环 + offset Range 续传；测试 384 → 392 | roadmap P2 落地 |
 
 **打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交（本地）→
 攒若干笔或用户要求时发版、届时统一推送。v0.6.2-06 五版两天内完成，均为此模式。
@@ -157,44 +155,26 @@ roadmap「开发计划：模型厂商配置后续」。
 
 ## 当前待办快照
 
-- **v0.6.15 已发（2026-12-17，随版同批推齐 main+tag+dev）**：状态栏第四坑修复
-  （满屏启动救援，真机 A/B 探针 + 用户复测通过，继续观察二次启动路径）+
-  anthropic 预设前移第 3 位（其后预设序号整体后移一位）+ --init 用例改按预设
-  id 选；测试 467 → 470 全绿。发版批内补修：状态栏用例钉死 80×24（真实终端尺寸
-  不再影响断言）、roadmap 里程碑 v0.6.12/0.6.13 行恢复（本批编辑事故）、README.en
-  徽章与 0.6.15 段、status.md 文件级计数；`stash@{0}`（docs-wip，v0.6.13 发版文档
-  半成品）核对 HEAD 已全部覆盖后清除
-- **v0.6.14 已发（2026-12-16，随版同批推齐 main+tag+dev）**：厂商配置 B 批 =
-  anthropic-messages 协议适配层——
-  llm.py 双协议分层（payload/headers/响应/SSE 四层，事件归一同形）+ compatibility
-  配置链贯通（config/providers/fallbacks/summary/review）+ anthropic 预设（末位）
-  + CLI 放开 --compatibility anthropic；测试 446 → 467 全绿（本地假 /v1/messages
-  端到端非流式与 SSE 全覆盖）；有 ANTHROPIC_API_KEY 时补一轮真机冒烟；
-  CI 已验证双绿（main 54148cd / dev 8f5fb44，GitHub Actions runs 查证，发版后当日）；
-  tools/release.py 的 MODULE_DESC 同步了 llm/providers/subagent/cli/tui 描述
-- **v0.6.13 已发（2026-12-16）**：厂商配置 A 批三件——/model status（链路/
-  延迟/连通性/Key 来源一屏）、模型清单缓存（~/.agmind/models-cache.json，
-  24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理
-  独立客户端、不可用回落主模型）；测试 427 → 446 全绿，真机冒烟
-  --list-models / --refresh / 缓存命中 / status 已过；随版同批推齐 main+tag+dev
-  （release.py ls-remote 验证通过），发版提交含版本三处同步与双语徽章；
-  顺手修了一处配置遗留：项目 config.json 补 provider=teleai（与顶层天翼端点对齐），
-  预设合并去重改大小写不敏感；CI 已验证双绿（main 5ab589e / dev ec45705，
-  GitHub Actions runs 查证，发版后当日）
+- **v0.8.0 已发（2026-12-17 晚）**：agmind 全量改名完成并上线 PyPI（两轮发布，
+  第一轮正式站 publisher 配置有误 403，重建 pending publisher 后二轮全绿）；
+  随版收尾：品牌文案落地（标题 Agmind / Slogan "Agent mind for your codebase." /
+  PyPI 英文描述 / README 双版前身说明块）；用户数据目录已实际迁移
+  ~/.mini-agent → ~/.agmind（Rename-Item 注意：会把 .mini-agent 改成无点
+  agmind，需二次改名补点）；机械替换三教训已入档 status.md v0.8.0 条目
+- **品牌文案状态**：README 双版开篇 + pyproject（description 英文定稿、
+  keywords 加 agmind、readme 指向 README.en.md——**PyPI 页展示英文版**，
+  GitHub 落地页仍旧中文版）；注意：pyproject 描述变更要随下个版本发布才会
+  更新到 PyPI 页面（当前 PyPI 页显示的还是 0.8.0 的中文描述）
+- **PyPI 三包现状**：agmind（正统，0.8.0+）、codemist（v0.7.0 历史发行保留
+  不再更新）、miniagent（他人 Flask 包，无关联）
+- **打包分发剩余项**（均非紧急）：版本单一来源 dynamic 化（须与 release.py
+  三处同步逻辑一起改，现在单改会让 --check 版本检查失效）；C 阶段三平台
+  二进制 / Scoop / Winget 按 roadmap 缓做
 - **下一步候选**：① 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；
   ② OpenClaw 配置导入（需一份真实 openclaw.json 样例）；③ 真机继续观察三类子代理
   选择准确性与状态栏手感（窄窗口/WT 深浅色）+ anthropic 真机冒烟（有 key 时）；
-  ④ B 阶段 PyPI（命名已定稿 agmind，可启动）；⑤ worktree 并行（前置：可写子代理，未排期）；
-  ⑥ 按真机反馈继续攒批
-- **打包分发**：A 阶段已交付；**发行名定稿 `agmind`（2026-12-17 表单实测登记成功，
-  命令名仍 agmind；正式站 pending publisher 已配：agmind / Sogrey / agmind /
-  release.yml / pypi）**；命名劫难史与 PyPI 实际拦截规则（norm 归一化等价即拒，
-  API 404 ≠ 可注册）详见 roadmap 命名史一节；pyproject 元数据与 release.yml 已同步
-  （name / readme / license MIT / classifiers / urls / keywords，发版流水线
-  tag 触发 → build → TestPyPI → PyPI → GitHub Release）；随版待办：TestPyPI 侧
-  pending publisher（environment testpypi）+ 仓库 Environments 两个环境 +
-  TESTPYPI_READY 变量；版本单一来源 dynamic 化与 release.py 三处同步逻辑的
-  适配一起做（现在单改会让 --check 版本检查失效）
+  ④ worktree 并行（前置：可写子代理，未排期）；⑤ 本地工作区目录要不要跟着
+  改名 agmind 待用户定；⑥ 按真机反馈继续攒批
 
 ## 接手新对话的推荐开场
 
