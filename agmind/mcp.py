@@ -56,7 +56,7 @@ MCP_PREFIX = "mcp__"
 HANDSHAKE_TIMEOUT = 15.0
 CALL_TIMEOUT = 60.0
 PROTOCOL_VERSION = "2024-11-05"
-CLIENT_INFO = {"name": "agmind", "version": "0.8.0"}
+CLIENT_INFO = {"name": "agmind", "version": "0.8.1"}
 
 
 @dataclass

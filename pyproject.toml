@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agmind"
-version = "0.8.0"
+version = "0.8.1"
 description = "A lightweight command-line AI coding agent. It understands your repository, reasons over code and applies targeted edits."
 readme = "README.en.md"
 license = "MIT"
