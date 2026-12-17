@@ -1,11 +1,11 @@
 """配置加载：默认值 → 用户级 config → 工作区 config → 环境变量 → 命令行。
 
 查找与合并顺序（优先级从低到高）：
-1) 用户级 ``~/.mini-agent/config.json``：跨项目共享，全局安装后在任意目录可启动
-   （兼容 roadmap 早期写法 ``~/.miniagent/config.json``，只读）；
+1) 用户级 ``~/.agmind/config.json``：跨项目共享，全局安装后在任意目录可启动
+   （兼容旧版写法 ``~/.mini-agent/`` 与 ``~/.miniagent/``，只读回退，v0.8.0 改名遗产）；
 2) 工作区 ``config.json``：项目配置，按字段覆盖用户级；
 3) 工作区旧位置 ``.agent/config.json``：仅在用户级与根目录都没有配置时回退（v0.2.0 前格式）；
-4) 环境变量（MINIAGENT_* 等）最高，便于 CI / 临时切换；
+4) 环境变量（agmind_* 等）最高，便于 CI / 临时切换；
 5) 命令行参数。
 
 按字段合并不是整份替换：项目里只写 model 也能继承用户级的 base_url / api_key。
@@ -25,9 +25,11 @@ from .providers import get_provider, providers_to_map, resolve_provider_defaults
 
 CONFIG_REL = Path("config.json")
 CONFIG_LEGACY = Path(".agent/config.json")
-# 用户级：与用户级技能同根（~/.mini-agent/），避免两个近义目录并存
-USER_CONFIG = Path(".mini-agent/config.json")
+# 用户级：与用户级技能同根（~/.agmind/），避免两个近义目录并存；
+# 旧目录（~/.mini-agent/、~/.miniagent/）v0.8.0 改名前的位置，只读回退
+USER_CONFIG = Path(".agmind/config.json")
 USER_CONFIG_ALT = Path(".miniagent/config.json")  # 早期文档写法，只读兼容
+USER_CONFIG_OLD = Path(".mini-agent/config.json")  # v0.7.x 及之前的主位置，改名后只读回退
 
 
 def _merge_websearch(base: dict, new: dict) -> None:
@@ -46,9 +48,13 @@ def _absorb(data: dict, path: Path, files: list[Path]) -> None:
 
 
 def user_config_paths(home: Path | None = None) -> list[Path]:
-    """用户级配置候选（首选在前）。home 可注入，便于测试隔离。"""
+    """用户级配置候选（首选在前）。home 可注入，便于测试隔离。
+
+    ~/.agmind/config.json 为 v0.8.0 起的正统位置；.miniagent（早期文档）
+    与 .mini-agent（v0.7.x 前主位置）只读回退，用户没迁数据也不断档。
+    """
     base = Path(home).expanduser() if home is not None else Path.home()
-    return [base / USER_CONFIG, base / USER_CONFIG_ALT]
+    return [base / USER_CONFIG, base / USER_CONFIG_ALT, base / USER_CONFIG_OLD]
 
 
 def user_config_path(home: Path | None = None) -> Path:
@@ -136,7 +142,7 @@ class Config:
     # MCP（外部工具服务器，settings.json 的 mcp_servers 配置）
     mcp_enabled: bool = True
     mcp_call_timeout: int = 60
-    # 插件（--plugin 可重复传入；仓库内 .mini-agent/plugins 始终扫描）
+    # 插件（--plugin 可重复传入；仓库内 .agmind/plugins 始终扫描）
     plugin_paths: list[Path] = field(default_factory=list)
 
     # 权限
@@ -163,7 +169,7 @@ class Config:
     )
 
     # 会话
-    session_root: Path = field(default_factory=lambda: Path(".mini-agent/sessions"))
+    session_root: Path = field(default_factory=lambda: Path(".agmind/sessions"))
     stream: bool = True
 
     # 本次实际读取的配置文件（优先级从低到高；/config 展示用，不从 JSON 读）
@@ -177,7 +183,7 @@ class Config:
 
     @property
     def key_env_hint(self) -> str:
-        return "MINIAGENT_API_KEY 或 OPENAI_API_KEY"
+        return "agmind_API_KEY 或 OPENAI_API_KEY"
     @classmethod
     def load(
         cls,
@@ -212,11 +218,11 @@ class Config:
 
         # 环境变量优先级高于文件，便于 CI/临时切换
         env_map = {
-            "base_url": "MINIAGENT_BASE_URL",
-            "model": "MINIAGENT_MODEL",
-            "api_key": "MINIAGENT_API_KEY",
-            "temperature": "MINIAGENT_TEMPERATURE",
-            "max_turns": "MINIAGENT_MAX_TURNS",
+            "base_url": "agmind_BASE_URL",
+            "model": "agmind_MODEL",
+            "api_key": "agmind_API_KEY",
+            "temperature": "agmind_TEMPERATURE",
+            "max_turns": "agmind_MAX_TURNS",
         }
         for key, env_name in env_map.items():
             value = _env(env_name)
@@ -445,6 +451,6 @@ class Config:
         raise SystemExit(
             "缺少 API Key。任选其一即可：\n"
             f"  1) 环境变量：{hint}\n"
-            f"  2) 首次配置：miniagent --init（写入用户级 {user_config_path()}，之后任意目录可用）\n"
+            f"  2) 首次配置：agmind --init（写入用户级 {user_config_path()}，之后任意目录可用）\n"
             "  3) 项目配置：复制 config.example.json 为 config.json 并填入 api_key（已被 git 忽略）"
         )

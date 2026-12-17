@@ -2,7 +2,7 @@
 
 一个插件 = 四块既有积木的容器（不发明新机制，只做聚合）：
 
-    .mini-agent/plugins/release/
+    .agmind/plugins/release/
       manifest.json          ← 清单：{"name": "release", "description": "...", "version": "1.0"}
       commands/*.md           → 斜杠命令（filecommands 格式）
       skills/<名>/SKILL.md    → 技能（skills 渐进披露）
@@ -12,7 +12,7 @@
 
 也可以用 `--plugin ./my-plugin` 挂任意目录（结构同上），团队分享不用进仓库。
 
-合并顺序（右者优先）：内置默认 < 工作区 .mini-agent/settings.json < 插件（字母序，
+合并顺序（右者优先）：内置默认 < 工作区 .agmind/settings.json < 插件（字母序，
 后到的胜）。插件只增不删：commands/skills 按名字去重（插件胜），hooks/mcp_servers/
 permissions 是附加列表。
 
@@ -28,7 +28,7 @@ from pathlib import Path
 from . import filecommands, hooks, skills
 from .hooks import Hook
 
-PLUGINS_DIR = ".mini-agent/plugins"
+PLUGINS_DIR = ".agmind/plugins"
 MANIFEST = "manifest.json"
 
 
@@ -95,7 +95,7 @@ def load_plugin(root: Path) -> Plugin:
 
 
 def discover_plugins(workspace: Path) -> list[Plugin]:
-    """扫 .mini-agent/plugins/*/ 目录（manifest 必须存在）。坏插件跳过并记 errors。"""
+    """扫 .agmind/plugins/*/ 目录（manifest 必须存在）。坏插件跳过并记 errors。"""
     directory = workspace / PLUGINS_DIR
     loaded: list[Plugin] = []
     if not directory.is_dir():
@@ -153,8 +153,8 @@ def merged_hooks(workspace: Path, plugins: list[Plugin]) -> list[Hook]:
 def merged_skills(workspace: Path, plugins: list[Plugin]) -> list[skills.Skill]:
     """技能去重：插件与工作区同名，插件胜（团队约定覆盖个人）。
 
-    插件技能放在插件根目录的 skills/（没有 .mini-agent 一层），与工作区
-    .mini-agent/skills/ 的目录约定不同——这里直接扫描。
+    插件技能放在插件根目录的 skills/（没有 .agmind 一层），与工作区
+    .agmind/skills/ 的目录约定不同——这里直接扫描。
     """
     own = skills.load_skills(workspace)
     by_name = {s.name: s for s in own}
@@ -218,7 +218,7 @@ def merged_permissions(workspace: Path, plugins: list[Plugin]) -> tuple[list[str
 
 
 def merged_file_commands(workspace: Path, plugins: list[Plugin]) -> list[filecommands.FileCommand]:
-    """斜杠命令去重：插件胜。插件 commands/ 目录结构与工作区 .mini-agent/commands 相同
+    """斜杠命令去重：插件胜。插件 commands/ 目录结构与工作区 .agmind/commands 相同
     本体（即直接 commands/*.md），这里单独扫。
     """
     own = {fc.name: fc for fc in filecommands.load_file_commands(workspace)}

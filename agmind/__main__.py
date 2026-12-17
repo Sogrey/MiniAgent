@@ -1,4 +1,4 @@
-"""入口：python -m miniagent"""
+"""入口：python -m agmind"""
 import sys
 
 from .cli import main

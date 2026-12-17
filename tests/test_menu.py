@@ -7,8 +7,8 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from miniagent.menu import select_from_list
-from miniagent import theme
+from agmind.menu import select_from_list
+from agmind import theme
 
 
 def _events(*pairs):
@@ -105,7 +105,7 @@ class MenuLoopTests(unittest.TestCase):
 
     def test_long_lines_truncated_to_terminal_width(self):
         """超宽行截断：折行会让块高超出预期，重绘同样漂移。"""
-        from miniagent import theme
+        from agmind import theme
 
         items = ["很长的厂商名" * 20]
         details = ["https://example.com/" + "x" * 150]
@@ -291,7 +291,7 @@ class WinEventsTests(unittest.TestCase):
         real = sys.modules.get("msvcrt")
         sys.modules["msvcrt"] = fake
         try:
-            from miniagent.menu import _win_events
+            from agmind.menu import _win_events
 
             events = []
             try:
@@ -334,18 +334,18 @@ class InitMenuIntegrationTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from miniagent import cli
+        from agmind import cli
 
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp).resolve()
             # 输入序列：厂商 "1"（天翼AI）→ base_url 回车默认 → 模型 回车默认
             with patch("builtins.input", side_effect=["1", "", ""]), \
-                 patch("miniagent.cli._prompt_api_key", return_value="sk-x"), \
-                 patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+                 patch("agmind.cli._prompt_api_key", return_value="sk-x"), \
+                 patch("agmind.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
                  redirect_stdout(io.StringIO()):
                 code = cli.init_config(home=home)
             self.assertEqual(code, 0)
-            data = json.loads((home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+            data = json.loads((home / ".agmind" / "config.json").read_text(encoding="utf-8"))
             self.assertEqual(data["provider"], "teleai")
             entries = {e["id"]: e for e in data["providers"]}  # 落盘为数组（每条带 id）
             self.assertEqual(entries["teleai"]["model"], "Xing4.1-Preview")
@@ -360,7 +360,7 @@ class InitMenuAnnotationTests(unittest.TestCase):
 
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name).resolve()
-        self.path = self.home / ".mini-agent" / "config.json"
+        self.path = self.home / ".agmind" / "config.json"
         self.path.parent.mkdir(parents=True)
         self.path.write_text(json.dumps({
             "provider": "deepseek",
@@ -373,19 +373,19 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _init(self, inputs, key="sk-new"):
-        from miniagent import cli
+        from agmind import cli
 
         out = io.StringIO()
         with patch("builtins.input", side_effect=inputs), \
-             patch("miniagent.cli._prompt_api_key", return_value=key), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             patch("agmind.cli._prompt_api_key", return_value=key), \
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
              redirect_stdout(out):
             code = cli.init_config(home=self.home)
         return code, out.getvalue()
 
     def _file_entries(self) -> dict:
         """读取落盘 providers（数组或对象形式），归一成 {id: block}。"""
-        from miniagent.providers import providers_to_map
+        from agmind.providers import providers_to_map
 
         data = json.loads(self.path.read_text(encoding="utf-8"))
         return providers_to_map(data.get("providers")), data
@@ -413,7 +413,7 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.assertIn("验证已有配置", out)  # 验证一次（prompt 文本不进 stdout，只断 print 行）
         self.assertIn("验证通过：「deepseek」配置有效", out)
         self.assertIn("未改动「deepseek」的端点与 Key", out)
-        self.assertIn("在项目目录运行 miniagent 即可用该配置开始对话", out)  # 直接用：不进模型选择
+        self.assertIn("在项目目录运行 agmind 即可用该配置开始对话", out)  # 直接用：不进模型选择
         entries, data = self._file_entries()
         self.assertEqual(entries["deepseek"]["api_key"], "sk-old")  # 旧 Key 原样
         self.assertEqual(data["provider"], "deepseek")  # provider 指过去
@@ -435,13 +435,13 @@ class InitMenuAnnotationTests(unittest.TestCase):
 
     def test_configured_provider_direct_use_bad_key_offers_reconfigure(self):
         """旧 Key 验证不过：提供转重新配置的出口，选 n 干净退出。"""
-        from miniagent import cli
-        from miniagent.providers import ProviderError
+        from agmind import cli
+        from agmind.providers import ProviderError
 
         out = io.StringIO()
         inputs = ["2", "y", "n"]  # 选 deepseek → 直接使用 → 验证失败 → 不重配退出
         with patch("builtins.input", side_effect=inputs), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败，检查 API Key）", code=401)), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败，检查 API Key）", code=401)), \
              redirect_stdout(out):
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 1)
@@ -458,13 +458,13 @@ class InitMenuAnnotationTests(unittest.TestCase):
             calls["prompt"] = prompt
             return ""
 
-        from miniagent import cli
+        from agmind import cli
 
         with patch("builtins.input", side_effect=fake_input):
             fresh = cli._prompt_api_key(keep="", env_hint="DEEPSEEK_API_KEY")
         self.assertEqual(fresh, "")
         self.assertIn("留空则用环境变量 DEEPSEEK_API_KEY", calls["prompt"])
-        self.assertNotIn("MINIAGENT_API_KEY", calls["prompt"])  # 每家厂商一个名字，不混列
+        self.assertNotIn("agmind_API_KEY", calls["prompt"])  # 每家厂商一个名字，不混列
 
         with patch("builtins.input", side_effect=fake_input):
             cli._prompt_api_key(keep="sk-old", env_hint="DEEPSEEK_API_KEY")
@@ -479,7 +479,7 @@ class InitMenuAnnotationTests(unittest.TestCase):
             calls["prompt"] = prompt
             return ""
 
-        from miniagent import cli
+        from agmind import cli
 
         with patch("builtins.input", side_effect=fake_input):
             cli._prompt_api_key(keep="", env_hint="DEEPSEEK_API_KEY", env_detected=True)
@@ -489,23 +489,23 @@ class InitMenuAnnotationTests(unittest.TestCase):
         self.assertNotIn("已检测到", calls["prompt"])
 
     def test_key_env_hint_single_name_per_provider(self):
-        from miniagent import cli
+        from agmind import cli
 
         self.assertEqual(cli._key_env_hint("teleai"), "TELEAI_API_KEY")
         self.assertEqual(cli._key_env_hint("deepseek"), "DEEPSEEK_API_KEY")
         self.assertEqual(cli._key_env_hint("openai"), "OPENAI_API_KEY")  # 它的专属变量
-        self.assertEqual(cli._key_env_hint("my-custom"), "MINIAGENT_API_KEY")  # 自定义兑底
+        self.assertEqual(cli._key_env_hint("my-custom"), "agmind_API_KEY")  # 自定义兑底
 
     def test_auth_failure_requires_reentry_not_skip(self):
         """真机反馈：401 必须重新输入 Key，不允许带着坏 Key 跳到选模型一步。"""
-        from miniagent import cli
-        from miniagent.providers import ProviderError
+        from agmind import cli
+        from agmind.providers import ProviderError
 
         out = io.StringIO()
         # 选2（deepseek 已配置）→重新配置→base 回车→坏 Key→重输好 Key→模型默认
         inputs = ["2", "n", "", "sk-bad", "sk-good", ""]
         with patch("builtins.input", side_effect=inputs), \
-             patch("miniagent.cli.fetch_models", side_effect=[
+             patch("agmind.cli.fetch_models", side_effect=[
                  ProviderError("HTTP 401 Authorization Required（鉴权失败，检查 API Key）", code=401),
                  ["deepseek-chat", "deepseek-reasoner"],
              ]), \
@@ -523,15 +523,15 @@ class InitMenuAnnotationTests(unittest.TestCase):
 
     def test_non_auth_failure_still_allows_proceed(self):
         """网络类失败不卡死：跳过验证走预设建议（与鉴权失败区分开）。"""
-        from miniagent import cli
-        from miniagent.providers import ProviderError
+        from agmind import cli
+        from agmind.providers import ProviderError
 
         out = io.StringIO()
         # 选1（天翼AI 未配置）→base 回车→Key 留空→模型默认（网络失败不卡死）
         inputs = ["1", "", "", ""]
         with patch("builtins.input", side_effect=inputs), \
-             patch("miniagent.cli._prompt_api_key", return_value=""), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
+             patch("agmind.cli._prompt_api_key", return_value=""), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
              redirect_stdout(out):
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 0)

@@ -3,7 +3,7 @@
 这是"验证回路"从提示词约定变成机制的一步：在 PostToolUse 挂一条
 `pytest -q <changed-file>`，模型改完文件就会被强制跑测试并看到失败信息。
 
-配置（.mini-agent/settings.json，workspace 根）：
+配置（.agmind/settings.json，workspace 根）：
 
 {
   "hooks": [
@@ -53,7 +53,7 @@ EVENTS = ("PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit", "SessionStart
 HOOK_TIMEOUT = 30  # 秒
 TOOL_EVENTS = ("PreToolUse", "PostToolUse")
 
-SETTINGS_FILE = ".mini-agent/settings.json"
+SETTINGS_FILE = ".agmind/settings.json"
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ class HookOutcome:
 
 
 def load_hooks(workspace: Path, plugin_hooks: "list[Hook] | None" = None) -> list[Hook]:
-    """读 .mini-agent/settings.json 的 hooks 字段；plugin_hooks（插件注入）追加在后。"""
+    """读 .agmind/settings.json 的 hooks 字段；plugin_hooks（插件注入）追加在后。"""
     hooks = _load_hooks_file(workspace) + list(plugin_hooks or [])
     return hooks
 

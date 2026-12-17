@@ -6,12 +6,12 @@ description: 接入 MCP 服务器的方法论。当用户想接入外部 MCP 工
 # 接入 MCP 服务器
 
 用户的诉求无非两种：口头描述（"帮我接个 xx 服务，地址 xxx，key 是 xxx"）
-或贴一段现成 JSON。你的任务是把它归一成 MiniAgent 的 `mcp_servers`
+或贴一段现成 JSON。你的任务是把它归一成 agmind 的 `mcp_servers`
 配置，安全合入 settings.json，并说清验证方式。
 
 ## 配置位置与格式
 
-`.mini-agent/settings.json`（工作区根，已在 .gitignore 内，key 不入库）：
+`.agmind/settings.json`（工作区根，已在 .gitignore 内，key 不入库）：
 
 ```json
 {
@@ -53,7 +53,7 @@ description: 接入 MCP 服务器的方法论。当用户想接入外部 MCP 工
 
 ## 写入步骤（保留现场最重要）
 
-1. `read_file .mini-agent/settings.json`——文件可能已存在且有 hooks /
+1. `read_file .agmind/settings.json`——文件可能已存在且有 hooks /
    permissions 等其他配置，**绝不能丢**。不存在才新建。
 2. 用 `edit_file` 精确插入/更新 `mcp_servers` 段（保留其余键原样；
    服务器已存在时问用户覆盖还是改名）。

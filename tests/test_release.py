@@ -23,10 +23,10 @@ _spec.loader.exec_module(release_tools)
 def _make_root(tmp: Path) -> Path:
     root = tmp / "repo"
     root.mkdir()
-    (root / "pyproject.toml").write_text('name = "miniagent"\nversion = "0.6.7"\n', encoding="utf-8")
-    (root / "miniagent").mkdir()
-    (root / "miniagent" / "__init__.py").write_text('__version__ = "0.6.7"\n', encoding="utf-8")
-    (root / "miniagent" / "mcp.py").write_text('CLIENT_INFO = {"name": "MiniAgent", "version": "0.6.7"}\n', encoding="utf-8")
+    (root / "pyproject.toml").write_text('name = "agmind"\nversion = "0.6.7"\n', encoding="utf-8")
+    (root / "agmind").mkdir()
+    (root / "agmind" / "__init__.py").write_text('__version__ = "0.6.7"\n', encoding="utf-8")
+    (root / "agmind" / "mcp.py").write_text('CLIENT_INFO = {"name": "agmind", "version": "0.6.7"}\n', encoding="utf-8")
     tests_dir = root / "tests"
     tests_dir.mkdir()
     (tests_dir / "test_smoke.py").write_text(
@@ -72,8 +72,8 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(set(versions.values()), {"0.6.7"})
 
     def test_consistency_detects_mismatch(self):
-        path = self.root / "miniagent" / "mcp.py"
-        path.write_text('CLIENT_INFO = {"name": "MiniAgent", "version": "0.6.6"}\n', encoding="utf-8")
+        path = self.root / "agmind" / "mcp.py"
+        path.write_text('CLIENT_INFO = {"name": "agmind", "version": "0.6.6"}\n', encoding="utf-8")
         ok, _ = release_tools.versions_consistent(self.root)
         self.assertFalse(ok)
 
@@ -89,7 +89,7 @@ class ReleaseVersionTests(unittest.TestCase):
 
     def test_bump_rolls_back_on_pattern_miss(self):
         # mcp.py 没有版本号模式（命中 0 次）→ 中止并回滚已改的 pyproject
-        (self.root / "miniagent" / "mcp.py").write_text("CLIENT_INFO = {}\n", encoding="utf-8")
+        (self.root / "agmind" / "mcp.py").write_text("CLIENT_INFO = {}\n", encoding="utf-8")
         self.assertEqual(self._bump(self.root, "9.9.9"), 1)
         self.assertEqual(release_tools.read_versions(self.root)["pyproject.toml"], "0.6.7")
 
@@ -185,7 +185,7 @@ class ReleaseHelpersTests(unittest.TestCase):
 
     def test_fingerprint_changes_with_code(self):
         fp1 = release_tools.code_fingerprint(self.root)
-        (self.root / "miniagent" / "newmod.py").write_text("x = 1\n", encoding="utf-8")
+        (self.root / "agmind" / "newmod.py").write_text("x = 1\n", encoding="utf-8")
         fp2 = release_tools.code_fingerprint(self.root)
         self.assertNotEqual(fp1, fp2)
         self.assertEqual(fp2, release_tools.code_fingerprint(self.root))  # 同内容稳定
@@ -207,7 +207,7 @@ class ReleaseHelpersTests(unittest.TestCase):
         self.assertTrue(ok2)
         self.assertEqual(calls, [])  # 0 次子进程
         # 代码变了 → 失效重跑
-        (self.root / "miniagent" / "newmod.py").write_text("x = 2\n", encoding="utf-8")
+        (self.root / "agmind" / "newmod.py").write_text("x = 2\n", encoding="utf-8")
         with patch.object(release_tools, "run", side_effect=fake_run), redirect_stdout(io.StringIO()):
             ok3, _ = release_tools.run_full_tests(self.root, "9.9.9")
         self.assertTrue(ok3)
@@ -235,7 +235,7 @@ class ReleaseHelpersTests(unittest.TestCase):
 
     def test_module_table_covers_known_and_flags_unknown(self):
         text = release_tools.module_table(self.root)
-        self.assertIn("miniagent/", text)
+        self.assertIn("agmind/", text)
         self.assertIn("__init__.py", text)
         self.assertNotIn("新模块", text)
         # 真仓库：所有模块都应已登记（不出现「新模块」提醒）

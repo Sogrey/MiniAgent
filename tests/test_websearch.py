@@ -1,4 +1,4 @@
-"""web_search 工具与引擎层（miniagent/websearch.py）。
+"""web_search 工具与引擎层（agmind/websearch.py）。
 
 离线测试：引擎解析用真实结构的 HTML/JSON fixture；网络路径用本地
 HTTPServer 模拟（127.0.0.1 仅是搜索端点——端点来自用户配置，与 web_fetch
@@ -11,8 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
-from miniagent import tools, websearch
-from miniagent.config import Config
+from agmind import tools, websearch
+from agmind.config import Config
 
 
 # 真实 cn.bing.com SERP 结构的最小合成（结构经真实页面校验，2026-12-15）：
@@ -146,7 +146,7 @@ class GatingTests(unittest.TestCase):
         self.assertIn("未启用", result.content)
 
     def test_subagent_whitelist_excludes_web_search(self):
-        from miniagent.subagent import EXPLORE_TOOLS
+        from agmind.subagent import EXPLORE_TOOLS
 
         self.assertNotIn("web_search", EXPLORE_TOOLS)
 
@@ -358,8 +358,8 @@ class ConfigMergeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "home"
             home.mkdir()
-            (home / ".mini-agent").mkdir()
-            (home / ".mini-agent" / "config.json").write_text(
+            (home / ".agmind").mkdir()
+            (home / ".agmind" / "config.json").write_text(
                 json.dumps({"websearch": {"engine": "searxng", "base_url": "http://u.example", "api_key": "k1"}}),
                 encoding="utf-8",
             )

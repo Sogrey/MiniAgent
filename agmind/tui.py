@@ -437,7 +437,7 @@ class Console:
         session_id: str,
         mode: str,
     ) -> None:
-        title = f"miniagent {version}"
+        title = f"agmind {version}"
         subtitle = "零依赖命令行编程智能体 · Tab 补全 · Ctrl-C 中断"
         inner = min(self.width - 10, max(theme.display_width(subtitle), 46))
         total = inner + 6  # 行框：2 空格 + "│ " + inner + " │"

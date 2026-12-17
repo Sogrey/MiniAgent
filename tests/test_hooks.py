@@ -15,12 +15,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from miniagent import hooks as hk
-from miniagent.config import Config
-from miniagent.hooks import HookOutcome, HookRunner, build_command, matches
-from miniagent.llm import LLMResponse
-from miniagent.loop import AgentLoop, Approver
-from miniagent.session import Session
+from agmind import hooks as hk
+from agmind.config import Config
+from agmind.hooks import HookOutcome, HookRunner, build_command, matches
+from agmind.llm import LLMResponse
+from agmind.loop import AgentLoop, Approver
+from agmind.session import Session
 
 
 class FakeLLM:
@@ -69,7 +69,7 @@ PY_EXIT2 = 'python -c "import sys;print(\'why not\', file=sys.stderr);sys.exit(2
 
 
 def write_settings(workspace: Path, data: dict) -> None:
-    path = workspace / ".mini-agent" / "settings.json"
+    path = workspace / ".agmind" / "settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
@@ -103,7 +103,7 @@ class HookConfigTests(unittest.TestCase):
         self.assertTrue(matches(runner.hooks[1], "Stop", None))
 
     def test_bad_json_returns_empty(self):
-        path = self.ws / ".mini-agent" / "settings.json"
+        path = self.ws / ".agmind" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{broken", encoding="utf-8")
         self.assertEqual(HookRunner(self.ws).hooks, [])
@@ -267,8 +267,8 @@ class HookLoopIntegrationTests(unittest.TestCase):
         self.assertIn("hook: 请跑 pytest", tool_msg["content"])
 
     def test_no_hooks_no_overhead_path(self):
-        (self.ws / ".mini-agent").mkdir(parents=True, exist_ok=True)
-        settings = self.ws / ".mini-agent" / "settings.json"
+        (self.ws / ".agmind").mkdir(parents=True, exist_ok=True)
+        settings = self.ws / ".agmind" / "settings.json"
         if settings.exists():
             settings.unlink()
         llm = FakeLLM([
@@ -385,7 +385,7 @@ class DefaultStopHookLoopTests(unittest.TestCase):
     def _loop(self, llm) -> AgentLoop:
         cfg = Config.load(self.ws, {"stream": False, "default_hooks": "auto"}, user_home=self.ws / "nohome")
         cfg.workspace = self.ws
-        cfg.session_root = self.ws / ".mini-agent" / "sessions"
+        cfg.session_root = self.ws / ".agmind" / "sessions"
         cfg.auto_approve = True
         session = Session(cfg.workspace, cfg.session_root)
         return AgentLoop(cfg, llm, session, Approver(auto=True, console=SilentConsole()), SilentConsole())
@@ -525,7 +525,7 @@ class ReviewGateTests(unittest.TestCase):
     def _loop(self, llm, **cfg_over):
         cfg = Config.load(self.ws, {"stream": False, "default_hooks": "off"}, user_home=self.ws / "nohome")
         cfg.workspace = self.ws
-        cfg.session_root = self.ws / ".mini-agent" / "sessions"
+        cfg.session_root = self.ws / ".agmind" / "sessions"
         cfg.auto_approve = True
         for key, value in cfg_over.items():
             setattr(cfg, key, value)

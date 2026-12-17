@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """测试用极简 MCP stdio 服务器：echo 与 calc 两个工具，外加 prompts / resources 能力。
 
-独立进程运行（MiniAgent 通过 subprocess spawn），newline 分帧 JSON-RPC 2.0。
+独立进程运行（agmind 通过 subprocess spawn），newline 分帧 JSON-RPC 2.0。
 故意不依赖任何 SDK——它同时是「实现一个 MCP 服务器需要什么」的最小教学样例。
 """
 import json

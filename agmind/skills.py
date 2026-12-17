@@ -1,14 +1,14 @@
-"""Skills：内置技能 + 工作区 .mini-agent/skills/<name>/SKILL.md 渐进披露。
+"""Skills：内置技能 + 工作区 .agmind/skills/<name>/SKILL.md 渐进披露。
 
 团队/领域知识（部署手册、发布检查单、代码规范）放成目录就是一个技能：
 frontmatter 只有 name + description两个字，正文是方法论文档。
 
-内置技能（v0.6.1）：随包分发的方法论兑底库（miniagent/builtin_skills/），
+内置技能（v0.6.1）：随包分发的方法论兑底库（agmind/builtin_skills/），
 如 skill-creator（教模型创建技能）、mcp-setup（教模型引导接入 MCP）、
 find-skills（教模型检索/引入外部技能）；用户/插件同名技能覆盖内置——内置只是兑底，
 不是枷锁。
 
-用户级技能：~/.mini-agent/skills/<名字>/SKILL.md（跨项目共享，真机反馈补齐）；
+用户级技能：~/.agmind/skills/<名字>/SKILL.md（跨项目共享，真机反馈补齐）；
 合成顺序：内置 < 用户级 < 工作区 < 插件——越靠近当前项目的越优先。
 
 渐进披露（progressive disclosure）——上下文只花索引的钱：
@@ -25,8 +25,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-SKILLS_DIR = ".mini-agent/skills"
-USER_SKILLS_DIR = Path.home() / ".mini-agent" / "skills"  # 用户级：跨项目共享
+SKILLS_DIR = ".agmind/skills"
+USER_SKILLS_DIR = Path.home() / ".agmind" / "skills"  # 用户级：跨项目共享
 SKILL_FILE = "SKILL.md"
 MAX_SKILL_CHARS = 12_000
 BUILTIN_SKILLS_DIR = Path(__file__).parent / "builtin_skills"
@@ -96,7 +96,7 @@ def load_builtin_skills() -> list[Skill]:
 
 
 def load_skills(workspace: Path) -> list[Skill]:
-    """内置技能 + 用户级 ~/.mini-agent/skills/ + 工作区 .mini-agent/skills/*/SKILL.md。
+    """内置技能 + 用户级 ~/.agmind/skills/ + 工作区 .agmind/skills/*/SKILL.md。
 
     同名覆盖：工作区胜用户级胜内置。所有技能入口（loop 系统提示、/skills、
     /skill、补全）都经由此函数，单点保证三级都可见；插件经 merged_skills

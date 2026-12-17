@@ -7,7 +7,7 @@
 4. 写工具 / shell —— read_only 拒绝；auto_approve 放行；否则询问
 
 项目级权限规则（v0.4.4，团队约定 clone 即生效，不改代码）：
-`.mini-agent/settings.json` 的 `permissions.allow / deny`，条目格式 `"工具名 附加样式"`
+`.agmind/settings.json` 的 `permissions.allow / deny`，条目格式 `"工具名 附加样式"`
 （如 `"run_shell *git push*"`、`"edit_file src/**"`、`"read_file *.env"`；
 只写工具名则匹配该工具全部调用）。附加样式是 fnmatch 通配，对路径类工具
 匹配路径、对 shell 匹配命令原文。deny 优先于 allow；项目规则不越过内置硬拒绝
@@ -51,7 +51,7 @@ SECRET_READ_HINTS = [
     r"(cat|type|Get-Content)\s+[^\n]*(id_rsa|\.pem|\.key)\b",
 ]
 
-SETTINGS_FILE = ".mini-agent/settings.json"
+SETTINGS_FILE = ".agmind/settings.json"
 
 
 def load_permissions(workspace: Path) -> tuple[list[str], list[str]]:
@@ -108,7 +108,7 @@ class Policy:
     MCP_PREFIX = "mcp__"  # 外部服务器工具：跑在用户机器上的外部代码，默认逐次确认（项目权限可放行）
     WRITE_TOOLS = {"write_file", "edit_file"}
     SHELL_TOOLS = {"run_shell"}
-    STATE_TOOLS = {"todo_write", "memory_append"}  # 低风险内部状态：记忆追加只写 .mini-agent/memory/
+    STATE_TOOLS = {"todo_write", "memory_append"}  # 低风险内部状态：记忆追加只写 .agmind/memory/
 
     def __init__(
         self,
@@ -175,7 +175,7 @@ class Policy:
                 # 项目 deny 墙在真实 loop 里从未生效过（单测只测了 policy 层）
                 return Decision(
                     False,
-                    reason=f"命中项目权限规则 deny: {rule}（.mini-agent/settings.json）",
+                    reason=f"命中项目权限规则 deny: {rule}（.agmind/settings.json）",
                     hard_deny=True,
                 )
         rule_allowed = any(_rule_matches(rule, tool, subject) for rule in self.allow_rules)

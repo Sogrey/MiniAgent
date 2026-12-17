@@ -438,7 +438,7 @@ class LLMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
-            "User-Agent": "miniagent/0.1",
+            "User-Agent": "agmind/0.1",
         }
         if compatibility == "anthropic":
             headers["x-api-key"] = api_key

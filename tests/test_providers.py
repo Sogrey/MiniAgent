@@ -12,9 +12,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from miniagent import cli
-from miniagent.config import Config
-from miniagent.providers import (
+from agmind import cli
+from agmind.config import Config
+from agmind.providers import (
     ProviderError,
     cached_models,
     fetch_models,
@@ -28,10 +28,10 @@ from miniagent.providers import (
 )
 
 CLEAN_ENV = {
-    "MINIAGENT_API_KEY": "",
+    "agmind_API_KEY": "",
     "OPENAI_API_KEY": "",
-    "MINIAGENT_BASE_URL": "",
-    "MINIAGENT_MODEL": "",
+    "agmind_BASE_URL": "",
+    "agmind_MODEL": "",
     "TELEAI_API_KEY": "",
     "DEEPSEEK_API_KEY": "",
 }
@@ -59,7 +59,7 @@ class PresetTests(unittest.TestCase):
     def test_resolve_defaults_block_first_then_env(self):
         import os
 
-        with patch.dict(os.environ, {"TELEAI_API_KEY": "sk-env", "MINIAGENT_API_KEY": "sk-generic"}, clear=False):
+        with patch.dict(os.environ, {"TELEAI_API_KEY": "sk-env", "agmind_API_KEY": "sk-generic"}, clear=False):
             block = {"base_url": "https://block.example/v1", "api_key": "sk-block", "model": "m-block"}
             got = resolve_provider_defaults("teleai", block, os.environ)
             self.assertEqual(got, {"base_url": "https://block.example/v1", "api_key": "sk-block", "model": "m-block"})
@@ -107,7 +107,7 @@ class PresetTests(unittest.TestCase):
         self.assertNotIn("api_key", entries["ollama"])
 
     def test_providers_to_map_forms(self):
-        from miniagent.providers import providers_to_list, providers_to_map
+        from agmind.providers import providers_to_list, providers_to_map
 
         array_form = [
             {"id": "teleai", "base_url": "https://api-maas.teleai.com.cn/v1"},
@@ -143,12 +143,12 @@ class _FakeResponse:
 class FetchModelsTests(unittest.TestCase):
     def test_openai_shape_dedup_and_sort(self):
         payload = json.dumps({"data": [{"id": "zeta"}, {"id": "alpha"}, {"id": "alpha"}]}).encode("utf-8")
-        with patch("miniagent.providers.urllib.request.urlopen", return_value=_FakeResponse(payload)):
+        with patch("agmind.providers.urllib.request.urlopen", return_value=_FakeResponse(payload)):
             self.assertEqual(fetch_models("https://api.example.com/v1", "k"), ["alpha", "zeta"])
 
     def test_ollama_models_shape_and_bare_ids(self):
         payload = json.dumps({"models": [{"name": "qwen3-coder"}, {"name": "llama3.1"}]}).encode("utf-8")
-        with patch("miniagent.providers.urllib.request.urlopen", return_value=_FakeResponse(payload)):
+        with patch("agmind.providers.urllib.request.urlopen", return_value=_FakeResponse(payload)):
             self.assertEqual(fetch_models("http://localhost:11434/v1"), ["llama3.1", "qwen3-coder"])
 
     def test_auth_header_sent_and_401_hint(self):
@@ -158,7 +158,7 @@ class FetchModelsTests(unittest.TestCase):
             captured["auth"] = req.headers.get("Authorization")
             raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
 
-        with patch("miniagent.providers.urllib.request.urlopen", side_effect=fake_urlopen):
+        with patch("agmind.providers.urllib.request.urlopen", side_effect=fake_urlopen):
             with self.assertRaises(ProviderError) as ctx:
                 fetch_models("https://api.example.com/v1", "sk-x")
         self.assertEqual(captured["auth"], "Bearer sk-x")
@@ -174,7 +174,7 @@ class ProviderConfigTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.ws = Path(self.tmp.name).resolve()
         self.home = self.ws / "home"
-        self.user_file = self.home / ".mini-agent" / "config.json"
+        self.user_file = self.home / ".agmind" / "config.json"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -304,7 +304,7 @@ class ProviderCLITests(unittest.TestCase):
     def test_print_models_lists_and_hints(self):
         cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="sk", model="m1")
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("miniagent.cli.fetch_models", return_value=["m1", "m2"]) as fake, \
+             patch("agmind.cli.fetch_models", return_value=["m1", "m2"]) as fake, \
              redirect_stdout(io.StringIO()) as out:
             code = cli._print_models(cfg, cache_path=Path(tmp) / "models-cache.json")
         fake.assert_called_once()
@@ -332,7 +332,7 @@ class ProviderCLITests(unittest.TestCase):
     def test_print_models_failure_returns_one(self):
         cfg = Config(workspace=Path("."), base_url="https://api.example.com/v1", api_key="", model="m1")
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._print_models(cfg, cache_path=Path(tmp) / "models-cache.json")
         self.assertEqual(code, 1)
@@ -343,7 +343,7 @@ class ProviderCLITests(unittest.TestCase):
         cfg = Config(workspace=Path("."), base_url="https://api.deepseek.com/v1",
                      api_key="", model="deepseek-chat", provider="deepseek")
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：boom")), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._print_models(cfg, cache_path=Path(tmp) / "models-cache.json")
         text = out.getvalue()
@@ -371,13 +371,13 @@ class InitProviderTests(unittest.TestCase):
 
     def test_init_teleai_by_menu_number(self):
         with patch("builtins.input", side_effect=["1", "", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="sk-teleai"), \
-             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]) as fake, \
+             patch("agmind.cli._prompt_api_key", return_value="sk-teleai"), \
+             patch("agmind.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]) as fake, \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 0)
         fake.assert_called_once()
-        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        data = json.loads((self.home / ".agmind" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "teleai")
         entries = _entries(data)
         self.assertIsInstance(data["providers"], list)  # 落盘是数组
@@ -389,7 +389,7 @@ class InitProviderTests(unittest.TestCase):
         })
 
     def test_init_update_preserves_other_providers(self):
-        path = self.home / ".mini-agent" / "config.json"
+        path = self.home / ".agmind" / "config.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({
             "provider": "deepseek",
@@ -399,8 +399,8 @@ class InitProviderTests(unittest.TestCase):
             },
         }), encoding="utf-8")
         with patch("builtins.input", side_effect=["", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="sk-new"), \
-             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+             patch("agmind.cli._prompt_api_key", return_value="sk-new"), \
+             patch("agmind.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(provider_hint="teleai", home=self.home)
         self.assertEqual(code, 0)
@@ -413,15 +413,15 @@ class InitProviderTests(unittest.TestCase):
         self.assertIsInstance(data["providers"], list)  # 更新时自动迁移成数组
 
     def test_init_keeps_saved_key_on_enter(self):
-        path = self.home / ".mini-agent" / "config.json"
+        path = self.home / ".agmind" / "config.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({
             "provider": "deepseek",
             "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
         }), encoding="utf-8")
         with patch("builtins.input", side_effect=["", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value=""), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             patch("agmind.cli._prompt_api_key", return_value=""), \
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(provider_hint="deepseek", home=self.home)
         self.assertEqual(code, 0)
@@ -429,15 +429,15 @@ class InitProviderTests(unittest.TestCase):
         self.assertEqual(_entries(data)["deepseek"]["api_key"], "sk-old")  # 回车保留
 
     def test_init_dash_clears_saved_key(self):
-        path = self.home / ".mini-agent" / "config.json"
+        path = self.home / ".agmind" / "config.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({
             "provider": "deepseek",
             "providers": {"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}},
         }), encoding="utf-8")
         with patch("builtins.input", side_effect=["", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="-"), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]), \
+             patch("agmind.cli._prompt_api_key", return_value="-"), \
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat"]), \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(provider_hint="deepseek", home=self.home)
         self.assertEqual(code, 0)
@@ -446,7 +446,7 @@ class InitProviderTests(unittest.TestCase):
 
     def test_init_dash_clears_key_and_verifies_with_env_var(self):
         """- 清除落盘 Key 后，验证一步必须真的用环境变量（2026-12-13 真机反馈：之前拿空 Key 连云端必 401）。"""
-        path = self.home / ".mini-agent" / "config.json"
+        path = self.home / ".agmind" / "config.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({
             "provider": "deepseek",
@@ -454,7 +454,7 @@ class InitProviderTests(unittest.TestCase):
         }), encoding="utf-8")
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "sk-env"}, clear=False), \
              patch("builtins.input", side_effect=["", "-", ""]), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]) as fake, \
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat"]) as fake, \
              redirect_stdout(io.StringIO()) as out:
             code = cli.init_config(provider_hint="deepseek", home=self.home)
         self.assertEqual(code, 0)
@@ -467,23 +467,23 @@ class InitProviderTests(unittest.TestCase):
         """留空 Key 同样兑底环境变量（提示承诺「留空则用环境变量」就要兑现）。"""
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "sk-env"}, clear=False), \
              patch("builtins.input", side_effect=["", "", ""]), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat"]) as fake, \
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat"]) as fake, \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(provider_hint="deepseek", home=self.home)
         self.assertEqual(code, 0)
         self.assertEqual(fake.call_args.args[1], "sk-env")
-        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        data = json.loads((self.home / ".agmind" / "config.json").read_text(encoding="utf-8"))
         self.assertNotIn("api_key", _entries(data)["deepseek"])
 
     def test_init_fetch_failure_falls_back_to_preset_models(self):
         with patch("builtins.input", side_effect=["2", "", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="sk-ds"), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused")), \
+             patch("agmind.cli._prompt_api_key", return_value="sk-ds"), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：refused")), \
              redirect_stdout(io.StringIO()) as out:
             code = cli.init_config(home=self.home)  # 菜单选 2 = DeepSeek；拉取失败退回预设模型
         self.assertEqual(code, 0)
         self.assertIn("拉取失败", out.getvalue())
-        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        data = json.loads((self.home / ".agmind" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "deepseek")
         self.assertEqual(_entries(data)["deepseek"]["model"], "deepseek-chat")
 
@@ -507,14 +507,14 @@ class ProviderSwitchInteractiveTests(unittest.TestCase):
         return cfg
 
     def _read_user(self) -> dict:
-        return json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        return json.loads((self.home / ".agmind" / "config.json").read_text(encoding="utf-8"))
 
     def test_switch_configured_selects_model_and_persists(self):
         """已配置厂商：拉清单验证旧 Key → 选默认模型（回车保留当前）→ 切换并落盘。"""
         cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}})
         with patch.dict("os.environ", CLEAN_ENV, clear=False), \
              patch("builtins.input", side_effect=["2", ""]), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._provider_switch_interactive(cfg, home=self.home)
         self.assertEqual(code, 0)
@@ -531,8 +531,8 @@ class ProviderSwitchInteractiveTests(unittest.TestCase):
         cfg = self._cfg({})
         with patch.dict("os.environ", CLEAN_ENV, clear=False), \
              patch("builtins.input", side_effect=["1", "", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="sk-t"), \
-             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+             patch("agmind.cli._prompt_api_key", return_value="sk-t"), \
+             patch("agmind.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._provider_switch_interactive(cfg, home=self.home)
         self.assertEqual(code, 0)
@@ -548,20 +548,20 @@ class ProviderSwitchInteractiveTests(unittest.TestCase):
         cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "123", "model": "deepseek-chat"}}, provider="deepseek")
         with patch.dict("os.environ", CLEAN_ENV, clear=False), \
              patch("builtins.input", side_effect=["2", "n"]), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败）", code=401)), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败）", code=401)), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._provider_switch_interactive(cfg, home=self.home)
         self.assertEqual(code, 1)
         self.assertIn("旧配置鉴权失败", out.getvalue())
         self.assertIn("已取消，未改动", out.getvalue())  # 「转现场重新配置？」是 input 提示词，不进 stdout
-        self.assertFalse((self.home / ".mini-agent" / "config.json").exists())  # 什么都没写
+        self.assertFalse((self.home / ".agmind" / "config.json").exists())  # 什么都没写
 
     def test_switch_configured_network_failure_keeps_model(self):
         """网络失败但有默认模型：不卡死，沿用已配置模型直接切换。"""
         cfg = self._cfg({"deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-old", "model": "deepseek-chat"}})
         with patch.dict("os.environ", CLEAN_ENV, clear=False), \
              patch("builtins.input", side_effect=["2"]), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._provider_switch_interactive(cfg, home=self.home)
         self.assertEqual(code, 0)
@@ -579,7 +579,7 @@ class ProviderSwitchInteractiveTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("已取消，未改动", out.getvalue())
         self.assertEqual(cfg.provider, "deepseek")
-        self.assertFalse((self.home / ".mini-agent" / "config.json").exists())
+        self.assertFalse((self.home / ".agmind" / "config.json").exists())
 
 
 class ConfigValidationTests(unittest.TestCase):
@@ -603,14 +603,14 @@ class ConfigValidationTests(unittest.TestCase):
         return cfg
 
     def test_valid_config_passes_and_echoes_models(self):
-        with patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
+        with patch("agmind.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._validate_config(self._cfg())
         self.assertEqual(code, 0)
         self.assertIn("验证通过：2 个模型可用", out.getvalue())
 
     def test_missing_key_remote_refuses_without_network(self):
-        with patch("miniagent.cli.fetch_models") as fake, \
+        with patch("agmind.cli.fetch_models") as fake, \
              redirect_stdout(io.StringIO()) as out:
             code = cli._validate_config(self._cfg(api_key=""))
         self.assertEqual(code, 1)
@@ -619,7 +619,7 @@ class ConfigValidationTests(unittest.TestCase):
         fake.assert_not_called()  # 缺 Key 不用发网络请求
 
     def test_auth_failure_refuses_startup(self):
-        with patch("miniagent.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败）", code=401)), \
+        with patch("agmind.cli.fetch_models", side_effect=ProviderError("HTTP 401（鉴权失败）", code=401)), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._validate_config(self._cfg())
         self.assertEqual(code, 1)
@@ -628,7 +628,7 @@ class ConfigValidationTests(unittest.TestCase):
 
     def test_network_failure_warns_but_allows(self):
         """网络类失败不阻塞启动（可能是有意离线/本地调试），警告后放行。"""
-        with patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
+        with patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：refused", code=None)), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._validate_config(self._cfg())
         self.assertEqual(code, 0)
@@ -637,14 +637,14 @@ class ConfigValidationTests(unittest.TestCase):
     def test_local_endpoint_without_key_passes(self):
         """本地端点（Ollama）不要求 Key，直接拉清单验证。"""
         cfg = self._cfg(base_url="http://localhost:11434/v1", api_key="")
-        with patch("miniagent.cli.fetch_models", return_value=["qwen3-coder"]), \
+        with patch("agmind.cli.fetch_models", return_value=["qwen3-coder"]), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._validate_config(cfg)
         self.assertEqual(code, 0)
         self.assertIn("验证通过：1 个模型可用", out.getvalue())
 
     def test_model_not_in_list_gets_hint(self):
-        with patch("miniagent.cli.fetch_models", return_value=["other-model"]), \
+        with patch("agmind.cli.fetch_models", return_value=["other-model"]), \
              redirect_stdout(io.StringIO()) as out:
             code = cli._validate_config(self._cfg())
         self.assertEqual(code, 0)
@@ -752,11 +752,11 @@ class ModelCacheCLITests(unittest.TestCase):
         cfg = self._cfg()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "models-cache.json"
-            with patch("miniagent.cli.fetch_models", return_value=["m1", "m2"]), \
+            with patch("agmind.cli.fetch_models", return_value=["m1", "m2"]), \
                  redirect_stdout(io.StringIO()) as first:
                 cli._print_models(cfg, cache_path=path)
             self.assertIn("端点实时", first.getvalue())
-            with patch("miniagent.cli.fetch_models", side_effect=AssertionError("不应联网")), \
+            with patch("agmind.cli.fetch_models", side_effect=AssertionError("不应联网")), \
                  redirect_stdout(io.StringIO()) as second:
                 code = cli._print_models(cfg, cache_path=path)
         self.assertEqual(code, 0)
@@ -767,10 +767,10 @@ class ModelCacheCLITests(unittest.TestCase):
         cfg = self._cfg()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "models-cache.json"
-            with patch("miniagent.cli.fetch_models", return_value=["old-model"]), \
+            with patch("agmind.cli.fetch_models", return_value=["old-model"]), \
                  redirect_stdout(io.StringIO()):
                 cli._print_models(cfg, cache_path=path)
-            with patch("miniagent.cli.fetch_models", return_value=["new-model"]) as fake, \
+            with patch("agmind.cli.fetch_models", return_value=["new-model"]) as fake, \
                  redirect_stdout(io.StringIO()) as out:
                 cli._print_models(cfg, refresh=True, cache_path=path)
         fake.assert_called_once()
@@ -805,7 +805,7 @@ class ModelStatusTests(unittest.TestCase):
     def test_status_shows_chain_and_connectivity(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict("os.environ", CLEAN_ENV, clear=False), \
-             patch("miniagent.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]):
+             patch("agmind.cli.fetch_models", return_value=["deepseek-chat", "deepseek-reasoner"]):
             lines = cli._model_status_lines(self._cfg(), self._llm(),
                                             cache_path=Path(tmp) / "models-cache.json")
         text = "\n".join(lines)
@@ -820,7 +820,7 @@ class ModelStatusTests(unittest.TestCase):
     def test_status_offline_reports_failure_but_still_lists_config(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict("os.environ", CLEAN_ENV, clear=False), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：refused")):
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：refused")):
             lines = cli._model_status_lines(self._cfg(), self._llm(latency=None),
                                             cache_path=Path(tmp) / "models-cache.json")
         text = "\n".join(lines)

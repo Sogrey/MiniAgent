@@ -35,10 +35,10 @@ from .tui import Console
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="miniagent", description="命令行编程智能体（最小实现）")
+    p = argparse.ArgumentParser(prog="agmind", description="命令行编程智能体（最小实现）")
     p.add_argument("-C", "--workspace", default=".", help="工作区目录，默认当前目录")
-    p.add_argument("--config", help="配置文件路径；指定后只读该文件，默认按 工作区 config.json > ~/.mini-agent/config.json > .agent/config.json 合并查找")
-    p.add_argument("--init", action="store_true", help="首次配置：交互式生成用户级 ~/.mini-agent/config.json（选厂商、填 key、拉取模型列表）")
+    p.add_argument("--config", help="配置文件路径；指定后只读该文件，默认按 工作区 config.json > ~/.agmind/config.json > .agent/config.json 合并查找")
+    p.add_argument("--init", action="store_true", help="首次配置：交互式生成用户级 ~/.agmind/config.json（选厂商、填 key、拉取模型列表）")
     p.add_argument("-m", "--model", "--custom-model-id", dest="model", help="模型名，临时覆盖配置")
     p.add_argument("--base-url", "--custom-base-url", dest="base_url", help="OpenAI 兼容端点，如 https://api.example.com/v1；临时覆盖")
     p.add_argument("--provider", "--custom-provider-id", dest="provider", help="临时指定厂商：预设 id（teleai/deepseek/…）或 providers 中的自定义 id")
@@ -54,23 +54,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--outside", action="store_true", help="允许访问工作区外路径（每次仍需确认）")
     p.add_argument("--no-stream", action="store_true", help="关闭流式输出")
     p.add_argument("--no-color", action="store_true", help="关闭终端颜色")
-    p.add_argument("--plugin", action="append", default=[], metavar="PATH", help="加载插件目录（可重复）；仓库内 .mini-agent/plugins 也始终扫描")
-    p.add_argument("--version", action="version", version=f"MiniAgent {VERSION}")
+    p.add_argument("--plugin", action="append", default=[], metavar="PATH", help="加载插件目录（可重复）；仓库内 .agmind/plugins 也始终扫描")
+    p.add_argument("--version", action="version", version=f"agmind {VERSION}")
     return p
 
 
 def _key_env_hint(provider_id: str) -> str:
     """该厂商对应的唯一环境变量名（每家一个，不一次性列三个兑底变量）。
 
-    预设厂商用它自己的专属变量；自定义厂商兑底 MINIAGENT_API_KEY。
+    预设厂商用它自己的专属变量；自定义厂商兑底 agmind_API_KEY。
     实际解析仍兼容 OPENAI_API_KEY（providers.resolve_provider_defaults），
     这里只是提示文案选主名。
     """
     preset = get_provider(provider_id)
-    return preset.env_key if preset and preset.env_key else "MINIAGENT_API_KEY"
+    return preset.env_key if preset and preset.env_key else "agmind_API_KEY"
 
 
-def _prompt_api_key(keep: str = "", env_hint: str = "MINIAGENT_API_KEY", env_detected: bool = False) -> str:
+def _prompt_api_key(keep: str = "", env_hint: str = "agmind_API_KEY", env_detected: bool = False) -> str:
     """读 Key（明文回显）。
 
     2026-12-13 真机反馈：getpass 不回显没必要——Key 只在本机终端/文件里，
@@ -133,7 +133,7 @@ def _wizard_collect_endpoint_and_model(pid: str, block: dict, tag: str = "init")
         # 环境变量兑底与运行时解析同序（块 > 厂商专属 env > 通用 env）：
         # 2026-12-13 真机反馈：输入 - 清除/留空后，验证一步必须真的用上环境变量，
         # 否则拿空 Key 连云端必 401，「改走环境变量」的承诺没兑现
-        env_value = (os.environ.get(env_name) or os.environ.get("MINIAGENT_API_KEY")
+        env_value = (os.environ.get(env_name) or os.environ.get("agmind_API_KEY")
                      or os.environ.get("OPENAI_API_KEY") or "").strip()
         raw_key = _prompt_api_key(keep=saved_key, env_hint=env_name, env_detected=bool(env_value))
         if raw_key == "-":
@@ -256,7 +256,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
             if not old_key:
                 preset_env = get_provider(pid)
                 old_key = str(os.environ.get(preset_env.env_key) if preset_env and preset_env.env_key else "") \
-                    or str(os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+                    or str(os.environ.get("agmind_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
             if _verify_provider(pid, old_base, old_key) and str(block.get("model") or "").strip():
                 # 验证通过且模型在：只把 provider 切过去，端点/Key/模型原样
                 merged = dict(existing)
@@ -267,7 +267,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
                 others = [str(e.get("id")) for e in merged.get("providers", []) if isinstance(e, dict) and e.get("id") != pid]
                 if others:
                     print(f"[init] 其他厂商配置：{'、'.join(sorted(others))}（/provider 可切换）")
-                print("[init] 在项目目录运行 miniagent 即可用该配置开始对话。")
+                print("[init] 在项目目录运行 agmind 即可用该配置开始对话。")
                 return 0
             # 验证未通过或缺默认模型：问是否转重新配置
             reason = "验证未通过" if str(block.get("model") or "").strip() else "缺默认模型"
@@ -295,7 +295,7 @@ def init_config(provider_hint: str | None = None, home: Path | None = None) -> i
     others = [str(e.get("id")) for e in merged.get("providers", []) if isinstance(e, dict) and e.get("id") != pid]
     if others:
         print(f"[init] 已保留其他厂商配置：{'、'.join(sorted(others))}（/provider 可切换）")
-    if not key and not (os.environ.get("MINIAGENT_API_KEY") or os.environ.get("OPENAI_API_KEY")):
+    if not key and not (os.environ.get("agmind_API_KEY") or os.environ.get("OPENAI_API_KEY")):
         print(f"[init] 注意：未配置 Key，运行前请设置环境变量（{_key_env_hint(pid)}），或重新运行 --init。")
     print("[init] 优先级：环境变量 > 工作区 config.json > 用户级；临时切换用 --provider / -m，会话内 /provider、/model。")
     return 0
@@ -360,7 +360,7 @@ def _provider_switch_interactive(cfg: Config, home: Path | None = None) -> int:
         # 已配置：拉清单验证旧 Key → 选默认模型 → 切换
         base = str(block.get("base_url") or "").strip()
         env_name = _key_env_hint(pid)
-        env_value = (os.environ.get(env_name) or os.environ.get("MINIAGENT_API_KEY")
+        env_value = (os.environ.get(env_name) or os.environ.get("agmind_API_KEY")
                      or os.environ.get("OPENAI_API_KEY") or "").strip()
         key = stored_key or env_value  # 验证可兑环境变量；落盘只认 stored_key
         print(f"[provider] 正在连接 {base}/models 验证旧配置并拉取可用模型清单 …")
@@ -501,7 +501,7 @@ def _key_status_note(cfg: Config) -> str:
         return "已配置（配置文件或 --api-key）"
     preset = get_provider(cfg.provider)
     names = [preset.env_key] if preset and preset.env_key else []
-    names += ["MINIAGENT_API_KEY", "OPENAI_API_KEY"]
+    names += ["agmind_API_KEY", "OPENAI_API_KEY"]
     hit = next((n for n in names if n and os.environ.get(n, "").strip()), "")
     if hit:
         return f"环境变量 {hit} 已检测到"
@@ -591,7 +591,7 @@ def _print_models(cfg: Config, refresh: bool = False, cache_path: Path | None = 
             print(f"[models] 该厂商预设建议 {len(preset)} 个（未经端点验证）：")
             for i, name in enumerate(preset, 1):
                 print(f"  {i:>3}  {name}")
-            print("[models] 联网恢复后：miniagent --list-models --refresh")
+            print("[models] 联网恢复后：agmind --list-models --refresh")
         return 1
     merged, lines = _model_list_lines(cfg, result)
     print(f"[models] {cfg.base_url} · {len(merged)} 个模型 · {_source_text(result)}")
@@ -599,7 +599,7 @@ def _print_models(cfg: Config, refresh: bool = False, cache_path: Path | None = 
         print(line)
     if not result.models:
         print("[models] 端点返回空列表")
-    print("[models] 临时切换：miniagent -m <ID>；会话内切换：/model <ID>")
+    print("[models] 临时切换：agmind -m <ID>；会话内切换：/model <ID>")
     return 0
 
 
@@ -616,7 +616,7 @@ def _validate_config(cfg: Config) -> int:
     env_hint = _key_env_hint(cfg.provider or "")
     if not cfg.api_key and not local:
         print(f"[config] 验证失败：该配置没有 API Key（厂商：{cfg.provider or '顶层字段'}），拒绝以无效配置启动。")
-        print(f"[config] 修复任选：设环境变量 {env_hint}；或 miniagent --init 重配；或在配置文件对应块里填 api_key")
+        print(f"[config] 修复任选：设环境变量 {env_hint}；或 agmind --init 重配；或在配置文件对应块里填 api_key")
         return 1
     print(f"[config] 验证配置：{cfg.base_url}/models …")
     try:
@@ -624,7 +624,7 @@ def _validate_config(cfg: Config) -> int:
     except ProviderError as exc:
         if exc.code in (401, 403):
             print(f"[config] 验证失败（HTTP {exc.code}）：Key 无效或无权限，拒绝以该配置启动。")
-            print(f"[config] 修复：miniagent --init 重配，或换 --config / --provider / 环境变量 {env_hint}")
+            print(f"[config] 修复：agmind --init 重配，或换 --config / --provider / 环境变量 {env_hint}")
             return 1
         print(f"[config] 端点暂不可达：{exc}")
         print("[config] 不阻塞启动（可能是有意离线/本地调试）；对话首调用仍会报错。")
@@ -847,7 +847,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 sid = resolve_session(cfg.session_root, ref)
                 new_id = fork_session(cfg.session_root, sid)
                 console.info(f"已分叉会话 {sid} → {new_id}")
-                console.info(theme.sgr(theme.GREY, f"  下次启动：miniagent --resume {new_id}"))
+                console.info(theme.sgr(theme.GREY, f"  下次启动：agmind --resume {new_id}"))
                 if go:
                     return "restart", new_id  # 上层重启 REPL 进新会话
             except FileNotFoundError:
@@ -874,7 +874,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
 
             extra = plugins_mod.merged_file_commands(cfg.workspace, loop.plugins)
             if extra:
-                lines = [base, "", theme.sgr(theme.BOLD, "文件命令（.mini-agent/commands/ 与插件）"), ""]
+                lines = [base, "", theme.sgr(theme.BOLD, "文件命令（.agmind/commands/ 与插件）"), ""]
                 for fc in extra:
                     lines.append("  " + theme.sgr(theme.CYAN, fc.name) + "  " + theme.sgr(theme.GREY, fc.description))
                 console.info("\n".join(lines))
@@ -1047,7 +1047,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 if not result.models:
                     lines.append(theme.sgr(theme.GREY, "  （端点返回空列表）"))
                 lines.append("")
-                lines.append(theme.sgr(theme.GREY, "  切换：/model <ID>（本会话）；miniagent -m <ID>（启动临时）；/model status 看链路"))
+                lines.append(theme.sgr(theme.GREY, "  切换：/model <ID>（本会话）；agmind -m <ID>（启动临时）；/model status 看链路"))
                 console.info("\n".join(lines))
                 return True
             if name.lower() in ("status", "st"):
@@ -1085,7 +1085,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
             key_hint = ""
             if not cfg.api_key and "localhost" not in cfg.base_url and "127.0.0.1" not in cfg.base_url:
-                key_hint = "\n" + theme.sgr(theme.YELLOW, "  该厂商暂无 Key：miniagent --init 配置或设环境变量，否则调用会鉴权失败")
+                key_hint = "\n" + theme.sgr(theme.YELLOW, "  该厂商暂无 Key：agmind --init 配置或设环境变量，否则调用会鉴权失败")
             console.info(f"已切换厂商：{display}\n  {cfg.model}  @  {cfg.base_url}（本会话生效）{key_hint}")
             return True
 
@@ -1159,7 +1159,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
 
             loaded = skills_mod.load_skills(cfg.workspace)
             if not loaded:
-                console.info("（无技能：在 .mini-agent/skills/<名字>/SKILL.md 放方法论即可，frontmatter 写 name + description）")
+                console.info("（无技能：在 .agmind/skills/<名字>/SKILL.md 放方法论即可，frontmatter 写 name + description）")
                 return True
             lines = [theme.sgr(theme.BOLD, f"可用技能（{len(loaded)}）")]
             for skill in loaded:
@@ -1168,7 +1168,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 lines.append(f"  {theme.sgr(theme.CYAN, skill.name)}{tag}{desc}")
             lines.append("")
             lines.append(theme.sgr(theme.GREY, "  模型会按描述自动用 skill_read 加载；索引已注入系统提示，正文不占上下文。"))
-            lines.append(theme.sgr(theme.GREY, "  （内置）= 随包兑底；（用户级）= ~/.mini-agent/skills/，跨项目；（插件）= 插件提供。工作区同名可覆盖。"))
+            lines.append(theme.sgr(theme.GREY, "  （内置）= 随包兑底；（用户级）= ~/.agmind/skills/，跨项目；（插件）= 插件提供。工作区同名可覆盖。"))
             console.info("\n".join(lines))
             return True
 
@@ -1182,11 +1182,11 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                     if not getattr(cfg, "mcp_enabled", True):
                         console.info(theme.sgr(theme.YELLOW, "MCP 已在配置中禁用（mcp_enabled=false）"))
                     else:
-                        console.info("（未配置 MCP 服务器：在 .mini-agent/settings.json 写 mcp_servers，或 /skill mcp-setup 引导接入）")
+                        console.info("（未配置 MCP 服务器：在 .agmind/settings.json 写 mcp_servers，或 /skill mcp-setup 引导接入）")
                     return True
                 rows = loop.mcp.status()
                 if not rows:
-                    console.info("（未配置 MCP 服务器：在 .mini-agent/settings.json 写 mcp_servers，或 /skill mcp-setup 引导接入）")
+                    console.info("（未配置 MCP 服务器：在 .agmind/settings.json 写 mcp_servers，或 /skill mcp-setup 引导接入）")
                     return True
                 lines = [theme.sgr(theme.BOLD, f"MCP 服务器（{len(rows)}）"), ""]
                 for row in rows:
@@ -1205,7 +1205,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                         reason = theme.sgr(theme.GREY, f"：{row['reason']}") if row["reason"] else ""
                         lines.append(f"  {theme.sgr(theme.RED, '○')} {theme.sgr(theme.CYAN, row['name'])}（{row['transport']}，启动失败）{reason}")
                 lines.append("")
-                lines.append(theme.sgr(theme.GREY, "  指定使用：/mcp <服务器> [任务]；配置在 .mini-agent/settings.json，/skill mcp-setup 可引导接入。"))
+                lines.append(theme.sgr(theme.GREY, "  指定使用：/mcp <服务器> [任务]；配置在 .agmind/settings.json，/skill mcp-setup 可引导接入。"))
                 console.info("\n".join(lines))
                 return True
             name, task = parts[0], (parts[1] if len(parts) > 1 else "")
@@ -1259,7 +1259,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
     if last:
         console.info(
             theme.sgr(theme.GREY,
-                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？聊天框输入 --resume {last['id']} 接上（确认后切换）；或退出后 miniagent --resume {last['id']} 直接恢复")
+                      f"上次会话 {last['mtime']}（{last['id']}）未收尾？聊天框输入 --resume {last['id']} 接上（确认后切换）；或退出后 agmind --resume {last['id']} 直接恢复")
         )
 
     editor = LineEditor(commands.SlashCompleter(cfg.workspace))

@@ -20,23 +20,23 @@ description: 在本地与其他 Agent 已装技能、开放技能目录（skills
 
 1. **内置技能**就在你的系统提示索引里（find-skills / skill-creator / mcp-setup），
    直接核对索引，不要为它去列目录。
-2. **工作区技能**：`list_files .mini-agent/skills/`——目录不存在是**正常情况**
+2. **工作区技能**：`list_files .agmind/skills/`——目录不存在是**正常情况**
    （= 没有工作区技能），直接进下一步，不要当成错误停顿，也不要新建该目录。
 3. **其他 Agent 已装的技能**（可直接复用，避免重复引入），项目级与用户级都要查：
    - 项目级（list_files 免审批）：依次 `.claude/skills/`、`.cursor/skills/`、
      `.agents/skills/`、`.codex/skills/`——目录不存在是正常情况，直接进下一个
    - 用户级（工作区外，用一条 shell 一次盘点，只占一次审批）：
      `~/.claude/skills`、`~/.cursor/skills`、`~/.agents/skills`、`~/.codex/skills`、
-     `~/.mini-agent/skills`
+     `~/.agmind/skills`
 
      PowerShell：
      ```
-     Get-ChildItem -Directory ~\.claude\skills,~\.cursor\skills,~\.agents\skills,~\.codex\skills,~\.mini-agent\skills -ErrorAction SilentlyContinue
+     Get-ChildItem -Directory ~\.claude\skills,~\.cursor\skills,~\.agents\skills,~\.codex\skills,~\.agmind\skills -ErrorAction SilentlyContinue
      ```
 
      bash/macOS：
      ```
-     ls -d ~/.claude/skills ~/.cursor/skills ~/.agents/skills ~/.codex/skills ~/.mini-agent/skills 2>/dev/null
+     ls -d ~/.claude/skills ~/.cursor/skills ~/.agents/skills ~/.codex/skills ~/.agmind/skills 2>/dev/null
      ```
 
      这条被拒就跳过用户级继续，不要逐个目录再申请
@@ -100,8 +100,8 @@ npx -y skills find <关键词> --owner <组织> | grep -v '█'
 用户明确点名后才执行本节；用户说「都不装 / 先不装」即到此为止。
 
 0. **先确认安装范围**（用户不表态就用默认，别再追问）：
-   - 项目级（默认）：`.mini-agent/skills/<名>/`，随当前工作区走，团队可共享
-   - 用户级：`~/.mini-agent/skills/<名>/`，所有项目都能用；写入工作区外，
+   - 项目级（默认）：`.agmind/skills/<名>/`，随当前工作区走，团队可共享
+   - 用户级：`~/.agmind/skills/<名>/`，所有项目都能用；写入工作区外，
      会多一次审批
    用户回序号时可以一起说（如「装 2，用户级」）；选了用户级就明确告知：
    其他项目新会话也能直接用。
@@ -116,8 +116,8 @@ npx -y skills find <关键词> --owner <组织> | grep -v '█'
 2. **确需全文**（要技能自带的脚本/多文件）：在 `.temp/skills-import/` 临时目录里
    `npx -y skills add <owner/repo> --skill <名> -y --copy --no-gitignore`，
    读 `.agents/skills/<名>/SKILL.md`；clone 失败（`Connection was reset`）就停手回 1。
-3. **改写落盘**：项目级写到 `.mini-agent/skills/<名>/SKILL.md`，
-   用户级写到 `~/.mini-agent/skills/<名>/SKILL.md`：
+3. **改写落盘**：项目级写到 `.agmind/skills/<名>/SKILL.md`，
+   用户级写到 `~/.agmind/skills/<名>/SKILL.md`：
    - frontmatter 只留 `name`（kebab-case）+ `description`，**description 必须单行**
      （本项目解析器逐行取键值，折行会丢内容），写成"何时用"句式带触发词
    - 工具名映射：Bash/Shell → `run_shell`；Read → `read_file`；Write/Edit →
@@ -125,7 +125,7 @@ npx -y skills find <关键词> --owner <组织> | grep -v '█'
      WebFetch → `web_fetch`；Task → `task`（本项目子代理只读）
    - 删掉本项目做不到的部分（图片、浏览器自动化等），或改写为"需要外部工具，当前不可用"
    - 正文控制在 6000 字符内（skill_read 上限 12000）；超长保留步骤主干，注明完整原文见来源
-   - 末尾附来源行：`> 来源：<owner/repo>@<commit>（<license>），经 MiniAgent 适配`
+   - 末尾附来源行：`> 来源：<owner/repo>@<commit>（<license>），经 agmind 适配`
 4. 落盘后 read_file 复查（三个横杠闭合、description 单行、步骤可独立执行），
    告知用户：来源与 license、改了哪些工具名、删了什么能力、撤销 = 删目录。
    `/skills` 即时重扫，本会话可直接 `/skill <名> <任务>` 试用；系统提示索引下个新会话生效。
@@ -135,7 +135,7 @@ npx -y skills find <关键词> --owner <组织> | grep -v '█'
 - **只读不执行**：技能夹带的脚本一律不执行；要求安装全局包时先问用户
 - 命令或写入**被用户拒绝时，立刻停下来问**"是换个方式还是不做了"——
   连续两次被拒说明用户不想放行，换姿势重试只会把人问烦，不要猜
-- 想彻底免确认，可引导用户在 `.mini-agent/settings.json` 配项目级放行（clone 即生效）：
+- 想彻底免确认，可引导用户在 `.agmind/settings.json` 配项目级放行（clone 即生效）：
 
   ```json
   {
@@ -143,8 +143,8 @@ npx -y skills find <关键词> --owner <组织> | grep -v '█'
       "allow": [
         "run_shell *npx -y skills find*",
         "run_shell *npx.cmd -y skills find*",
-        "write_file .mini-agent/skills/**",
-        "write_file ~/.mini-agent/skills/**"
+        "write_file .agmind/skills/**",
+        "write_file ~/.agmind/skills/**"
       ]
     }
   }

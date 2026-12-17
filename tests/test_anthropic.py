@@ -14,8 +14,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from miniagent.config import Config
-from miniagent.llm import (
+from agmind.config import Config
+from agmind.llm import (
     ANTHROPIC_DEFAULT_MAX_TOKENS,
     ANTHROPIC_VERSION,
     FallbackTarget,
@@ -25,7 +25,7 @@ from miniagent.llm import (
     to_anthropic_messages,
     to_anthropic_tools,
 )
-from miniagent.providers import fetch_models
+from agmind.providers import fetch_models
 
 OPENAI_SCHEMA = {
     "type": "function",
@@ -305,7 +305,7 @@ class ConfigChainTests(unittest.TestCase):
         self.assertEqual(targets[0]["compatibility"], "openai")
 
     def test_parser_accepts_anthropic(self):
-        from miniagent import cli
+        from agmind import cli
 
         args = cli.build_parser().parse_args(["--compatibility", "anthropic"])
         self.assertEqual(args.compatibility, "anthropic")
@@ -332,7 +332,7 @@ class ConfigChainTests(unittest.TestCase):
             captured["headers"] = dict(req.header_items())
             return _FakeResp(payload)
 
-        with patch("miniagent.providers.urllib.request.urlopen", side_effect=fake_urlopen):
+        with patch("agmind.providers.urllib.request.urlopen", side_effect=fake_urlopen):
             models = fetch_models("https://api.anthropic.com/v1", "sk-a", compatibility="anthropic")
         self.assertEqual(models, ["claude-sonnet-4-5"])
         headers = {k.lower(): v for k, v in captured["headers"].items()}

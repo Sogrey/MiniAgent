@@ -1,4 +1,4 @@
-# MiniAgent 开发交接文档（DEV-STATUS）
+# agmind 开发交接文档（DEV-STATUS）
 
 > **新对话/新智能体接手入口：先读本文，再按需深入。**
 > 更新约定：每次发版或阶段性收尾后更新本文（对话开场那句"先读 DEV-STATUS.md"就指它）。
@@ -25,13 +25,13 @@ roadmap「开发计划：模型厂商配置后续」。
 
 ## 仓库与运行
 
-- 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`
-- 远程：github.com/Sogrey/MiniAgent（main 稳定 + dev 工作分支，tag 至 v0.6.15）
+- 本地：`F:\AIWork\CursorAgent的任务编排\agmind`
+- 远程：github.com/Sogrey/agmind（main 稳定 + dev 工作分支，tag 至 v0.6.15）
 - 质量基线：470 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
-- 跑起来：`python -m miniagent -C <工作区>`；首次配置 `python -m miniagent --init`
-  （选厂商 → 填 Key → 拉模型清单，写用户级 `~/.mini-agent/config.json`，任意目录可启动）；
+- 跑起来：`python -m agmind -C <工作区>`；首次配置 `python -m agmind --init`
+  （选厂商 → 填 Key → 拉模型清单，写用户级 `~/.agmind/config.json`，任意目录可启动）；
   临时切厂商/模型：`--provider <id>`、`-m <模型>`、`--list-models`；项目配置仍是工作区
   `config.json`，样例 `config.example.json`
 - 评测（需真实 API）：`python -m evals.run`
@@ -54,8 +54,8 @@ roadmap「开发计划：模型厂商配置后续」。
 
 ### 发版 SOP（每次发版完整走一遍）
 
-1. 版本号**三处同步**：`miniagent/__init__.py` 的 `__version__`、`pyproject.toml` 的
-   `version`、`miniagent/mcp.py` 的 `CLIENT_INFO.version`（历史上漏过两次，别信任单处）
+1. 版本号**三处同步**：`agmind/__init__.py` 的 `__version__`、`pyproject.toml` 的
+   `version`、`agmind/mcp.py` 的 `CLIENT_INFO.version`（历史上漏过两次，别信任单处）
 2. docs 三件套同步：README.md（badge 数字 + 更新日志新增段）、docs/status.md
    （基准版本头部 + 已交付段 + 质量基线数字）、docs/roadmap.md（里程碑表加行）
 3. README 更新日志先写中文版；英文版 README.en.md 只同步当版新增段，不回译历史
@@ -64,7 +64,7 @@ roadmap「开发计划：模型厂商配置后续」。
 6. `git checkout main && git merge dev && git push origin main --tags && git checkout dev && git push origin dev`
    ——**main --tags 与 dev 必须同一次推齐，两边一个都不许漏**（本地攒的提交在此刻
    才上远端；这是常规发版的唯一推送窗口）
-7. 发版后真机冒烟（python -m miniagent 跑一圈核心路径）
+7. 发版后真机冒烟（python -m agmind 跑一圈核心路径）
 8. **纯文档改动不发版**：只有 docs/README 变更时攒着，随下个功能版一起走
 
 ### 测试纪律
@@ -99,7 +99,7 @@ roadmap「开发计划：模型厂商配置后续」。
    写文案时要预设这种情况（/--resume 的四形态识别就是这么来的）
 6. 二次确认惯例：破坏性切换/回滚用 `input("确认…？[y]是 / [n]否：")`，
    回车默认确认；CLI 显式传参路径不需要确认
-7. **配置按字段合并、用户级打底**（打包 A 阶段）：用户级 `~/.mini-agent/config.json`
+7. **配置按字段合并、用户级打底**（打包 A 阶段）：用户级 `~/.agmind/config.json`
    低于工作区 `config.json`，但高于旧 `.agent` 回退；`--config` 显式路径不叠加
    （所见即所得）；用户级目录与用户级技能同根，别再造第二个近义目录
 8. **厂商配置三原则**（v0.6.6）：① 预设只是兑底——`providers` 数组里同 id 条目可全量覆盖预设
@@ -121,7 +121,7 @@ roadmap「开发计划：模型厂商配置后续」。
 - **_render 类方法插入位置**：在渲染函数中间插新方法会把尾部 return 挤成死代码
   （editor.py 踩过，TypeError 而非语法错误，测试当场抓住）
 - **pyproject.toml 改版本**用 PowerShell -replace 全量替换，别手编（BOM 会咬人）
-- **测试碰用户级配置**：`Config.load` 不传 `user_home` 会读真机 `~/.mini-agent/config.json`，
+- **测试碰用户级配置**：`Config.load` 不传 `user_home` 会读真机 `~/.agmind/config.json`，
   断言会被本机配置污染；单测一律注入临时 home（既有用例已固化）
 - **默认 Stop 钩子在本仓库恒超时放行**：tests/ 存在 → 默认钩子注入全量测试拦截，
   但 418 例要跑 ~36s，超过钩子 30s 超时上限 → 每次发版收尾都打印
@@ -173,7 +173,7 @@ roadmap「开发计划：模型厂商配置后续」。
   CI 已验证双绿（main 54148cd / dev 8f5fb44，GitHub Actions runs 查证，发版后当日）；
   tools/release.py 的 MODULE_DESC 同步了 llm/providers/subagent/cli/tui 描述
 - **v0.6.13 已发（2026-12-16）**：厂商配置 A 批三件——/model status（链路/
-  延迟/连通性/Key 来源一屏）、模型清单缓存（~/.mini-agent/models-cache.json，
+  延迟/连通性/Key 来源一屏）、模型清单缓存（~/.agmind/models-cache.json，
   24h + --refresh 强拉 + 失败退回）、审查模型分工（review_model，review 子代理
   独立客户端、不可用回落主模型）；测试 427 → 446 全绿，真机冒烟
   --list-models / --refresh / 缓存命中 / status 已过；随版同批推齐 main+tag+dev
@@ -184,10 +184,10 @@ roadmap「开发计划：模型厂商配置后续」。
 - **下一步候选**：① 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；
   ② OpenClaw 配置导入（需一份真实 openclaw.json 样例）；③ 真机继续观察三类子代理
   选择准确性与状态栏手感（窄窗口/WT 深浅色）+ anthropic 真机冒烟（有 key 时）；
-  ④ B 阶段 PyPI（命名已定稿 codemist，可启动）；⑤ worktree 并行（前置：可写子代理，未排期）；
+  ④ B 阶段 PyPI（命名已定稿 agmind，可启动）；⑤ worktree 并行（前置：可写子代理，未排期）；
   ⑥ 按真机反馈继续攒批
-- **打包分发**：A 阶段已交付；**发行名定稿 `codemist`（2026-12-17 表单实测登记成功，
-  命令名仍 miniagent；正式站 pending publisher 已配：codemist / Sogrey / MiniAgent /
+- **打包分发**：A 阶段已交付；**发行名定稿 `agmind`（2026-12-17 表单实测登记成功，
+  命令名仍 agmind；正式站 pending publisher 已配：agmind / Sogrey / agmind /
   release.yml / pypi）**；命名劫难史与 PyPI 实际拦截规则（norm 归一化等价即拒，
   API 404 ≠ 可注册）详见 roadmap 命名史一节；pyproject 元数据与 release.yml 已同步
   （name / readme / license MIT / classifiers / urls / keywords，发版流水线

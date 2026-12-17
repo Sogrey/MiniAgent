@@ -23,7 +23,7 @@ from .llm import LLMClient, LLMError, LLMResponse
 from .policy import Decision, Policy
 from .session import Session
 
-SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的编程智能体。
+SYSTEM_TEMPLATE = """你是 agmind，一个在用户本地终端中工作的编程智能体。
 
 # 工作方式
 - 先调查后动手：先读相关文件、搜索符号、确认现状，再修改。不要凭想象猜代码。
@@ -50,7 +50,7 @@ SYSTEM_TEMPLATE = """你是 MiniAgent，一个在用户本地终端中工作的�
 # 记忆
 - 值得跨对话记住的结论（关键决策、踩坑、用户偏好）用 memory_append 追加，新对话会自动带上；闲聊、临时状态、代码里能直接看到的事实不要记。
 - 不确定之前是否约定过什么时，先 memory_read 查长期记忆与近期会话记录。
-- 中间产物（草稿、临时脚本、下载物）放 .mini-agent/tmp/，不要散落在项目里。
+- 中间产物（草稿、临时脚本、下载物）放 .agmind/tmp/，不要散落在项目里。
 
 # 输出
 - 用中文回答；代码、路径、命令、标识符保持原文。

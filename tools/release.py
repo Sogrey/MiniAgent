@@ -27,8 +27,8 @@ GREEN_MARKER = ROOT / ".temp" / "release-green.json"  # 测试全绿指纹（.te
 # 版本号三处：文件 → (提取正则, 替换模板)
 VERSION_PATTERNS = {
     "pyproject.toml": (re.compile(r'version = "([^"]+)"'), 'version = "{}"'),
-    "miniagent/__init__.py": (re.compile(r'__version__ = "([^"]+)"'), '__version__ = "{}"'),
-    "miniagent/mcp.py": (re.compile(r'"version": "([^"]+)"'), '"version": "{}"'),
+    "agmind/__init__.py": (re.compile(r'__version__ = "([^"]+)"'), '__version__ = "{}"'),
+    "agmind/mcp.py": (re.compile(r'"version": "([^"]+)"'), '"version": "{}"'),
 }
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
@@ -63,9 +63,9 @@ MODULE_DESC = {
     "subagent.py": "子代理（explore/review/research 三角色、白名单工具、轮数预算、审查模型分工）",
     "websearch.py": "网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）",
     "highlight.py": "代码块语法高亮（py/js/ts/json/bash）",
-    "filecommands.py": ".mini-agent/commands 文件命令加载",
+    "filecommands.py": ".agmind/commands 文件命令加载",
     "__init__.py": "包入口（版本号单一来源之一）",
-    "__main__.py": "python -m miniagent 入口",
+    "__main__.py": "python -m agmind 入口",
 }
 
 
@@ -202,9 +202,9 @@ def runner_counts(root: Path = ROOT) -> tuple[int, dict[str, int]]:
 
 def module_table(root: Path = ROOT) -> str:
     """生成 status.md 模块行数表整块文本（描述映射固化，可粘贴，不手工拼）。"""
-    lines = ["miniagent/"]
+    lines = ["agmind/"]
     unknown = []
-    for path in sorted((root / "miniagent").glob("*.py"), key=lambda p: -len(p.read_text(encoding="utf-8").splitlines())):
+    for path in sorted((root / "agmind").glob("*.py"), key=lambda p: -len(p.read_text(encoding="utf-8").splitlines())):
         name = path.name
         count = len(path.read_text(encoding="utf-8").splitlines())
         desc = MODULE_DESC.get(name)
@@ -219,10 +219,10 @@ def module_table(root: Path = ROOT) -> str:
 
 
 def code_fingerprint(root: Path = ROOT) -> str:
-    """代码内容指纹：miniagent/tests/evals 全部 .py + pyproject——
+    """代码内容指纹：agmind/tests/evals 全部 .py + pyproject——
     tag/push 判断「自上次全绿后代码是否变过」，变了才重跑测试。"""
     h = hashlib.sha256()
-    for base in ("miniagent", "tests", "evals"):
+    for base in ("agmind", "tests", "evals"):
         for p in sorted((root / base).rglob("*.py")):
             if "__pycache__" in p.parts:
                 continue
@@ -430,12 +430,12 @@ def push(root: Path = ROOT, version: str = "", force_tests: bool = False) -> int
     if failed:
         print("\n[push] 推送结果不一致：检查网络/权限后重跑 --push（幂等，已上去的不会重复）。")
         return 1
-    print(f"\n[push] v{version} 发版推送完成并已验证远端。发版后冒烟：python -m miniagent --version / --list-models 真实端点。")
+    print(f"\n[push] v{version} 发版推送完成并已验证远端。发版后冒烟：python -m agmind --version / --list-models 真实端点。")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="MiniAgent 发版半自动脚本（方案 A）")
+    parser = argparse.ArgumentParser(description="agmind 发版半自动脚本（方案 A）")
     parser.add_argument("--check", action="store_true", help="只读体检：分支/工作区/版本一致/分叉；--with-tests 附带测试")
     parser.add_argument("--with-tests", action="store_true", help="--check 时附带跑全量测试")
     parser.add_argument("--bump", metavar="X.Y.Z", help="版本号三处同步 + 测试 + 打印基线数字")
