@@ -1038,7 +1038,7 @@ class SubagentTests(unittest.TestCase):
     def test_schemas_filter(self):
         schemas = tools.schemas({"read_file", "grep"})
         self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
-        self.assertEqual(len(tools.schemas()), 14)  # 11 老工具 + task + skill_read + web_search
+        self.assertEqual(len(tools.schemas()), 15)  # 11 老工具 + task + skill_read + web_search + merge_worktree（v0.9.0）
 
     def test_unknown_agent_type_rejected(self):
         from agmind import subagent as sa
@@ -1133,7 +1133,7 @@ class SubagentTests(unittest.TestCase):
         self.assertFalse((self.env.workspace / "hacked2.txt").exists())
 
     def test_research_whitelist_and_task_schema(self):
-        """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research。"""
+        """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research/write。"""
         from agmind.subagent import EXPLORE_TOOLS, RESEARCH_TOOLS
 
         self.assertIn("web_search", RESEARCH_TOOLS)
@@ -1142,7 +1142,7 @@ class SubagentTests(unittest.TestCase):
         schema = next(s for s in tools.schemas() if s["function"]["name"] == "task")
         self.assertEqual(
             schema["function"]["parameters"]["properties"]["agent_type"]["enum"],
-            ["explore", "review", "research"],
+            ["explore", "review", "research", "write"],
         )
 
     def test_research_subagent_searches_web(self):
@@ -1430,7 +1430,7 @@ class SkillReadToolTests(unittest.TestCase):
     def test_tool_registered_in_schemas(self):
         names = [s["function"]["name"] for s in tools.schemas()]
         self.assertIn("skill_read", names)
-        self.assertEqual(len(tools.schemas()), 14)  # 12 + skill_read + web_search
+        self.assertEqual(len(tools.schemas()), 15)  # 12 + skill_read + web_search + merge_worktree（v0.9.0）
 
     def test_read_class_no_approval(self):
         decision = self.env.policy.check("skill_read", {"name": "deploy"})
@@ -1527,6 +1527,111 @@ class ToolExecHookTests(unittest.TestCase):
         ], SilentConsole())
         answer = loop.run("读一下")  # 无 tool_exec 属性：getattr 兜底，不炸
         self.assertIn("完成", answer)
+
+
+class ToolDiffHookTests(unittest.TestCase):
+    """彩色 diff 视图（v0.9.0）：edit/write 的统一 diff 只走展示层。
+
+    铁律：diff 进 meta → 终端可选钩子 tool_diff；进模型上下文的工具正文不变
+    （上下文零膨胀）。无该钩子的控制台（SilentConsole / 管道模式）不受影响。
+    """
+
+    class DiffConsole(SilentConsole):
+        def __init__(self):
+            self.diffs = []
+
+        def tool_diff(self, diff):
+            self.diffs.append(diff)
+
+    def setUp(self) -> None:
+        self.env = Env()
+
+    def tearDown(self) -> None:
+        self.env.close()
+
+    def _loop(self, script, console):
+        return AgentLoop(
+            self.env.cfg, FakeLLM(script), self.env.session,
+            Approver(auto=True, console=SilentConsole()), console,
+        )
+
+    def test_unified_diff_helper_shapes_and_truncation(self):
+        from agmind.tools import DIFF_MAX_LINES, _unified_diff
+
+        # 新建文件：全 + 行
+        d = _unified_diff("", "a = 1\nb = 2\n", "new.py")
+        self.assertIn("--- a/new.py", d)
+        self.assertIn("+++ b/new.py", d)
+        self.assertIn("@@ -0,0 +1,2 @@", d)
+        self.assertIn("+a = 1", d)
+        # 修改：两侧都在
+        d = _unified_diff("x = 1\n", "x = 2\n", "a.py")
+        self.assertIn("-x = 1", d)
+        self.assertIn("+x = 2", d)
+        # 超限截断：保头 + 标注总行数
+        d = _unified_diff("", "\n".join(f"v = {i}" for i in range(100)), "big.py")
+        self.assertEqual(len(d.splitlines()), DIFF_MAX_LINES + 1)
+        self.assertIn("已截断", d)
+
+    def test_edit_file_delivers_diff_not_in_context(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        console = self.DiffConsole()
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"tool": ("edit_file", {"path": "a.py", "old_string": "1", "new_string": "2"})},
+            {"text": "done"},
+        ], console)
+        loop.run("改一下")
+        self.assertEqual(len(console.diffs), 1)
+        self.assertIn("@@", console.diffs[0])
+        self.assertIn("-x = 1", console.diffs[0])
+        self.assertIn("+x = 2", console.diffs[0])
+        # 模型上下文的工具正文不含 diff（零膨胀）
+        tool_msgs = [m["content"] for m in loop.messages if m.get("role") == "tool"]
+        self.assertFalse(any("@@" in t for t in tool_msgs), tool_msgs)
+
+    def test_write_file_diff_new_and_overwrite(self):
+        console = self.DiffConsole()
+        loop = self._loop([
+            {"tool": ("write_file", {"path": "fresh.py", "content": "a = 1\n"})},
+            {"text": "done"},
+        ], console)
+        loop.run("新建")
+        self.assertEqual(len(console.diffs), 1)
+        self.assertIn("@@ -0,0 +1 @@", console.diffs[0])
+        self.assertIn("+a = 1", console.diffs[0])
+
+        (self.env.workspace / "over.py").write_text("OLD = 1\n", encoding="utf-8")
+        console2 = self.DiffConsole()
+        loop2 = self._loop([
+            {"tool": ("write_file", {"path": "over.py", "content": "NEW = 2\n"})},
+            {"text": "done"},
+        ], console2)
+        loop2.run("覆盖")
+        self.assertEqual(len(console2.diffs), 1)
+        self.assertIn("-OLD = 1", console2.diffs[0])
+        self.assertIn("+NEW = 2", console2.diffs[0])
+
+    def test_read_tools_do_not_fire_diff(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        console = self.DiffConsole()
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"text": "done"},
+        ], console)
+        loop.run("读一下")
+        self.assertEqual(console.diffs, [])
+
+    def test_console_without_hook_is_untouched(self):
+        (self.env.workspace / "a.py").write_text("x = 1\n", encoding="utf-8")
+        loop = self._loop([
+            {"tool": ("read_file", {"path": "a.py"})},
+            {"tool": ("edit_file", {"path": "a.py", "old_string": "1", "new_string": "2"})},
+            {"text": "done"},
+        ], SilentConsole())
+        answer = loop.run("改一下")  # 无 tool_diff 属性：getattr 兜底，不炸
+        self.assertIn("done", answer)
+        self.assertEqual((self.env.workspace / "a.py").read_text(encoding="utf-8"), "x = 2\n")
 
 
 class ProjectPermissionTests(unittest.TestCase):

@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agmind import commands, editor, highlight, markdown, theme
-from agmind.tui import Console
+from agmind.tui import Console, DIFF_MAX_LINES
 
 
 class HighlightTests(unittest.TestCase):
@@ -38,6 +38,34 @@ class HighlightTests(unittest.TestCase):
         self.assertEqual(styles.get('"model"'), theme.CYAN)
         self.assertEqual(styles.get('"qwen"'), theme.GREEN)
         self.assertEqual(styles.get("3"), theme.YELLOW)
+
+    def test_diff_line_styles(self):
+        """unified diff 行级语义着色：+绿 / -红 / @@青 / 文件头加粗 / 元信息灰 / 上下文原色。"""
+        cases = [
+            ("+ added line", theme.GREEN),
+            ("- removed line", theme.RED),
+            ("@@ -1,2 +1,3 @@", theme.CYAN),
+            ("--- a/src/x.py", theme.BOLD + theme.RED),
+            ("+++ b/src/x.py", theme.BOLD + theme.GREEN),
+            ("diff --git a/x b/y", theme.GREY),
+            ("index 1a2b3c..4d5e6f 100644", theme.GREY),
+            ("\\ No newline at end of file", theme.GREY),
+        ]
+        for line, style in cases:
+            tokens = highlight.highlight_line(line, "diff")
+            matches = [s for t, s in tokens if t == line]
+            self.assertEqual(matches, [style], line)
+        # 上下文行不着色
+        self.assertEqual(
+            highlight.highlight_line("    context = 1", "diff"),
+            [("    context = 1", ())],
+        )
+
+    def test_diff_family_aliases(self):
+        self.assertTrue(highlight.supports("diff"))
+        self.assertTrue(highlight.supports("patch"))
+        self.assertEqual(highlight.family("udiff"), "diff")
+        self.assertFalse(highlight.supports("sql"))
 
 
 class ConsoleTests(unittest.TestCase):
@@ -191,6 +219,88 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("r-b", branches[1])
         self.assertIn("r-c", branches[2])
 
+    def _run_tools_with_diffs(self, events) -> str:
+        """events: [(call_name, desc), (result_ok, summary), (DIFF, text), ...]；
+        结果与 diff 交错回放（loop 的真实顺序），text_end 触发 flush。"""
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        with redirect_stdout(buffer):
+            for event in events:
+                if event[0] == "DIFF":
+                    console.tool_diff(event[1])
+                elif isinstance(event[0], str):
+                    console.tool_call(event[0], event[1])
+                else:
+                    console.tool_result(event[0], event[1])
+            console.text_end()
+        return buffer.getvalue()
+
+    SAMPLE_DIFF = "--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,2 @@\n-old line\n+new line"
+
+    def test_tool_diff_renders_under_tree_node(self):
+        """单次 edit：彩色 diff 块跟在树节点之后，顺序不乱（颜色另行在 highlight 用例验证）。"""
+        out = self._run_tools_with_diffs([
+            ("edit_file", "edit_file  x.py"),
+            (True, "已修改 x.py：替换 1 处"),
+            ("DIFF", self.SAMPLE_DIFF),
+        ])
+        self.assertIn("● Edit", out)
+        self.assertIn("+new line", out)
+        self.assertIn("-old line", out)
+        self.assertIn("@@ -1,2 +1,2 @@", out)
+        # 顺序：树头 → 结果行 → diff 块（块行带 │ 水槽前缀）
+        lines = out.splitlines()
+        head_idx = next(i for i, ln in enumerate(lines) if "● Edit" in ln)
+        diff_idx = next(i for i, ln in enumerate(lines) if "│" in ln and "+new line" in ln)
+        self.assertGreater(diff_idx, head_idx)
+        self.assertTrue(any("已修改" in ln for ln in lines[head_idx:diff_idx]))
+
+    def test_tool_diff_attaches_per_result_in_batch(self):
+        """批量同工具：两次 edit 的 diff 各自挂自己的节点（FIFO 结果 + 紧跟 diff）。"""
+        out = self._run_tools_with_diffs([
+            ("edit_file", "edit_file  a.py"),
+            ("edit_file", "edit_file  b.py"),
+            (True, "改了 a"),
+            ("DIFF", "+++ b/a.py\n@@ -1 +1 @@\n+a-diff"),
+            (True, "改了 b"),
+            ("DIFF", "+++ b/b.py\n@@ -2 +2 @@\n+b-diff"),
+        ])
+        self.assertIn("× 2", out)
+        self.assertIn("+a-diff", out)
+        self.assertIn("+b-diff", out)
+        # 各自配对：a 的 diff 在 b 的结果行之前，b 的 diff 在最后
+        lines = out.splitlines()
+        a_idx = next(i for i, ln in enumerate(lines) if "a-diff" in ln)
+        b_result = next(i for i, ln in enumerate(lines) if "改了 b" in ln)
+        b_idx = next(i for i, ln in enumerate(lines) if "b-diff" in ln)
+        self.assertLess(a_idx, b_result)
+        self.assertGreater(b_idx, b_result)
+
+    def test_tool_diff_bounded_lines(self):
+        """超长 diff 截断到上限并标注省略行数，不刷屏。"""
+        long_diff = "\n".join(f"+ line {i}" for i in range(80))
+        out = self._run_tools_with_diffs([
+            ("write_file", "write_file  big.py"),
+            (True, "已覆盖 big.py"),
+            ("DIFF", long_diff),
+        ])
+        self.assertIn("…（另", out)
+        gutter_lines = [ln for ln in out.splitlines() if ln.lstrip().startswith("│")]
+        self.assertEqual(len(gutter_lines), DIFF_MAX_LINES + 1)  # 截断提示行占一行
+
+    def test_tool_diff_standalone_when_batch_already_flushed(self):
+        """缓冲已被中途冲刷（如 info 输出触发 flush）：diff 孤立打印，紧跟其后不丢。"""
+        buffer = io.StringIO()
+        console = Console(color=False, footer=False)
+        with redirect_stdout(buffer):
+            console.tool_call("edit_file", "edit_file  x.py")
+            console.tool_result(True, "已修改")
+            console.info("中途一条提示")  # info 触发 _flush_pending
+            console.tool_diff(self.SAMPLE_DIFF)
+        out = buffer.getvalue()
+        self.assertIn("● Edit", out)
+        self.assertIn("+new line", out)
+
 
 class WidthTests(unittest.TestCase):
     def test_cjk_counts_two_columns(self):
@@ -264,6 +374,16 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("def f():", out)
         self.assertIn("    return 1", out)
         self.assertIn("python", out)
+
+    def test_diff_code_block_renders(self):
+        """```diff 围栏：块头标 diff，正文行原样进高亮管线（着色由 highlight 家族负责）。"""
+        out = "\n".join(self.render("```diff\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-old\n+new\n```\n"))
+        self.assertIn("┌─ diff", out)
+        self.assertIn("--- a/x.py", out)
+        self.assertIn("@@ -1 +1 @@", out)
+        self.assertIn("-old", out)
+        self.assertIn("+new", out)
+        self.assertNotIn("```", out)
 
     def test_table_separator_is_dropped(self):
         out = self.render("| a | b |\n|---|---|\n| 1 | 2 |\n")

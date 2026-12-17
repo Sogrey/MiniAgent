@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from . import theme
+from . import highlight, theme
 from .markdown import MarkdownRenderer
 
 TOOL_LABELS = {
@@ -28,6 +28,7 @@ TOOL_LABELS = {
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 THINK_SHOW_LIMIT = 2_000  # 思考正文直显上限（字符），超出部分省略并提示
 STATUS_MIN_ROWS = 10  # 终端太矮（<10 行）不启用固定状态栏，避免挤压正文
+DIFF_MAX_LINES = 40  # 工具树节点下彩色 diff 视图的行数上限（展示层双保险，工具层已截断）
 
 
 def compose_status(left: str, right: str, width: int) -> str:
@@ -240,8 +241,9 @@ class Console:
         # 执行期转圈：TTY 下耗时工具原地显示“执行中… X.Xs”（真机反馈：不能长时间无输出）
         self._exec_thread: threading.Thread | None = None
         self._exec_stop: threading.Event | None = None
-        # 连续同工具调用折叠缓冲：[(name, desc, ok, summary|None)]，summary=None 表示结果未回填
-        self._pending: list[tuple[str, str, bool, str | None]] = []
+        # 连续同工具调用折叠缓冲：[(name, desc, ok, summary|None, diff|None)]，summary=None 表示
+        # 结果未回填；diff 为 v0.9.0 彩色 diff 视图（edit/write），随节点一起渲染
+        self._pending: list[tuple[str, str, bool, str | None, str | None]] = []
         self._pending_kind = ""  # 缓冲里的工具名（空 = 无缓冲）
         try:
             self._tty = bool(sys.stdout.isatty())
@@ -341,7 +343,7 @@ class Console:
             self._flush_pending()
         self._pending_kind = name
         rest = desc[len(name):].strip() if desc.startswith(name) else desc.strip()
-        self._pending.append((name, rest, True, None))
+        self._pending.append((name, rest, True, None, None))
         self._last_kind = "tool"
 
     def tool_result(self, ok: bool, summary: str) -> None:
@@ -352,13 +354,45 @@ class Console:
         # 按 FIFO 回填最早一条未回填项：并行调用是“全部 tool_call 先到、结果后到”，
         # 逐条对号入座，之前只回填末条导致前面的记录只剩一个勾（真机踩坑）
         if self._pending and self._pending_kind:
-            for i, (name, rest, _ok, res) in enumerate(self._pending):
+            for i, (name, rest, _ok, res, diff) in enumerate(self._pending):
                 if res is None:
-                    self._pending[i] = (name, rest, ok, text)
+                    self._pending[i] = (name, rest, ok, text, diff)
                     return
         body = theme.sgr(theme.DIM if ok else theme.RED, text)
         print("  " + theme.sgr(theme.GREY, "└") + " " + body)
         self._last_kind = "tool"
+
+    def tool_diff(self, diff: str) -> None:
+        """彩色 diff 视图（v0.9.0）：edit/write 的统一 diff 即时着色展示。
+
+        绑定到工具树上最近一个已回填但还没挂 diff 的节点（loop 按结果序递送，
+        FIFO 回填后紧跟 diff，配对不会错）；节点已随缓冲刷出（钩子提示等
+        中途冲刷）时孤立打印，顺序仍紧跟其后不乱。
+        """
+        self._stop_exec()
+        text = (diff or "").strip("\n")
+        if not text:
+            return
+        for i in range(len(self._pending) - 1, -1, -1):
+            name, rest, ok, summary, existing = self._pending[i]
+            if summary is not None and existing is None:
+                self._pending[i] = (name, rest, ok, summary, text)
+                return
+        self._print_diff_block(text)
+
+    def _print_diff_block(self, diff: str) -> None:
+        """按 unified diff 行级语义着色（+绿 / -红 / @@青 / 文件头加粗），带行数与宽度护栏。"""
+        lines = diff.splitlines()
+        if len(lines) > DIFF_MAX_LINES:
+            lines = lines[:DIFF_MAX_LINES] + [f"…（另 {len(lines) - DIFF_MAX_LINES} 行）"]
+        room = self.width - 6
+        for line in lines:
+            if theme.display_width(line) > room:
+                line = theme.truncate(line, room)
+            print(
+                theme.sgr(theme.GREY, "  │ ") + theme.paint(highlight.highlight_line(line, "diff")),
+                flush=True,
+            )
 
     def _flush_pending(self) -> None:
         """把连续同工具调用打成树形：单次保持两行，多次合并。"""
@@ -376,7 +410,7 @@ class Console:
         lead = "" if self._last_kind in ("", "banner") else "\n"
         print(lead + "  " + head + ("  " + theme.sgr(theme.GREY, batch[0][1]) if total == 1 and batch[0][1] else "") + suffix, flush=True)
 
-        for i, (name, rest, ok, summary) in enumerate(batch):
+        for i, (name, rest, ok, summary, diff) in enumerate(batch):
             summary = summary or ""  # 未回填（流被中断）按空处理，别把 None 印出来
             last = i == total - 1
             branch = theme.sgr(theme.GREY, "└" if last else "├")
@@ -387,6 +421,8 @@ class Console:
                 print("  " + theme.sgr(theme.GREY, "└") + " " + body, flush=True)
             else:
                 print("  " + branch + " " + ok_mark + " " + body, flush=True)
+            if diff:
+                self._print_diff_block(diff)
 
     def info(self, text: str) -> None:
         self._stop_exec()

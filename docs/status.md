@@ -1,7 +1,7 @@
 # agmind 开发状态
 
-> 基准版本：**v0.8.2**（2026-12-17，稳定性修复：状态栏几何哨兵 + 版本单一来源 dynamic 化）
-> 代码规模：实现 ~9,100 行 + 测试 ~5,700 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，475 个离线用例全绿
+> 基准版本：**v0.9.0**（2026-12-17，可写子代理 + worktree 并行 + diff 着色视图：write 角色 + parallel 数组 + merge_worktree + 彩色 diff 展示）
+> 代码规模：实现 ~9,800 行 + 测试 ~6,500 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，509 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -11,13 +11,13 @@
 权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 7,000 行标准库代码里，
 用来理解、教学与二次开发。不是产品；模型可随意换任意 OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）。
 
-## 能力雷达（八维，2026-12-12 复评 · v0.6.0）
+## 能力雷达（八维，2026-12-17 复评 · v0.9.0）
 
 > 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。每个大版本（0.x.0）发布后复评一次；
 > 历次变化与复评记录见 [radar.md](radar.md)，当前基准数据如下：
 > v0.4.x 编排能力补齐（子代理 / 默认钩子 + verifier / Skills）→ v0.5.x 生态接入 2.0 → 7.5
 > （MCP stdio + HTTP + 资源/提示词、Plugins）→ v0.5.4 质量基建 +0.5 → v0.6.0 验证回路 8.5 → 9.0
-> （类型检查钩子 + auto-review 门禁）。
+> （类型检查钩子 + auto-review 门禁）→ v0.6.12 生态接入 9.0 → **v0.9.0 状态与隔离 8.5 → 9.0（可写子代理 + worktree 并行）**。
 
 ```
 维度          得分   对标   已达标                              失分点
@@ -25,10 +25,10 @@
 上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治/辅助模型摘要(v0.6.8)  prompt caching（已确认前缀稳定可命中）、无对照实验
 工具暴露       9.0    9.5   13 内置+MCP 动态注册（tools/prompts/resources）/三层权限+项目级规则  未暴露图片类结果给模型
 验证回路       9.0    9.0   5 钩子/默认测试钩子/verifier 交叉审查/类型检查钩子/auto-review 门禁  审查门禁仅拦一次（防死循环的代价）
-状态与隔离     8.5    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry(v0.6.8) 无 worktree 并行（前置：可写子代理，见 roadmap）
+状态与隔离     9.0    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry/write 子代理 worktree 沙箱+并行+merge(v0.9.0)  无容器/VM 级隔离（沙箱依赖 git worktree + 路径策略）
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
-终端交互       8.5    9.0   自绘 TUI 全套/思考直显/工具树形合并    无图片展示、无 diff 着色视图
-质量基建       9.0    9.0   427 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
+终端交互       9.0    9.0   自绘 TUI 全套/思考直显/工具树形合并/write+edit 彩色 diff 视图(v0.9.0)  无图片类内容展示
+质量基建       9.0    9.0   509 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       9.0    9.5   web_fetch/web_search(三引擎)/Skills/MCP/Plugins/research 子代理  检索结果深验证靠提示词纪律（无自动事实核查）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -37,10 +37,11 @@
 
 1. **验证回路 9.0 追平对标**：测试门禁、交叉审查、类型检查钩子、auto-review 门禁全部机制化，
    t031/t032 评测实证门禁链路。
-2. **生态接入 7.5 仍是短板**：MCP（stdio+HTTP × tools/prompts/resources）、Skills、Plugins
+2. **生态接入 9.0**（v0.6.12 由 7.5 上调）：MCP（stdio+HTTP × tools/prompts/resources）、Skills、Plugins
     全部落地并实测，WebSearch 已随 v0.6.12 交付（八维全部 ≥8，详见 docs/radar.md）。
 3. 子代理落地后，上下文路由 / 工具暴露 / 状态隔离进入 8.5-9.0 档；「默认不派工」不是缺陷——
-   实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的「上下文保护阀」。
+    实测里模型自选 grep 收窄的总成本更低，子代理定位为长会话的「上下文保护阀」；
+    v0.9.0 write/parallel 角色突破只读边界后，并行开发任务成为首类有副作用的子代理。
 4. 其余维度 8-8.5 已均衡；维护性打磨优先级低于补短板。
 
 ### 评分方法（复评时沿用）
@@ -79,25 +80,26 @@
 
 目录约定（项目根，git 忽略）：`.agmind/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
-## 模块与行数（v0.6.15 实测）
+## 模块与行数（v0.9.0 实测）
 
 ```
 agmind/
   cli.py         1353 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换、清单缓存与 /model status
-  tools.py       939 行  14 个工具 + JSON Schema + 按配置门控（gated）
+  tools.py       1025 行  15 个工具 + JSON Schema + 按配置门控（gated）
+  loop.py        777 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   editor.py      713 行  输入框（边框、原始键事件、补全、历史、软折行）
-  loop.py        704 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   mcp.py         646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
   llm.py         559 行  双协议模型客户端（OpenAI Chat Completions / Anthropic Messages，SSE / tool_calls / 主备 fallbacks）
-  config.py      450 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
-  providers.py   441 行  厂商预设、多厂商配置合并、模型清单缓存与 /models 清单拉取
-  tui.py         415 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏）
+  subagent.py    543 行  子代理（explore/review/research/write 四角色、白名单工具、轮数预算、审查模型分工、worktree 并行编排）
+  tui.py         569 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏、diff 着色视图）
+  config.py      462 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  providers.py   442 行  厂商预设、多厂商配置合并、模型清单缓存与 /models 清单拉取
   memory.py      384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
   session.py     355 行  JSONL 事件日志、快照、检查点、列表/fork
   hooks.py       318 行  生命周期钩子（5 事件、退出码语义、零开销）
-  subagent.py    303 行  子代理（explore/review/research 三角色、白名单工具、轮数预算、审查模型分工）
-  policy.py      297 行  权限决策、路径沙箱、项目级规则、危险命令分级
+  policy.py      307 行  权限决策、路径沙箱、项目级规则、危险命令分级
   menu.py        289 行  终端单选菜单（↑↓/回车/Esc/键入序号/视口滚动；非终端退回编号输入）
+  worktree.py    271 行  git worktree 隔离：可写子代理沙箱、副本改动收集、冲突判定与合并、清理
   plugins.py     270 行  插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
   theme.py       261 行  颜色、CJK 宽字符、折行、路径中间省略
   markdown.py    250 行  流式 Markdown 渲染
@@ -105,19 +107,43 @@ agmind/
   websearch.py   231 行  网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）
   commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
   skills.py      153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
-  highlight.py   116 行  代码块语法高亮（py/js/ts/json/bash）
+  highlight.py   139 行  代码块语法高亮（py/js/ts/json/bash/diff，diff 为行级语义着色）
   filecommands.py 93 行  .agmind/commands 文件命令加载
   __init__.py      7 行  包入口（版本号单一来源之一）
   __main__.py      7 行  python -m agmind 入口
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试（runner 实测）：`test_core.py` 134 / `test_providers.py` 58 / `test_anthropic.py` 20（新）/
-`test_tui.py` 65 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
+测试（runner 实测）：`test_core.py` 139 / `test_providers.py` 58 / `test_tui.py` 72 /
+`test_anthropic.py` 20 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
 `test_phase1.py` 24 / `test_fallbacks.py` 20 / `test_release.py` 17 /
-`test_editor_screen.py` 10 / `test_websearch.py` 23，共 475 用例。
+`test_parallel.py` 22（新，worktree 专项）/ `test_editor_screen.py` 10 / `test_websearch.py` 23，共 509 用例。
 
 ## 已交付（按版本）
+
+**v0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）**
+
+- **write 可写子代理**：`task(agent_type="write")` 在 git worktree 隔离副本里跑开发
+  任务——白名单开写类 + run_shell（改文件、跑测试自验），沙箱锁在副本、主工作区零风险；
+  禁网络、禁套娃；高危命令子代理内直接拒批（无人值守不挂起；Approver 注入 _null_input）
+- **task parallel 并行派工**：`task(parallel=[{description}, …])`（上限 subagent_parallel_max_jobs=4）
+  每任务一份副本、线程池并发（PARALLEL_WORKERS=3；副本串行创建避免 git 争锁，
+  建副本失败整批回滚）；非 git 工作区自动降级串行只读（头部明标，不静默换行为）
+- **merge_worktree 工具**：主代理审查 diff 后 apply（逐文件主会话检查点，/undo 可回滚
+  合并；需用户确认）或 discard；冲突判定用 `git diff --quiet HEAD -- <rel>`（对 autocrlf
+  鲁棒——Windows 真机首跑抓到字节比对假冲突随即修复）；冲突不自动 rebase，列出由主代理
+  手工处理，冲突时副本保留可重试；合并后副本+分支自动清理
+- **diff 着色视图**：edit_file / write_file 执行后终端即时展示彩色统一 diff（difflib
+  标准库计算）：`+`绿 / `-`红 / `@@`青 / 文件头加粗，挂在工具树节点下（水槽前缀），
+  缓冲已冲刷时孤立打印不丢；diff 走 meta → loop 可选钩子 tool_diff（与 tool_exec 同款
+  getattr 模式），进模型上下文的工具正文不变（零膨胀）；行数（40）与宽度双护栏；
+  \`\`\`diff 围栏经 highlight 新家族同步着色
+- 工具集 14 → 15（merge_worktree）；循环系统提示词补 parallel/merge 使用纪律；
+  config 新增 subagent_write_max_turns（20）/ subagent_parallel_max_jobs（4）
+- 测试 475 → 509（test_parallel.py 22 例：is_parallel_ready 四态/副本生命周期/改动收集分类/
+  合并应用与 undo/冲突三态/delete 语义/单任务与并行端到端/沙箱边界/降级/超限校验；
+  diff 着色 12 例：行级样式与别名/markdown 围栏/工具树挂载与顺序/批量配对/截断护栏/
+  meta 不进上下文/无钩子兼容）
 
 **v0.8.2（2026-12-17 · 稳定性修复 + 版本单一来源：状态栏几何哨兵）**
 

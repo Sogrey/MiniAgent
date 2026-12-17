@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.8.2-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.9.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-475%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-509%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -71,6 +71,8 @@ agmind --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自
                    # 写入用户级 ~/.agmind/config.json，之后任意目录可用；可反复运行配置多家厂商
 ```
 
+![--init 厂商向导：↑↓ 单选、已配置厂商标注、底部操作提示](docs/screenshot-init.png)
+
 - 环境变量：`agmind_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
 - 项目配置：`cp config.example.json config.json`，在 `providers` 块内填 api_key（config.json 已被 git 忽略）
 - 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.agmind/config.json` >
@@ -129,6 +131,8 @@ agmind -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
 | `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
 | `subagent_research_max_turns` | 25 | research 联网调研子代理的轮数预算（联网试错比本地探索费轮数） |
+| `subagent_write_max_turns` | 20 | write 可写子代理的轮数预算（读文件+改代码+跑测试自验，比只读探索长） |
+| `subagent_parallel_max_jobs` | 4 | 一次 `task(parallel=[...])` 派工的任务数上限（每任务一份 git worktree 副本） |
 | `websearch` | engine=bing | 网页搜索：默认 bing（无 key，国内直连）；engine 可选 searxng（base_url + 可选 api_key）/ custom（url_template 含 {q} + JSON 字段映射）；enabled=false 时 web_search 不注册 |
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
 | `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
@@ -310,7 +314,7 @@ description: 部署到指定环境
 | --- | --- |
 | Agent Loop | 流式输出 → tool_calls → 执行 → 回灌 → 直到无工具调用 |
 | **模型厂商** | 11 个预设（天翼AI/DeepSeek/百炼/智谱/Kimi/硅基流动/火山方舟/OpenAI/Ollama/自定义/Anthropic）；双协议适配层：`openai` = /chat/completions + Bearer（默认），`anthropic` = Messages API（/messages + x-api-key，anthropic-version 头，max_tokens 默认 8192）；`providers` 多厂商预留 + `provider` 选择，厂商块/预设可声明 `compatibility`，/provider 切换自动换协议；`--init` 向导（↑↓ 单选厂商/模型 → 填 Key → 从 `/models` 拉真实清单选模型，Key 不回显、回车保留、`-` 清除）；`--provider/-m/--api-key/--compatibility` 临时覆盖（兼容 OpenClaw 参数名）；`/provider` 切换、`/model list` 与 `--list-models` 拉取端点模型（本地缓存 24h + `--refresh` 强拉 + 失败退回旧缓存）、`/model status` 链路体检（协议/备用链/分工模型/首包延迟/连通性）；`summary_model` 摘要分工、`review_model` 审查子代理分工（不可用回落主模型）；fallbacks 支持混合协议备用；key 解析顺序 块 > 厂商专属 env > 通用 env |
-| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read**（共 13 个） |
+| 工具集 | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **web_search** / **task** / **skill_read** / **merge_worktree**（共 15 个） |
 | 权限 | deny > ask > allow；硬拒绝、高风险逐次确认、工作区路径沙箱、敏感文件规则、**项目级规则**（settings.json permissions，clone 即生效） |
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
@@ -319,12 +323,12 @@ description: 部署到指定环境
  | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、聊天框直输 `--resume`（确认后切换）、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐）；**输入 / 自动弹命令菜单 + 子序列模糊匹配**（/cst 命中 /cost，前缀优先） |
-| 渲染 | Markdown 标题/列表/引用/代码块/表格（整块缓冲、按列宽对齐、单元格折行）、代码语法高亮（py/js/ts/json/bash）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└）、耗时工具执行期原地转圈计时（`执行中… X.Xs`，结果到来清行；非终端零输出） |
+| 渲染 | Markdown 标题/列表/引用/代码块/表格（整块缓冲、按列宽对齐、单元格折行）、代码语法高亮（py/js/ts/json/bash/**diff**）、思考链浅灰直显（默认，/think off 静默）、连续同工具调用合并为树形（`● Read × 3` + ├/└）、耗时工具执行期原地转圈计时（`执行中… X.Xs`，结果到来清行；非终端零输出）；**write/edit 后彩色 diff 视图**（+绿/-红/@@青，仅展示层不进上下文） |
 | 退化保护 | JSON 参数错误、工具异常、重复调用、模型调用失败、钩子崩溃都不打断进程 |
 | **写后快检** | write/edit .py 文件后内置 compile 语法检查，失败立即回灌 [verify] 提示模型修复 |
 | **默认钩子** | 零配置验证回路：tests/ 下有测试时自动注入 Stop 钩子，模型宣布完成前跑全量测试（pytest 可用则 pytest，否则标准库 unittest），失败转拦截迫使继续修；有 ruff 配置且命令可用时，改写 .py 后即时 lint。`default_hooks` 三档控制，用户配置优先 |
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
-| **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
+| **子代理** | `task(description, agent_type)` 派子代理，独立 messages 与会话目录、轮数预算独立、禁套娃：explore（只读探索）、review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2）、research（联网调研）、**write（可写子代理：在 git worktree 隔离副本里改代码、跑测试自验，主工作区零风险）**；`task(parallel=[{description}, …])` 并行派工：每个任务一份副本、线程池并发，主代理拿摘要 + diff 后逐个 `merge_worktree` 合并或丢弃（冲突不自动 rebase，列出由主代理处理）；非 git 工作区自动降级串行只读；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
 | **Skills** | 项目级 `.agmind/skills/<名字>/SKILL.md` 与用户级 `~/.agmind/skills/<名字>/SKILL.md`（跨项目共享；同名时插件 > 工作区 > 用户级 > 内置）注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看（标内置/用户级来源）；内置 **find-skills** 按方法论在 skills.sh / `npx skills find` 检索并适配引入外部技能，装前问清项目级/用户级 |
 | **MCP** | stdio + StreamableHTTP 双传输：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP；`/mcp` 查看与指定使用（未配置时引导接入 /skill mcp-setup） |
@@ -335,8 +339,9 @@ description: 部署到指定环境
 python -m unittest discover -s tests -v
 ```
 
-242 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
-/自动审查门禁/子代理与审查者隔离/Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
+509 个用例全部离线运行（内核含策略与项目级权限/工具/压缩/记忆/钩子与默认钩子/类型检查钩子
+/自动审查门禁/子代理四角色与审查者隔离/worktree 并行编排、合并冲突与沙箱边界专项/diff 着色视图专项，
+Skills 与 /skill/MCP 全能力（含 /mcp 命令）/Plugins 五积木，
 评测含轨迹归档与回放，一期含文件命令/会话管理/WebFetch，界面含输入框重绘无漂移、软折行与滚动、
 模型化终端验证、Markdown 排版、语法高亮、命令补全（模糊匹配 + 自动弹菜单）、思考状态、工具树形合并、回车/换行键码翻译、
 提示行左右布局与中间省略），
@@ -357,7 +362,8 @@ agmind/
   config.py    配置加载（用户级/工作区合并 + 厂商解析）
   providers.py 厂商预设、多厂商配置合并、端点模型清单拉取
   memory.py    跨对话长期记忆（MEMORY.md + 每日日志）
-  subagent.py  只读子代理（白名单工具、轮数预算、摘要回灌）
+  subagent.py  子代理（explore/review/research/write 四角色 + parallel 并行编排）
+  worktree.py  git worktree 隔离（副本创建/改动收集/冲突判定合并/清理）
   skills.py    技能渐进披露（内置兑底库 + 工作区索引 + skill_read 按需拉取）
   plugins.py   插件（manifest + 五积木聚合：commands/skills/hooks/mcp/权限）
   builtin_skills/ 内置技能（find-skills / skill-creator / mcp-setup，随包分发，同名可覆盖）
@@ -366,13 +372,34 @@ agmind/
   tui.py       终端输出层（banner、工具行、思考状态、footer）
   theme.py     颜色、宽字符宽度、折行
   markdown.py  流式 Markdown 渲染
-  highlight.py 代码块语法高亮
+  highlight.py 代码块语法高亮（py/js/ts/json/bash/diff）
   editor.py    输入框（边框、原始键事件、补全菜单、历史、软折行）
   commands.py  斜杠命令表与补全
    menu.py     终端单选菜单（↑↓/回车/Esc/视口滚动；非终端退回编号输入）
 ```
 
 ## 更新日志
+
+### 0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）
+
+- **write 可写子代理**：`task(agent_type="write")` 在一份 git worktree 隔离副本里跑
+  开发任务——工具白名单开写类 + run_shell（改文件、跑测试自验），沙箱锁在副本内、
+  主工作区零风险；禁网络、禁套娃；高危命令在子代理内直接拒批（无人值守不挂起）。
+  出参 = 总结 + diff 审查材料，主代理审查后决定合并或丢弃
+- **task 并行派工**：`task(parallel=[{description}, …])`（最多 4 项）——每个任务一份
+  副本、线程池并发（副本串行创建避免 git 争锁）；非 git 工作区自动降级串行只读，
+  降级头部明确标注不静默换行为
+- **merge_worktree 工具**：把副本改动合并进主工作区——逐文件经主会话检查点
+  （/undo 可回滚合并）、合并需用户确认；冲突判定用 `git diff`（对 autocrlf 鲁棒，
+  Windows 首跑即抓到字节比对假冲突）；冲突不自动 rebase，列出由主代理手工处理；
+  discard 直接删副本；合并后副本与分支自动清理
+- **diff 着色视图**：edit_file / write_file 执行后终端即时展示彩色统一 diff——
+  `+` 行绿、`-` 行红、`@@` hunk 头青、文件头加粗；diff 走 meta 仅进展示层，
+  进模型上下文的工具正文不变（零膨胀）；行数与宽度双护栏；
+  ```diff 代码块（模型答复里）同步支持着色
+- 测试 475 → 509（test_parallel 22 例：副本生命周期/合并冲突/delete 语义/并行编排端到端/
+  沙箱边界/降级/超限；diff 着色 12 例：行级样式/渲染顺序/批量配对/截断护栏/上下文零膨胀）；
+  雷达状态与隔离 8.5 → 9.0、终端交互 8.5 → 9.0
 
 ### 0.8.2（2026-12-17 · 稳定性修复 + 版本单一来源：状态栏几何哨兵）
 

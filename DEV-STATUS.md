@@ -5,27 +5,26 @@
 > 历史能力账与每版细节见 [docs/status.md](docs/status.md)；
 > 规划与打包待办见 [docs/roadmap.md](docs/roadmap.md)。
 
-## 一句话现状（2026-12-17 晚 · v0.8.0 已发，agmind 全量改名完成、PyPI 上线）
+## 一句话现状（2026-12-17 深夜 · v0.8.2 已发，v0.9.0 开发完成待发版）
 
-零依赖命令行编程智能体，**功能开发收官、进入实测反馈驱动打磨期**：
-四期规划全部交付，v0.6.x 连续多版均为真机反馈与稳定性建设。
-**v0.8.0 已发（2026-12-17 晚）**：全量改名 **agmind**（ag(agent) + mind，智能体的
-心智，读音 /ˈæɡmaɪnd/）——发行名/仓库/模块/命令/数据目录五位一体统一；
-pypi.org/project/agmind 在线，pip install agmind → agmind 命令 → ~/.agmind
-数据目录（旧 ~/.mini-agent 保留只读回退）。品牌文案定稿：Slogan
-"Agent mind for your codebase."，PyPI 描述英文定稿，前身 MiniAgent 说明进 README 开篇。
-**v0.7.0（同日凌晨）**：发行基建——以 codemist 之名首发上架 PyPI（流水线五坑磨合成型：
-SHA256SUMS 移出发布目录、/simple/ 端点、uvx --from、pypi 显式 needs、skip-existing）。
-命名战史：mini-agent/miniant-cli/agentlite 三轮被 norm 归一化等价拦截、
-minicode 被他人占用、nanocode 撞 nano-code——详见 roadmap 命名史。
-worktree 并行设计已定稿（前置：可写子代理），厂商后续演进见
-roadmap「开发计划：模型厂商配置后续」。
+零依赖命令行编程智能体。**v0.9.0（可写子代理 + worktree 并行 + diff 着色视图）已在
+dev 开发完成、509 用例全绿、文档五件套已同步、待发版**：task 新增 write 角色（git worktree 隔离副本内
+改代码跑测试，沙箱不碰主工作区）与 parallel 数组（每任务一份副本、线程池并发），
+新工具 merge_worktree（逐文件检查点合并、git diff 冲突判定、冲突不自动 rebase、
+合并需用户审批）；edit_file / write_file 执行后终端即时彩色 diff（+绿/-红/@@青，
+meta 仅进展示层，模型上下文零膨胀），```diff 围栏同步着色。
+至此子代理四角色 explore/review/research/write 齐备，雷达状态与隔离、终端交互
+双双 8.5 → 9.0；八维中六维满 9+。
+**近期发布线**：v0.8.1（品牌定稿：Slogan "Agent mind for your codebase."、
+PyPI 页英文换装、安装段切 pip install agmind）→ v0.8.2（状态栏几何哨兵三路兑底 +
+pyproject dynamic 化版本两处制）→ **v0.9.0（写入 worktree 并行 + diff 着色，待发）**。
+命名史与发行基建战史见 roadmap；厂商后续演进见 roadmap「开发计划」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`（**目录名未改**，内容与远端均已是 agmind；要不要连目录一起改名待用户定）
-- 远程：github.com/Sogrey/agmind（main 稳定 + dev 工作分支，tag 至 v0.8.0；旧 MiniAgent 地址 301 保留）
-- 质量基线：470 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 远程：github.com/Sogrey/agmind（main 稳定 + dev 工作分支，tag 至 v0.8.2；旧 MiniAgent 地址 301 保留）
+- 质量基线：509 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m agmind -C <工作区>`；首次配置 `python -m agmind --init`
@@ -52,8 +51,9 @@ roadmap「开发计划：模型厂商配置后续」。
 
 ### 发版 SOP（每次发版完整走一遍）
 
-1. 版本号**三处同步**：`agmind/__init__.py` 的 `__version__`、`pyproject.toml` 的
-   `version`、`agmind/mcp.py` 的 `CLIENT_INFO.version`（历史上漏过两次，别信任单处）
+1. 版本号**两处同步**（v0.8.2 起 pyproject 已 dynamic 化，从 __init__.py 动态取）：
+   `agmind/__init__.py` 的 `__version__` + `agmind/mcp.py` 的 `CLIENT_INFO.version`
+   （历史上漏过两次，别信任单处）
 2. docs 三件套同步：README.md（badge 数字 + 更新日志新增段）、docs/status.md
    （基准版本头部 + 已交付段 + 质量基线数字）、docs/roadmap.md（里程碑表加行）
 3. README 更新日志先写中文版；英文版 README.en.md 只同步当版新增段，不回译历史
@@ -75,11 +75,11 @@ roadmap「开发计划：模型厂商配置后续」。
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.8.0 | 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体；55 文件（git rename 保留历史），旧 ~/.mini-agent 只读回退；Trusted Publishing 双站重配，两轮发布正式上线；测试 470 全绿 | 品牌统一（三轮撞名战史后落定） |
+| v0.9.0（待发） | 可写子代理 + worktree 并行 + diff 着色视图：write 角色（副本沙箱内写/跑测试）+ parallel 数组（每任务一副本、线程池并发）+ merge_worktree（检查点合并、git diff 冲突判定不自动 rebase、需用户审批）+ edit/write 彩色 diff（meta 仅进展示层零膨胀）与 ```diff 围栏着色；测试 475 → 509，雷达状态隔离与终端交互双 8.5 → 9.0 | roadmap 二期定稿方案 + radar 终端交互失分点 |
+| v0.8.2 | 状态栏几何哨兵三路兑底（终端缩放 DECSTBM 失步自愈）+ pyproject 版本 dynamic 化（三处制→两处制）；测试 470 → 475 | 真机反馈（稳定性收官） |
+| v0.8.1 | 品牌定稿与安装渠道：Slogan/读音词源/前身说明进 README 双版；PyPI 页英文换装；安装段切 pip install agmind；纯文档版 | 品牌收官 |
+| v0.8.0 | 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体；55 文件（git rename 保留历史），旧 ~/.mini-agent 只读回退；Trusted Publishing 双站重配；测试 470 全绿 | 品牌统一（三轮撞名战史后落定） |
 | v0.7.0 | 发行基建：发行名 codemist 定稿（三轮 norm 拦截后全量预检落定）+ 元数据 + 发版流水线五坑磨合成型；PyPI 首发上架 | PyPI B 阶段 |
-| v0.6.15 | 真机反馈修复：满屏启动状态栏救援（GetConsoleScreenBufferInfo 查光标行、区外拉回滚一行）+ anthropic 预设前移第 3 位 + --init 用例不绑菜单序号 + 状态栏用例钉死 80×24；测试 467 → 470 | 真机反馈（状态栏第四坑） |
-| v0.6.14 | anthropic-messages 协议适配层（llm.py 双协议分层 + compatibility 配置链贯通 + 混合协议备用链）；测试 446 → 467 | roadmap 厂商后续 B 批 |
-| v0.6.13 | 厂商配置 A 批：/model status 链路体检 + 模型清单缓存（24h + --refresh）+ 审查模型分工（review_model，主/便宜/审查三模型齐备）；测试 427 → 446 | roadmap 厂商后续 A 批 |
 
 **打磨期工作流**：真机用 → 发现别扭 → 截图反馈 → 修复 + 测试 → 单独一笔提交（本地）→
 攒若干笔或用户要求时发版、届时统一推送。v0.6.2-06 五版两天内完成，均为此模式。
@@ -91,7 +91,10 @@ roadmap「开发计划：模型厂商配置后续」。
 1. **零依赖是不变宪法**——任何"引入一个库就方便了"的提议默认拒绝
 2. **本地能干的事不发模型猜**——CLI 参数类输入（--resume）在聊天框就地拦截
    （v0.6.4 教训：模型找会话文件连环申请 shell 权限空转）
-3. 子代理只读 + 禁 shell + 禁网络 + 禁套娃，定位上下文保护阀不是执行器
+3. 子代理默认只读 + 禁 shell + 禁网络 + 禁套娃，定位上下文保护阀不是执行器；
+   **例外是 write 角色**（v0.9.0）：沙箱锁在 git worktree 副本内（写类 + shell 可用，
+   但仍禁网络/禁套娃/高危拒批），合并回主工作区必须经 merge_worktree 且需用户审批——
+   对主工作区而言子代理仍然是「只读 + 显式合并」，边界只是从文件系统移到了 diff 层
 4. MCP 默认逐次确认；子代理不接 MCP/插件生态面
 5. 提示文案即接口——启动提示里的任何参数形态都可能被用户照敲进输入框，
    写文案时要预设这种情况（/--resume 的四形态识别就是这么来的）
@@ -152,29 +155,28 @@ roadmap「开发计划：模型厂商配置后续」。
   定义之前——直跑该文件时其后两组用例（状态栏 / 编辑器钩子）整体漏跑且零提示
   （unittest discover 不受影响，CI 一直是绿的才没暴露）；已移回文件末尾。
   教训：往测试文件里插代码别顺手落在 if __name__ 块旁边，插完直跑一次全文件核对用例数
+- **git worktree 三坑（v0.9.0 开发实测）**：① 并发 `git worktree add` 会争 admin
+  目录锁——建副本必须串行（并行段只跑子代理循环）；② Windows autocrlf 下工作区
+  CRLF 与 `git show HEAD:` 取出的 LF 字节必不相等，冲突判定若拿原始字节比对会全线
+  假冲突，必须用 `git diff --quiet HEAD -- <rel>`（git 自带 eol 归一）；③ git 仓库进
+  TemporaryDirectory 后 .git/objects 只读文件让 cleanup 在 Windows 炸 WinError 145，
+  测试清洁器要 chmod 重试（tests/test_parallel.py 的 GitTempDir）；连带教训：测试仓库
+  显式 `core.autocrlf=false`，不让用例行为随用户全局 git 配置漂移
 
 ## 当前待办快照
 
-- **v0.8.0 已发（2026-12-17 晚）**：agmind 全量改名完成并上线 PyPI（两轮发布，
-  第一轮正式站 publisher 配置有误 403，重建 pending publisher 后二轮全绿）；
-  随版收尾：品牌文案落地（标题 Agmind / Slogan "Agent mind for your codebase." /
-  PyPI 英文描述 / README 双版前身说明块）；用户数据目录已实际迁移
-  ~/.mini-agent → ~/.agmind（Rename-Item 注意：会把 .mini-agent 改成无点
-  agmind，需二次改名补点）；机械替换三教训已入档 status.md v0.8.0 条目
-- **品牌文案状态**：README 双版开篇 + pyproject（description 英文定稿、
-  keywords 加 agmind、readme 指向 README.en.md——**PyPI 页展示英文版**，
-  GitHub 落地页仍旧中文版）；注意：pyproject 描述变更要随下个版本发布才会
-  更新到 PyPI 页面（当前 PyPI 页显示的还是 0.8.0 的中文描述）
-- **PyPI 三包现状**：agmind（正统，0.8.0+）、codemist（v0.7.0 历史发行保留
-  不再更新）、miniagent（他人 Flask 包，无关联）
-- **打包分发剩余项**（均非紧急）：版本单一来源 dynamic 化（须与 release.py
-  三处同步逻辑一起改，现在单改会让 --check 版本检查失效）；C 阶段三平台
-  二进制 / Scoop / Winget 按 roadmap 缓做
-- **下一步候选**：① 模型元数据（需先定数据源：内置表 / 配置声明 / 端点探测）；
-  ② OpenClaw 配置导入（需一份真实 openclaw.json 样例）；③ 真机继续观察三类子代理
-  选择准确性与状态栏手感（窄窗口/WT 深浅色）+ anthropic 真机冒烟（有 key 时）；
-  ④ worktree 并行（前置：可写子代理，未排期）；⑤ 本地工作区目录要不要跟着
-  改名 agmind 待用户定；⑥ 按真机反馈继续攒批
+- **v0.9.0 开发完成、待发版**：可写子代理 + worktree 并行 + diff 着色视图已在 dev 完成
+  （509 全绿，文档五件套已同步）；发版走 SOP（版本两处制 →
+  release.py --bump 0.9.0 → --tag → --push，推送前需用户确认）；未做真机验证，
+  发版后建议真机试 task(parallel=[...]) + merge_worktree + 留意 edit/write 后的彩色 diff
+- **v0.8.2 状态栏修复待真机验证**：用户 pip install -U agmind 后试 Ctrl+滚轮缩放/
+  窗口拖拽场景（预期 0.2s 内状态栏自愈），未回报结果
+- **PyPI 三包现状**：agmind（正统，0.8.2+）、codemist（v0.7.0 历史发行保留不再更新）、
+  miniagent（他人 Flask 包，无关联）
+- **下一步候选**：① 模型元数据（需先定数据源）；② OpenClaw 配置导入（需真实
+  openclaw.json 样例）+ --auth-choice 顺手件；③ 真机观察三只读子代理选择准确性 +
+  write/parallel/彩色 diff 真机手感；④ 本地工作区目录要不要改名 agmind 待用户定；
+  ⑤ 按真机反馈继续攒批
 
 ## 接手新对话的推荐开场
 

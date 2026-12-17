@@ -184,6 +184,14 @@ class Policy:
             return self._check_write(tool, args, rule_allowed)
         if tool in self.SHELL_TOOLS:
             return self._check_shell(args, rule_allowed)
+        if tool == "merge_worktree":
+            # worktree 合并：把子代理副本改动写进主工作区，与写文件同级门禁
+            # （--yes/project allow 可免逐次确认；只读模式硬拒——沙箱合并也是写）
+            if self.read_only:
+                return Decision(False, reason="只读/计划模式：不合并子代理副本", hard_deny=True)
+            if rule_allowed or self.auto_approve:
+                return Decision(True)
+            return Decision(True, requires_approval=True, reason="将把子代理副本的改动合并进主工作区（可 /undo）")
         if tool in self.READ_TOOLS:
             return self._check_read(tool, args, rule_allowed)
         if tool in self.WEB_TOOLS:
@@ -294,4 +302,6 @@ class Policy:
             return f"run_shell  {cmd[:160]}"
         if tool == "todo_write":
             return "todo_write  (更新任务清单)"
+        if tool == "merge_worktree":
+            return f"merge_worktree  {args.get('id', '')} ({args.get('action', 'apply')})"
         return f"{tool}  {str(args)[:120]}"

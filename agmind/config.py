@@ -132,6 +132,10 @@ class Config:
     subagent_max_turns: int = 15
     # research 类型单独预算：联网调研常在 404 上试错，比本地探索多吃轮数（真机观察 2026-12-15）
     subagent_research_max_turns: int = 25
+    # write 类型单独预算：读文件 + 改代码 + 跑测试自验，比只读探索长（v0.9.0 worktree 并行）
+    subagent_write_max_turns: int = 20
+    # 一次 parallel 派工的任务数上限（每个任务一份 worktree 副本）
+    subagent_parallel_max_jobs: int = 4
     subagent_max_tokens_chars: int = 4_000  # 摘要回传给主上下文的字符上限
 
     # 网页搜索（web_search 工具）：默认引擎 bing（无 key）；engine 可选
@@ -294,6 +298,8 @@ class Config:
         cfg.keep_recent_tokens = int(cfg.keep_recent_tokens)
         cfg.subagent_max_turns = int(cfg.subagent_max_turns)
         cfg.subagent_max_tokens_chars = int(cfg.subagent_max_tokens_chars)
+        cfg.subagent_write_max_turns = int(cfg.subagent_write_max_turns)
+        cfg.subagent_parallel_max_jobs = max(1, int(cfg.subagent_parallel_max_jobs or 4))
         cfg.subagent_enabled = bool(cfg.subagent_enabled)
         cfg.mcp_enabled = bool(cfg.mcp_enabled)
         if not isinstance(cfg.plugin_paths, list):
