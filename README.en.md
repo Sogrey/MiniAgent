@@ -56,19 +56,25 @@ is available.
 
 Requires Python 3.10+, no third-party dependencies.
 
-### Install (transition channel before PyPI)
+### Install
 
 ```bash
-uv tool install git+https://github.com/Sogrey/agmind
-# without uv:
-pip install git+https://github.com/Sogrey/agmind
+# pip (either way)
+pip install agmind
+
+# uv (recommended, isolated tool installation)
+uv tool install agmind
+
+# Mainland-China networks can use the TUNA mirror
+pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 The installed command is `agmind`; running from source with
 `python -m agmind` still works.
 
-> Once published on PyPI, networks in mainland China can use a mirror:
-> `pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple` (final package name TBD).
+> The development channel (tracking main) is still available via Git:
+> `pip install git+https://github.com/Sogrey/agmind` (non-release commits,
+> not recommended for daily use).
 
 ### First-run configuration (pick one)
 

@@ -44,18 +44,23 @@ Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与�
 
 需要 Python 3.10+，零第三方依赖。
 
-### 安装（PyPI 上架前的过渡渠道）
+### 安装
 
 ```bash
-uv tool install git+https://github.com/Sogrey/agmind
-# 没有 uv 时：
-pip install git+https://github.com/Sogrey/agmind
+# pip（任一方式）
+pip install agmind
+
+# uv（推荐，隔离环境安装工具）
+uv tool install agmind
+
+# 国内网络可换清华镜像
+pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 装好后命令是 `agmind`；也可以从源码直接 `python -m agmind` 运行。
 
-> PyPI 上架后国内网络可换镜像：
-> `pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple`（包名以正式发布为准）。
+> 开发版（跟踪 main 分支）仍可 Git 直装：
+> `pip install git+https://github.com/Sogrey/agmind`（非发布提交，不推荐日常使用）。
 
 ### 首次配置（三选一）
 

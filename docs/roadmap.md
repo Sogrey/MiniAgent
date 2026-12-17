@@ -398,22 +398,23 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       `--yes` 自动批准风险提示（中英文双版）
 - [x] 墙内安装文档：清华 PyPI 镜像一行命令（已并入 README 安装段）
 
-### B. 正式上架 PyPI（主路径）
+### B. 正式上架 PyPI（主路径）——✅ 已完成（v0.7.0 codemist 首发 / v0.8.0 agmind 转正，2026-12-17）
 
-- [ ] 注册 PyPI 账号 + 仓库 Trusted Publishing（OIDC，仓库不存 token）；
-      同步注册 TestPyPI 做发布演练
-- [x] 元数据补齐（2026-12-17 已备，发行名 agmind，随下版发布）：
-      `name = "agmind"`（命令名仍 agmind）、`readme` / `license = "MIT"` +
-      `license-files`（PEP 639，构建 requires setuptools>=77） / classifiers
-      （Beta / Console / 3.10-3.13 / AI / 中文）/ `[project.urls]` / keywords
+- [x] 注册 PyPI 账号 + 仓库 Trusted Publishing（OIDC，仓库不存 token）；
+      同步注册 TestPyPI 做发布演练（双站均以 agmind / Sogrey / agmind / release.yml
+      登记；2FA、Environments、TESTPYPI_READY 全配齐）
+- [x] 元数据补齐（2026-12-17）：`name = "agmind"`、`readme = "README.en.md"`
+      （PyPI 长描述英文版）、`license = "MIT"` + `license-files`（PEP 639，
+      setuptools>=77）/ classifiers / `[project.urls]` / keywords（首位 agmind）
 - [ ] 版本号单一来源：`dynamic = ["version"]` 从 `agmind/__init__.py` 取，
       终结 pyproject 与 `__init__.py` 双处 bump。**与 release.py 三处同步逻辑一起改**
-      （单独改会让 --check 的版本一致性检查失效），放 B 阶段实施
-- [ ] `.github/workflows/release.yml`：`on: push: tags: ['v*']`，
-      job 顺序 pytest → build(wheel+sdist) → TestPyPI（首次演练）→ PyPI →
-      GitHub Release 挂二进制 + sha256
-- [ ] TestPyPI 完整演练一次（`uvx --index-url` 试装真实 wheel），元数据无误再上正式
-- [ ] 抢名字：包名定稿当日注册发布（PyPI 不可删只可 yank）
+      （单独改会让 --check 的一致性检查失效），随下个发版窗口实施
+- [x] `.github/workflows/release.yml`：tag v* 触发 → 单测门禁 → build(wheel+sdist)
+      → TestPyPI → PyPI → GitHub Release 挂产物 + sha256（五坑磨合成型，全部带 yml 注释）
+- [x] TestPyPI 完整演练（uvx --index-url 真装 wheel 验证 --help/--version 入口，
+      v0.7.0 与 v0.8.0 各完成一轮）
+- [x] 抢名字：codemist（2026-12-17 凌晨）、agmind（2026-12-17 晚）当日登记当日发布
+      （均在发布前完成全变体冲突检查；minicode/nanocode 提前排除）
 
 ### C. 扩大覆盖（PyPI 稳定后再做）
 
