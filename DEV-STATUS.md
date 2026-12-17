@@ -7,22 +7,24 @@
 
 ## 一句话现状（2026-12-17 深夜 · v0.8.2 已发，v0.9.0 开发完成待发版）
 
-零依赖命令行编程智能体。**v0.9.0（可写子代理 + worktree 并行）已在 dev 开发完成、
-497 用例全绿、文档五件套已同步、待发版**：task 新增 write 角色（git worktree 隔离副本内
+零依赖命令行编程智能体。**v0.9.0（可写子代理 + worktree 并行 + diff 着色视图）已在
+dev 开发完成、509 用例全绿、文档五件套已同步、待发版**：task 新增 write 角色（git worktree 隔离副本内
 改代码跑测试，沙箱不碰主工作区）与 parallel 数组（每任务一份副本、线程池并发），
 新工具 merge_worktree（逐文件检查点合并、git diff 冲突判定、冲突不自动 rebase、
-合并需用户审批）。至此子代理四角色 explore/review/research/write 齐备，
-雷达状态与隔离 8.5 → 9.0；八维全部 ≥8.5。
+合并需用户审批）；edit_file / write_file 执行后终端即时彩色 diff（+绿/-红/@@青，
+meta 仅进展示层，模型上下文零膨胀），```diff 围栏同步着色。
+至此子代理四角色 explore/review/research/write 齐备，雷达状态与隔离、终端交互
+双双 8.5 → 9.0；八维中六维满 9+。
 **近期发布线**：v0.8.1（品牌定稿：Slogan "Agent mind for your codebase."、
 PyPI 页英文换装、安装段切 pip install agmind）→ v0.8.2（状态栏几何哨兵三路兑底 +
-pyproject dynamic 化版本两处制）→ **v0.9.0（写入 worktree 并行，待发）**。
+pyproject dynamic 化版本两处制）→ **v0.9.0（写入 worktree 并行 + diff 着色，待发）**。
 命名史与发行基建战史见 roadmap；厂商后续演进见 roadmap「开发计划」。
 
 ## 仓库与运行
 
 - 本地：`F:\AIWork\CursorAgent的任务编排\mini-agent`（**目录名未改**，内容与远端均已是 agmind；要不要连目录一起改名待用户定）
 - 远程：github.com/Sogrey/agmind（main 稳定 + dev 工作分支，tag 至 v0.8.2；旧 MiniAgent 地址 301 保留）
-- 质量基线：497 离线用例全绿；CI（GitHub Actions）main/dev 双绿
+- 质量基线：509 离线用例全绿；CI（GitHub Actions）main/dev 双绿
 - 语言：Python 3.10+，**零第三方依赖**（运行不需要，开发建议有 ruff、可选 mypy）
 - 跑测试：`python -X utf8 -m unittest discover -s tests`（Windows 下加 -X utf8 防编码抖动）
 - 跑起来：`python -m agmind -C <工作区>`；首次配置 `python -m agmind --init`
@@ -73,7 +75,7 @@ pyproject dynamic 化版本两处制）→ **v0.9.0（写入 worktree 并行，�
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.9.0（待发） | 可写子代理 + worktree 并行：write 角色（副本沙箱内写/跑测试）+ parallel 数组（每任务一副本、线程池并发）+ merge_worktree（检查点合并、git diff 冲突判定不自动 rebase、需用户审批）；测试 475 → 497，雷达状态隔离 8.5 → 9.0 | roadmap 二期定稿方案 |
+| v0.9.0（待发） | 可写子代理 + worktree 并行 + diff 着色视图：write 角色（副本沙箱内写/跑测试）+ parallel 数组（每任务一副本、线程池并发）+ merge_worktree（检查点合并、git diff 冲突判定不自动 rebase、需用户审批）+ edit/write 彩色 diff（meta 仅进展示层零膨胀）与 ```diff 围栏着色；测试 475 → 509，雷达状态隔离与终端交互双 8.5 → 9.0 | roadmap 二期定稿方案 + radar 终端交互失分点 |
 | v0.8.2 | 状态栏几何哨兵三路兑底（终端缩放 DECSTBM 失步自愈）+ pyproject 版本 dynamic 化（三处制→两处制）；测试 470 → 475 | 真机反馈（稳定性收官） |
 | v0.8.1 | 品牌定稿与安装渠道：Slogan/读音词源/前身说明进 README 双版；PyPI 页英文换装；安装段切 pip install agmind；纯文档版 | 品牌收官 |
 | v0.8.0 | 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体；55 文件（git rename 保留历史），旧 ~/.mini-agent 只读回退；Trusted Publishing 双站重配；测试 470 全绿 | 品牌统一（三轮撞名战史后落定） |
@@ -163,18 +165,18 @@ pyproject dynamic 化版本两处制）→ **v0.9.0（写入 worktree 并行，�
 
 ## 当前待办快照
 
-- **v0.9.0 开发完成、待发版**：可写子代理 + worktree 并行已在 dev 完成（497 全绿，
-  文档五件套已同步，含 roadmap 勾稽与 radar 9.0 复评记录）；发版走 SOP（版本两处制 →
+- **v0.9.0 开发完成、待发版**：可写子代理 + worktree 并行 + diff 着色视图已在 dev 完成
+  （509 全绿，文档五件套已同步）；发版走 SOP（版本两处制 →
   release.py --bump 0.9.0 → --tag → --push，推送前需用户确认）；未做真机验证，
-  发版后建议真机试 task(parallel=[...]) + merge_worktree 链路
+  发版后建议真机试 task(parallel=[...]) + merge_worktree + 留意 edit/write 后的彩色 diff
 - **v0.8.2 状态栏修复待真机验证**：用户 pip install -U agmind 后试 Ctrl+滚轮缩放/
   窗口拖拽场景（预期 0.2s 内状态栏自愈），未回报结果
 - **PyPI 三包现状**：agmind（正统，0.8.2+）、codemist（v0.7.0 历史发行保留不再更新）、
   miniagent（他人 Flask 包，无关联）
 - **下一步候选**：① 模型元数据（需先定数据源）；② OpenClaw 配置导入（需真实
-  openclaw.json 样例）；③ diff 着色视图（终端交互 8.5 的主要失分点）；④ --auth-choice
-  顺手件；⑤ 真机观察三只读子代理选择准确性 + write/parallel 真机手感；⑥ 本地工作区
-  目录要不要改名 agmind 待用户定；⑦ 按真机反馈继续攒批
+  openclaw.json 样例）+ --auth-choice 顺手件；③ 真机观察三只读子代理选择准确性 +
+  write/parallel/彩色 diff 真机手感；④ 本地工作区目录要不要改名 agmind 待用户定；
+  ⑤ 按真机反馈继续攒批
 
 ## 接手新对话的推荐开场
 

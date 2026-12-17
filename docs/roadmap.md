@@ -281,7 +281,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.8.0 | 2026-12-17 | 全量改名 agmind（agent+mind）：发行名/仓库（Sogrey/agmind）/模块/命令/数据目录（~/.agmind）五位一体；改名前全变体冲突检查（本体+连字符+下划线 simple 全 404，minicode 被占/nanocode 撞 nano-code 提前排除）；旧 ~/.mini-agent 与 ~/.miniagent 保留只读回退；Trusted Publishing 双站重配；测试 470 全绿（全量替换回归） |
 | v0.8.1 | 2026-12-17 | 品牌定稿与安装渠道：官方文案（标题 Agmind / Slogan "Agent mind for your codebase." / 读音词源 / 前身说明）落地 README 双版开篇；pyproject 元数据换装（英文 description，readme 指向 README.en.md——PyPI 页展示英文长描述，keywords 加 agmind）；安装段切 PyPI 正式渠道（pip/uv + 清华镜像，Git 直装降开发渠道）；roadmap B 阶段收官；测试数不变 470（纯品牌/文档版） |
 | v0.8.2 | 2026-12-17 | 稳定性修复 + 版本单一来源：状态栏几何哨兵三路兜底（每键哨兵重布/spinner 0.2s 心跳自愈/审批光标守卫——治终端窗口缩放后 DECSTBM 失步导致状态栏被挤出屏幕）+ pyproject dynamic 化（version 从 __version__ 取，发版两处制）；测试 470 → 475 |
-| v0.9.0 | 2026-12-17 | 可写子代理 + worktree 并行（改名收官后首个大特性）：task 新增 write 角色与 parallel 数组（每任务一份 git worktree 副本、线程池并发、副本串建防 git 争锁）；新工具 merge_worktree（逐文件检查点合并、git diff 冲突判定对 autocrlf 鲁棒、冲突不自动 rebase、合并需用户确认）；非 git 工作区降级串行只读；测试 475 → 497；雷达状态与隔离 8.5 → 9.0 |
+| v0.9.0 | 2026-12-17 | 可写子代理 + worktree 并行 + diff 着色视图（改名收官后首个大特性）：task 新增 write 角色与 parallel 数组（每任务一份 git worktree 副本、线程池并发、副本串建防 git 争锁）；新工具 merge_worktree（逐文件检查点合并、git diff 冲突判定对 autocrlf 鲁棒、冲突不自动 rebase、合并需用户确认）；非 git 工作区降级串行只读；edit/write 后彩色 diff 视图（+绿/-红/@@青，meta 仅进展示层零膨胀）与 \`\`\`diff 围栏着色；测试 475 → 509；雷达状态与隔离 8.5 → 9.0、终端交互 8.5 → 9.0 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 

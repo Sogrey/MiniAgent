@@ -366,7 +366,7 @@ auto-opened command menu lists file commands too.
 | **Sessions** | `/sessions` list (summaries), `--resume <index-or-ID>`, chat-box `--resume` (confirmed switch), `/fork` snapshot fork |
 | Session internals | JSONL event log, message snapshots, `--resume`, file-level checkpoints and `/undo` |
 | Input box | Bordered card, Enter to send, Ctrl/Shift+Enter newline (raw key events on Windows), CJK soft wrap, Tab completion menu, ↑↓ history, freezes into user card on submit; hint line with operation tips on the left and the current workspace path on the right (middle-ellipsized when long, right-aligned to the box); **typing / auto-opens the command menu + subsequence fuzzy matching** (/cst hits /cost, prefix first) |
-| Rendering | Markdown headings/lists/quotes/code blocks/tables (block-buffered, column-aligned, cells wrap), code syntax highlighting (py/js/ts/json/bash), reasoning shown directly in light gray (default; `/think off` to silence), consecutive same-tool calls merged into a tree (`● Read × 3` + ├/└), long-running tools spin in place with a timer (`执行中… X.Xs`, line cleared when the result lands; silent when not a terminal) |
+| Rendering | Markdown headings/lists/quotes/code blocks/tables (block-buffered, column-aligned, cells wrap), code syntax highlighting (py/js/ts/json/bash/**diff**), reasoning shown directly in light gray (default; `/think off` to silence), consecutive same-tool calls merged into a tree (`● Read × 3` + ├/└), long-running tools spin in place with a timer (`执行中… X.Xs`, line cleared when the result lands; silent when not a terminal); **colored diff view after write/edit** (+ green / - red / @@ cyan — display layer only, model context untouched) |
 | Degradation guards | Malformed JSON params, tool exceptions, repeated calls, model call failures, hook crashes — none of them kill the process |
 | **Post-write sanity check** | After write/edit of .py files, a built-in compile syntax check runs and feeds back a [verify] hint on failure so the model fixes it next turn |
 | **Default hooks** | Zero-config verification loop: when tests/ exists, a Stop hook is auto-injected so the model runs the full suite before claiming done (pytest if available, else stdlib unittest); failures convert to a block that forces continued fixes. With a ruff config present, every .py rewrite gets an instant lint. Three levels via `default_hooks`; user configuration always wins |
@@ -382,10 +382,11 @@ auto-opened command menu lists file commands too.
 python -m unittest discover -s tests -v
 ```
 
-All 242 cases run offline (kernel covers policy incl. project-level permissions /
+All 509 cases run offline (kernel covers policy incl. project-level permissions /
 tools / compression / memory / hooks and default hooks / type-check hooks /
 auto-review gate / subagents and reviewer isolation / Skills and /skill / full
-MCP incl. the /mcp command / plugin building blocks; evals cover trace
+MCP incl. the /mcp command / plugin building blocks; worktree parallel orchestration,
+merge-conflict and sandbox-boundary cases; colored diff view cases; evals cover trace
 archiving and replay; phase 1 covers file commands / session management /
 WebFetch; UI covers input-box redraw without drift, soft wrap and scrolling,
 terminal-emulation verification, Markdown layout, syntax highlighting, command
@@ -417,7 +418,7 @@ agmind/
   tui.py       Terminal output layer (banner, tool lines, reasoning state, footer)
   theme.py     Colors, wide-char widths, wrapping
   markdown.py  Streaming Markdown rendering
-  highlight.py Code-block syntax highlighting
+  highlight.py Code-block syntax highlighting (py/js/ts/json/bash/diff)
   editor.py    Input box (borders, raw key events, completion menu, history, soft wrap)
   commands.py  Slash command table and completion
   menu.py     Terminal single-select menu (↑/↓/Enter/Esc/viewport scroll; falls back to numbered input when non-TTY)
@@ -425,7 +426,7 @@ agmind/
 
 ## Changelog
 
-### 0.9.0 (2026-12-17 · Writable subagents + worktree parallelism)
+### 0.9.0 (2026-12-17 · Writable subagents + worktree parallelism + colored diff view)
 
 - **write subagent**: `task(agent_type="write")` runs a development task inside an isolated
   git worktree copy — write tools + run_shell enabled (edit files, run tests), sandboxed to
@@ -439,7 +440,13 @@ agmind/
   detection uses `git diff` (robust to autocrlf); conflicts are never auto-rebased — listed
   for the main agent to resolve; discard drops the copy; copies and branches are cleaned
   up after merge
-- Tests 475 → 497 (22 parallel/worktree cases); radar "state & isolation" 8.5 → 9.0
+- **colored diff view**: edit_file / write_file show a colored unified diff in the
+  terminal right after execution — `+` lines green, `-` lines red, `@@` hunks cyan,
+  file headers bold; the diff travels via metadata to the display layer only (the
+  tool content fed back to the model is unchanged — zero context bloat); bounded by
+  line-count and width guards; ```diff code blocks in model replies get colored too
+- Tests 475 → 509 (22 parallel/worktree cases; 12 diff-view cases); radar "state &
+  isolation" 8.5 → 9.0 and "terminal interaction" 8.5 → 9.0
 
 ### 0.8.2 (2026-12-17 · Stability fix + single version source: status-bar geometry sentinel)
 
