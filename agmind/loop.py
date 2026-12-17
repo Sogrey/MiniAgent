@@ -45,6 +45,11 @@ SYSTEM_TEMPLATE = """你是 agmind，一个在用户本地终端中工作的编�
 - 重要改动交差前，用 task(agent_type="review") 请审查子代理复核（它会拿到你本会话改过的
   文件清单，独立检查逻辑/边界/回归）。多文件改动、并发与安全敏感、修复型任务都建议审；
   返回 REQUEST_CHANGES 时先修 P0/P1 再交付，返回 APPROVE 才算稳。
+- 能并行的独立开发任务，用 task 的 parallel 数组（每项一条自包含描述，最多 4 项）：每个任务
+  在独立 git worktree 副本里派可写子代理并行执行（需 git 工作区，非 git 自动降级串行只读）。
+  任务之间不能改同一批文件；完成后逐个审查返回的 diff，用 merge_worktree(id=…, action=apply/discard)
+  合并或丢弃——合并需用户确认，冲突文件不会自动合并、由你手工处理。单项可写任务也可
+  task(agent_type="write")（同样是隔离副本）。
 - 工具返回 [error] 时，先读懂错误再决定下一步，不要原样重试。
 
 # 记忆
@@ -239,6 +244,10 @@ class AgentLoop:
         # 子代理派工：主循环注入，子代理会话不注入（不能再套娃）
         if config.subagent_enabled and tool_filter is None:
             self.tool_ctx.spawn_subagent = self._spawn_subagent
+            self.tool_ctx.merge_worktree_fn = self._merge_worktree
+        # 可写子代理的 worktree 登记表：id -> {path, branch, changed, summary}（v0.9.0）
+        self.parallel_worktrees: dict[str, dict] = {}
+        self.worktree_seq = 0
         self.tool_ctx.mcp = self.mcp
         self.messages: list[dict] = session.load_messages() or [
             {"role": "system", "content": self.build_system_prompt()}
@@ -624,26 +633,74 @@ class AgentLoop:
             self.mcp.close()
             self.mcp = None
 
-    def close(self) -> None:
-        """会话收尾：关掉 MCP 子进程。"""
-        if self.mcp is not None:
-            self.mcp.close()
-            self.mcp = None
-
-    def _spawn_subagent(self, description: str, agent_type: str = "explore") -> tools.ToolResult:
-        """派只读子代理，仅把摘要带回主上下文（实现见 subagent.py）。"""
+    def _spawn_subagent(
+        self,
+        description: str,
+        agent_type: str = "explore",
+        parallel: list | None = None,
+    ) -> tools.ToolResult:
+        """派子代理（只读三类 / 可写 worktree / parallel 并行），摘要带回主上下文（见 subagent.py）。"""
         from . import subagent
 
-        result = subagent.run_subagent(self, description, agent_type)
+        result = subagent.run_subagent(self, description, agent_type, parallel=parallel)
         meta = result.meta or {}
         if result.ok:
-            if agent_type == "review":
+            if agent_type == "review" and parallel is None:
                 self.reviewed_this_session = True  # 门禁放行依据：本会话已交叉审查过
-            self._console_hint(
-                f"↳ 子代理 {meta.get('subagent', 'explore')} · {meta.get('turns', '?')} 轮 · "
-                f"{meta.get('tokens', 0) / 1000:.1f}k tokens（主上下文只收摘要）"
-            )
+            if meta.get("worktrees"):
+                self._console_hint(
+                    f"↳ 并行 {len(meta['worktrees'])} 个可写子代理完成（副本 {', '.join(meta['worktrees'])}，"
+                    f"主上下文只收摘要与 diff；合并走 merge_worktree）"
+                )
+            elif meta.get("worktree"):
+                self._console_hint(
+                    f"↳ 可写子代理 {meta['worktree']} 完成 · {meta.get('turns', '?')} 轮 · "
+                    f"主工作区未动，审查后用 merge_worktree 合并或 discard"
+                )
+            else:
+                self._console_hint(
+                    f"↳ 子代理 {meta.get('subagent', 'explore')} · {meta.get('turns', '?')} 轮 · "
+                    f"{meta.get('tokens', 0) / 1000:.1f}k tokens（主上下文只收摘要）"
+                )
         return result
+
+    def _merge_worktree(self, id: str, action: str = "apply") -> tools.ToolResult:
+        """合并/丢弃一个可写子代理副本（实现见 worktree.py，检查点记入主会话）。"""
+        from . import worktree
+
+        entry = self.parallel_worktrees.get(str(id or "").strip())
+        if entry is None:
+            available = ", ".join(sorted(self.parallel_worktrees)) or "（无）"
+            return tools.ToolResult(
+                False,
+                f"[error] 未知副本编号: {id}。当前已登记：{available}。"
+                "无副本时先派 task(agent_type='write') 或 task(parallel=[...])。",
+            )
+        path, branch = entry["path"], entry["branch"]
+        if action == "discard":
+            self.parallel_worktrees.pop(str(id).strip(), None)
+            report = worktree.remove_worktree(self.config.workspace, path, branch)
+            return tools.ToolResult(True, f"已丢弃副本改动。{report}", {"worktree": id, "action": "discard"})
+        if action != "apply":
+            return tools.ToolResult(False, f"[error] 未知 action: {action}（可选 apply / discard）")
+        try:
+            changes = worktree.collect_changes(path)
+            outcome = worktree.merge_changes(changes, self.config.workspace, self.session)
+        except worktree.WorktreeError as exc:
+            return tools.ToolResult(False, f"[error] {exc}")
+        if outcome["conflicts"]:
+            # 有冲突保留副本：冲突内容还在里面，主代理可继续处理后再试合并
+            report = outcome["report"] + (
+                f"\n冲突 {len(outcome['conflicts'])} 项未应用；副本 {id} 已保留"
+                f"（冲突文件内容可从 task 返回的 diff 审查材料中查看，处理后可重新 apply）。"
+            )
+        else:
+            report = outcome["report"]
+            report += "\n" + worktree.remove_worktree(self.config.workspace, path, branch)
+            self.parallel_worktrees.pop(str(id), None)
+        return tools.ToolResult(True, report, {"worktree": id, "action": "apply",
+                                              "applied": len(outcome["applied"]),
+                                              "conflicts": len(outcome["conflicts"])})
 
     def _push_tool_result(self, call_id: str, name: str, content: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})

@@ -39,6 +39,8 @@ class ToolContext:
     spawn_subagent: Any | None = None
     # 由 AgentLoop 注入：已加载的技能列表（渐进披露，skill_read 用）
     skills: Any | None = None
+    # 由 AgentLoop 注入：worktree 合并/丢弃（可写子代理配套，未注入时工具不可用）
+    merge_worktree_fn: Any | None = None
     # 由 AgentLoop 注入：MCP 管理器（mcp__<server>__<tool> 动态分发）
     mcp: Any | None = None
     # 抓取去重备忘（子代理注入）：url -> (ok, note)；整页抓取（无 offset/条件头）才记
@@ -800,13 +802,22 @@ def task(
     description: str = "",
     agent_type: str = "explore",
     prompt: str = "",
+    parallel: list | None = None,
 ) -> ToolResult:
-    """派只读子代理（探索/审查/联网调研），只把结论带回主上下文。由 AgentLoop 注入 spawn_subagent。
+    """派子代理，主上下文只收结论。由 AgentLoop 注入 spawn_subagent。
 
     prompt 是 description 的兼容别名：真机观察部分模型习惯传 prompt，硬拒会让它
     连试几轮浪费预算（2026-12-15 xing4.1 实测），这里合并容错。
+    parallel 非空时：每次任务各建一份 git worktree 副本，派可写子代理并行执行
+    （需要 git 工作区，非 git 降级串行只读）；description/agent_type 忽略。
     """
     text = (description or prompt or "").strip()
+    if parallel is not None:
+        if not isinstance(parallel, list) or not parallel:
+            raise ToolError("parallel 必须是非空数组，每项 {description: 自包含任务描述}")
+        if ctx.spawn_subagent is None:
+            return ToolResult(False, "[error] 子代理不可用（未启用或当前为子代理会话）")
+        return ctx.spawn_subagent(description=text, agent_type="explore", parallel=parallel)
     if not text:
         raise ToolError("description 不能为空（要自包含：查什么/审什么、按什么标准、输出格式）")
     if ctx.spawn_subagent is None:
@@ -816,34 +827,81 @@ def task(
 
 tool(
     "task",
-    "派一个只读子代理，主上下文只收它的结论（不改文件、不跑命令）。三种类型："
-    "explore（探索归纳：结论需逐个读超过 6 个文件时用，如全目录归类、按特征筛查、跨文件定位）；"
-    "review（交叉审查：复核你刚完成的改动，会自动附上本会话改动文件清单，"
-    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表;重要改动提交前用）；"
-    "research（联网调研：查外部资料/官方文档/版本兼容性，子代理自带 web_search + web_fetch，"
-    "需要外部信息且只摘录结论进主上下文时用）。"
-    "只读 1-2 个文件、或只需 grep 定位时自己做；简单一两次搜索也宜自己搜（结论要进上下文的场景）。"
-    "子代理看不到你的对话历史，description 要自包含：查哪个目录/审什么要求、按什么标准判断、输出什么格式。",
+    "派一个子代理，主上下文只收它的结论（任务不进入主对话上下文）。四种类型："
+    "explore（只读探索归纳：结论需逐个读超过 6 个文件时用，如全目录归类、按特征筛查、跨文件定位）；"
+    "review（交叉审查：复核你本会话刚改的文件，自动附上改动清单，"
+    "返回 APPROVE 或 REQUEST_CHANGES + P0/P1/P2 问题列表；重要改动提交前用）；"
+    "research（联网调研：查外部资料/官方文档/版本兼容性，子代理自带 web_search + web_fetch）；"
+    "write（可写子代理：在独立 git worktree 副本里完成一项开发任务，能改文件跑测试，"
+    "完成后返回总结 + diff，需再用 merge_worktree 合并回主工作区）。"
+    "parallel（并行多任务）：传 parallel 数组而非这两个参数——每项一条自包含任务描述，"
+    "每个任务各得一份 worktree 副本并行执行，适合改不同模块的独立任务；"
+    "需要 git 工作区（非 git 降级串行只读）；任务间不要有文件依赖。"
+    "只读 1-2 个文件、或只需 grep 定位时自己做。子代理看不到你的对话历史，"
+    "任务描述要自包含：改哪个目录/查什么范围、验收标准、输出格式。",
     {
         "type": "object",
         "properties": {
             "description": {
                 "type": "string",
-                "description": "自包含的任务描述：要查什么/审什么要求、要回答什么格式，越具体越好",
+                "description": "自包含的任务描述：要改什么/查什么/审什么要求，验收标准与输出格式",
             },
             "agent_type": {
                 "type": "string",
-                "enum": ["explore", "review", "research"],
-                "description": "explore = 只读探索；review = 审查我本会话刚改的文件；research = 联网查外部资料",
+                "enum": ["explore", "review", "research", "write"],
+                "description": "explore = 只读探索；review = 审查我本会话刚改的文件；"
+                "research = 联网查资料；write = 在隔离副本里改代码（需 git 工作区）",
             },
             "prompt": {
                 "type": "string",
                 "description": "description 的兼容别名（二选一即可，内容要求同 description）",
             },
+            "parallel": {
+                "type": "array",
+                "description": "并行任务列表（与 description/agent_type 互斥，传了这个则忽略那两个）："
+                "每项 {description: 自包含任务描述}，每任务一份 git worktree 副本并行执行，"
+                "最多 4 项（config.subagent_parallel_max_jobs）",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "description": {"type": "string", "description": "自包含任务描述"},
+                    },
+                    "required": ["description"],
+                },
+            },
         },
         "required": ["description"],
     },
 )(task)
+
+
+def merge_worktree(ctx: ToolContext, id: str, action: str = "apply") -> ToolResult:
+    """把可写子代理在 worktree 副本里的改动合并进主工作区（由 AgentLoop 注入实现）。"""
+    if ctx.merge_worktree_fn is None:
+        return ToolResult(False, "[error] 合并工具当前不可用（子代理未启用或当前为子代理会话）")
+    return ctx.merge_worktree_fn(id=id, action=action)
+
+
+tool(
+    "merge_worktree",
+    "把可写子代理在隔离副本里的改动合并进主工作区，或丢弃该副本。"
+    "id 来自 task 返回的副本编号（wt1、wt2…）。apply 会逐文件检查点（/undo 可回滚合并），"
+    "与主工作区基线后改动冲突的文件不自动合并、会列出由你处理；"
+    "discard 直接删副本不应用任何改动。合并完成后副本自动清理；有冲突时副本保留供继续处理。"
+    "只对已登记的副本生效，合并动作需用户确认。",
+    {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "副本编号，如 wt1（见 task 返回的合并指引）"},
+            "action": {
+                "type": "string",
+                "enum": ["apply", "discard"],
+                "description": "apply = 合并进主工作区；discard = 丢弃副本（默认 apply）",
+            },
+        },
+        "required": ["id"],
+    },
+)(merge_worktree)
 
 
 def skill_read(ctx: ToolContext, name: str) -> ToolResult:
