@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.8.1-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.8.2-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-475%20passing-brightgreen.svg)](#测试)
 
 </div>
 
