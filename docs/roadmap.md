@@ -281,6 +281,7 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
 | v0.8.0 | 2026-12-17 | 全量改名 agmind（agent+mind）：发行名/仓库（Sogrey/agmind）/模块/命令/数据目录（~/.agmind）五位一体；改名前全变体冲突检查（本体+连字符+下划线 simple 全 404，minicode 被占/nanocode 撞 nano-code 提前排除）；旧 ~/.mini-agent 与 ~/.miniagent 保留只读回退；Trusted Publishing 双站重配；测试 470 全绿（全量替换回归） |
 | v0.8.1 | 2026-12-17 | 品牌定稿与安装渠道：官方文案（标题 Agmind / Slogan "Agent mind for your codebase." / 读音词源 / 前身说明）落地 README 双版开篇；pyproject 元数据换装（英文 description，readme 指向 README.en.md——PyPI 页展示英文长描述，keywords 加 agmind）；安装段切 PyPI 正式渠道（pip/uv + 清华镜像，Git 直装降开发渠道）；roadmap B 阶段收官；测试数不变 470（纯品牌/文档版） |
 | v0.8.2 | 2026-12-17 | 稳定性修复 + 版本单一来源：状态栏几何哨兵三路兜底（每键哨兵重布/spinner 0.2s 心跳自愈/审批光标守卫——治终端窗口缩放后 DECSTBM 失步导致状态栏被挤出屏幕）+ pyproject dynamic 化（version 从 __version__ 取，发版两处制）；测试 470 → 475 |
+| v0.9.0 | 2026-12-17 | 可写子代理 + worktree 并行（改名收官后首个大特性）：task 新增 write 角色与 parallel 数组（每任务一份 git worktree 副本、线程池并发、副本串建防 git 争锁）；新工具 merge_worktree（逐文件检查点合并、git diff 冲突判定对 autocrlf 鲁棒、冲突不自动 rebase、合并需用户确认）；非 git 工作区降级串行只读；测试 475 → 497；雷达状态与隔离 8.5 → 9.0 |
 
 ## 开发计划：模型厂商配置后续（OpenClaw 对标，2026-12-13 入档）
 
@@ -293,12 +294,11 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       备用（各有独立重试预算），401/403/400 不降级；配置顶层 fallbacks 数组（字符串 =
       同厂商另一模型 / {provider, model} 跨厂商 / {base_url, api_key, model} 自定义端点），
       厂商块内声明块级优先；REPL 启动横幅 + 切换通知，/provider 切厂商后备用重新解析
-- [ ] **worktree 并行**（2026-12-13 设计定稿，前置未满足不排期）：当前子代理只读
-      （白名单工具、不写文件），隔离工作副本对只读代理无意义——本项的前置是
-      **可写子代理**（write 子代理 + 权限边界 + 合并策略）。定稿方案：
-      task 工具加 parallel 参数，派工时为每个子代理建 git worktree 隔离副本
-      （非 git 工作区降级回串行现状），子代理完成后主代理逐个审查 diff 再合并；
-      依赖 git，冲突以"主代理审查合并"为策略而非自动 rebase
+- [x] **worktree 并行**（2026-12-13 设计定稿，2026-12-17 v0.9.0 落地）：write 可写子代理
+      + task 的 parallel 数组参数（每任务一份 git worktree 隔离副本，非 git 工作区降级串行只读），
+      子代理完成后主代理审查 diff 再用 merge_worktree 逐个合并（逐文件检查点可 /undo，冲突以
+      「主代理审查合并」为策略而非自动 rebase——git diff 判定基线后改动，不自动应用）；
+      权限边界：副本内沙箱 + run_shell 可跑测试但高危拒批 + 禁网络禁套娃，合并动作需用户审批。
 - [x] **anthropic 协议兼容**（v0.6.14，待发版）：--compatibility 增加 anthropic-messages
       适配层——/v1/messages + x-api-key + anthropic-version，system 顶层化，
       工具 schema 与 tool_use/tool_result 双向转换，SSE 事件归一（text/thinking/

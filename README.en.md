@@ -147,6 +147,8 @@ agmind -C /path/to/repo --plan -p "outline the auth flow of this project"
 | `subagent_max_turns` | 15 | The subagent's own turn budget (independent of the main loop) |
 | `subagent_max_tokens_chars` | 4000 | Char cap of the subagent summary fed back to the main context |
 | `subagent_research_max_turns` | 25 | Turn budget of the research web subagent (network trial-and-error costs more turns) |
+| `subagent_write_max_turns` | 20 | Turn budget of the write subagent (read files + edit code + run tests, longer than read-only) |
+| `subagent_parallel_max_jobs` | 4 | Max jobs per `task(parallel=[...])` dispatch (one git worktree copy per job) |
 | `websearch` | engine=bing | Web search: bing by default (keyless, reachable from CN); engine also searxng (base_url + optional api_key) / custom (url_template with {q} + JSON field mapping); enabled=false unregisters web_search |
 | `default_hooks` | auto | Zero-config default hooks (verification loop): auto = don't inject if the user configured hooks; on = always append; off = disabled |
 | `auto_review` | auto | Automatic review gate: blocks once when changed files reach the threshold and no review subagent was dispatched (then lets it pass to avoid loops); on treats the threshold as 1; off disables |
@@ -353,7 +355,7 @@ auto-opened command menu lists file commands too.
 | --- | --- |
 | Agent Loop | Streaming output → tool_calls → execute → feed back → repeat until no more tool calls |
 | **Model providers** | 11 presets + dual-protocol adapter: `openai` = /chat/completions + Bearer (default), `anthropic` = Messages API (/messages + x-api-key, anthropic-version header, max_tokens default 8192); `providers` blocks + `provider` selection, blocks/presets may declare `compatibility`, `/provider` switch swaps the protocol; `--init` wizard; `/provider` switch, `/model list` (24h cache + `--refresh`) and `/model status` chain check; `summary_model` summary split, `review_model` review split (falls back to primary); mixed-protocol fallbacks supported |
-| Tools | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **task** / **skill_read** (13 total) |
+| Tools | read / write / edit / list / grep / shell / todo×2 / memory_append / memory_read / **web_fetch** / **web_search** / **task** / **skill_read** / **merge_worktree** (15 total) |
 | Permissions | deny > ask > allow; hard denials, per-call confirmation for high risk, workspace path sandbox, sensitive-file rules, **project-level rules** (settings.json permissions, effective on clone) |
 | Context | Token estimation, head/tail truncation of tool output, compression by "indivisible units", orphan tool_call cleanup |
 | Memory | Three levels: in-window compression → session snapshots `--resume` → cross-conversation long-term memory (MEMORY.md + daily logs, auto-injected into new conversations, chit-chat rejected); logs flushed per turn (kill-safe), recording only task/action/result, no noise |
@@ -367,7 +369,7 @@ auto-opened command menu lists file commands too.
 | **Post-write sanity check** | After write/edit of .py files, a built-in compile syntax check runs and feeds back a [verify] hint on failure so the model fixes it next turn |
 | **Default hooks** | Zero-config verification loop: when tests/ exists, a Stop hook is auto-injected so the model runs the full suite before claiming done (pytest if available, else stdlib unittest); failures convert to a block that forces continued fixes. With a ruff config present, every .py rewrite gets an instant lint. Three levels via `default_hooks`; user configuration always wins |
 | **Turn snapshots** | A snapshot before every conversational turn; /tree lists nodes; /rewind (index optional, defaults to the latest turn, repeat to step back), by default replays file writes in reverse (with confirmation), chat-only mode rolls back just the conversation; new files are check pointed too, so you can undo fully |
-| **Subagents** | `task(description, agent_type)` dispatches read-only subagents: explore (survey and summarize) and review (cross-examination, automatically gets this session's change list, returns APPROVE / REQUEST_CHANGES + P0-P2 grading); whitelisted tools, no shell/network/nesting, independent messages and session directories, 15-turn budget; explore measured main context 19.0k → 6.5k tokens |
+| **Subagents** | `task(description, agent_type)` dispatches subagents with independent messages, session dirs and turn budgets, no nesting: explore (read-only survey), review (cross-examination with this session's change list, APPROVE / REQUEST_CHANGES + P0-P2), research (web), **write (writable subagent: edits code and runs tests inside an isolated git worktree copy — zero risk to the main workspace)**; `task(parallel=[{description}, …])` dispatches parallel jobs, one worktree copy each, then the main agent reviews per-job diffs and merges/discards each via `merge_worktree` (conflicts are never auto-rebased); non-git workspaces degrade to serial read-only |
 | System prompt | Working style, tool usage, memory discipline, AGENTS.md project conventions |
 | **Skills** | Project-level `.agmind/skills/<name>/SKILL.md` and user-level `~/.agmind/skills/<name>/SKILL.md` (shared across projects; same name: plugins > workspace > user > builtin) register methodologies; the system prompt injects only a one-line index, `skill_read` pulls the body on demand (progressive disclosure, costs no tokens when unused); `/skills` to view (builtin/user origin tagged); built-in **find-skills** searches skills.sh / `npx skills find` and adapts a found skill, asking project vs user scope before install |
 | **MCP** | stdio + StreamableHTTP dual transport: configure external servers in settings.json `mcp_servers`, tools auto-register as `mcp__<server>__<tool>` (npx-launched servers work too); calls go through the same approval/truncation pipeline as built-in tools, confirmed per call by default; server crashes never break the main loop; subagents don't touch MCP; `/mcp` to view and pin servers (guided to /skill mcp-setup when unconfigured) |
@@ -403,7 +405,8 @@ agmind/
   session.py   Sessions, event log, checkpoints
   config.py    Config loading
   memory.py    Cross-conversation long-term memory (MEMORY.md + daily logs)
-  subagent.py  Read-only subagents (whitelisted tools, turn budget, summary feedback)
+  subagent.py  Subagents (explore/review/research/write roles + parallel orchestration)
+  worktree.py  git worktree isolation (copy creation, change collection, conflict-aware merge, cleanup)
   skills.py    Progressive skill disclosure (builtin fallbacks + workspace index + on-demand skill_read)
   plugins.py   Plugins (manifest + five building blocks: commands/skills/hooks/mcp/permissions)
   builtin_skills/ Built-in skills (find-skills / skill-creator / mcp-setup, shipped with the package, overridable)
@@ -419,6 +422,22 @@ agmind/
 ```
 
 ## Changelog
+
+### 0.9.0 (2026-12-17 · Writable subagents + worktree parallelism)
+
+- **write subagent**: `task(agent_type="write")` runs a development task inside an isolated
+  git worktree copy — write tools + run_shell enabled (edit files, run tests), sandboxed to
+  the copy so the main workspace is untouched; no network, no nesting; high-risk shell
+  commands are denied outright in headless mode. Output = summary + diff for review
+- **parallel dispatch**: `task(parallel=[{description}, …])` (up to 4 jobs) — one worktree
+  copy per job, executed concurrently by a thread pool (copies are created serially to avoid
+  git lock contention); non-git workspaces degrade to serial read-only with a visible header
+- **merge_worktree tool**: applies a copy's changes to the main workspace, file-by-file via
+  session checkpoints (merge is /undo-able) and requires user confirmation; conflict
+  detection uses `git diff` (robust to autocrlf); conflicts are never auto-rebased — listed
+  for the main agent to resolve; discard drops the copy; copies and branches are cleaned
+  up after merge
+- Tests 475 → 497 (22 parallel/worktree cases); radar "state & isolation" 8.5 → 9.0
 
 ### 0.8.2 (2026-12-17 · Stability fix + single version source: status-bar geometry sentinel)
 
