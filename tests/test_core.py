@@ -1038,7 +1038,7 @@ class SubagentTests(unittest.TestCase):
     def test_schemas_filter(self):
         schemas = tools.schemas({"read_file", "grep"})
         self.assertEqual(sorted(s["function"]["name"] for s in schemas), ["grep", "read_file"])
-        self.assertEqual(len(tools.schemas()), 14)  # 11 老工具 + task + skill_read + web_search
+        self.assertEqual(len(tools.schemas()), 15)  # 11 老工具 + task + skill_read + web_search + merge_worktree（v0.9.0）
 
     def test_unknown_agent_type_rejected(self):
         from agmind import subagent as sa
@@ -1133,7 +1133,7 @@ class SubagentTests(unittest.TestCase):
         self.assertFalse((self.env.workspace / "hacked2.txt").exists())
 
     def test_research_whitelist_and_task_schema(self):
-        """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research。"""
+        """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research/write。"""
         from agmind.subagent import EXPLORE_TOOLS, RESEARCH_TOOLS
 
         self.assertIn("web_search", RESEARCH_TOOLS)
@@ -1142,7 +1142,7 @@ class SubagentTests(unittest.TestCase):
         schema = next(s for s in tools.schemas() if s["function"]["name"] == "task")
         self.assertEqual(
             schema["function"]["parameters"]["properties"]["agent_type"]["enum"],
-            ["explore", "review", "research"],
+            ["explore", "review", "research", "write"],
         )
 
     def test_research_subagent_searches_web(self):
@@ -1430,7 +1430,7 @@ class SkillReadToolTests(unittest.TestCase):
     def test_tool_registered_in_schemas(self):
         names = [s["function"]["name"] for s in tools.schemas()]
         self.assertIn("skill_read", names)
-        self.assertEqual(len(tools.schemas()), 14)  # 12 + skill_read + web_search
+        self.assertEqual(len(tools.schemas()), 15)  # 12 + skill_read + web_search + merge_worktree（v0.9.0）
 
     def test_read_class_no_approval(self):
         decision = self.env.policy.check("skill_read", {"name": "deploy"})
