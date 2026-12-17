@@ -1,14 +1,14 @@
 <div align="center">
 
-# 🤖 MiniAgent
+# 🤖 agmind
 
-**MiniAgent — 一个零第三方依赖的命令行编程智能体骨架。**
+**agmind — 一个零第三方依赖的命令行编程智能体骨架。**
 
 Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TUI · MCP / Skills / Hooks / Plugins / 三级记忆
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.7.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.8.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#测试)
@@ -17,18 +17,18 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 ---
 
-MiniAgent 把「Agent 编程」的内核拆开看：Agent Loop、工具层（ACI）、上下文压缩、
+agmind 把「Agent 编程」的内核拆开看：Agent Loop、工具层（ACI）、上下文压缩、
 权限沙箱、会话检查点。它不是产品，而是一块可以改的实验田：把模型换成任意
 OpenAI 兼容端点（天翼 MaaS、DeepSeek、Qwen、Ollama、vLLM）就能跑；把工具换成
 你所在领域的工具，就能验证「领域 Agent」的编排假设。
 
 终端界面也是自己实现的，没有引入 prompt_toolkit / rich / readline：带边框的输入框（回车发送、
 Ctrl/Shift+回车换行、CJK 软折行、Tab 补全菜单、历史、提交后冻结成用户卡片）、流式 Markdown、
-CJK 悬挂缩进、代码块语法高亮、折叠式思考状态，都在 `miniagent/editor.py`、`markdown.py`、
+CJK 悬挂缩进、代码块语法高亮、折叠式思考状态，都在 `agmind/editor.py`、`markdown.py`、
 `highlight.py`、`theme.py` 里。
 
 有三级记忆：窗口内自动压缩（超预算时保任务头＋最近窗口）、会话快照（`--resume` 恢复）、
-跨对话长期记忆（`.mini-agent/memory/`：模型可追加的 MEMORY.md + 每日会话自动日志，
+跨对话长期记忆（`.agmind/memory/`：模型可追加的 MEMORY.md + 每日会话自动日志，
 新对话自动注入；闲聊拒收、重复跳过）。详见 [docs/architecture.md](docs/architecture.md)。
 
 Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与普通回车——
@@ -41,28 +41,28 @@ Windows 下用原始键事件（`ReadConsoleInputW`）区分 `Ctrl+回车` 与�
 ### 安装（PyPI 上架前的过渡渠道）
 
 ```bash
-uv tool install git+https://github.com/Sogrey/MiniAgent
+uv tool install git+https://github.com/Sogrey/agmind
 # 没有 uv 时：
-pip install git+https://github.com/Sogrey/MiniAgent
+pip install git+https://github.com/Sogrey/agmind
 ```
 
-装好后命令是 `miniagent`；也可以从源码直接 `python -m miniagent` 运行。
+装好后命令是 `agmind`；也可以从源码直接 `python -m agmind` 运行。
 
 > PyPI 上架后国内网络可换镜像：
-> `pip install mini-agent -i https://pypi.tuna.tsinghua.edu.cn/simple`（包名以正式发布为准）。
+> `pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple`（包名以正式发布为准）。
 
 ### 首次配置（三选一）
 
 ```bash
-miniagent --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key（明文回显，
+agmind --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自定义）→ 填 Key（明文回显，
                    # 401 鉴权失败自动要求重输，不会带病继续）→ 验证并列出该 Key 下可用模型，
                    # ↑↓ 单选默认模型（对话中可再 /model 随时切换）
-                   # 写入用户级 ~/.mini-agent/config.json，之后任意目录可用；可反复运行配置多家厂商
+                   # 写入用户级 ~/.agmind/config.json，之后任意目录可用；可反复运行配置多家厂商
 ```
 
-- 环境变量：`MINIAGENT_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
+- 环境变量：`agmind_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
 - 项目配置：`cp config.example.json config.json`，在 `providers` 块内填 api_key（config.json 已被 git 忽略）
-- 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.mini-agent/config.json` >
+- 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.agmind/config.json` >
   旧 `.agent/config.json`（仅在用户级与根配置都缺失时回退）；文件间按字段合并，
   项目只写 `model` 也能继承全局密钥；`--config <路径>` 指定后只读该文件、不叠加
 
@@ -70,17 +70,17 @@ miniagent --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/
 
 ```bash
 # 交互式（默认当前目录为工作区）
-miniagent
-miniagent -C /path/to/repo
+agmind
+agmind -C /path/to/repo
 
 # 配置文件不在查找链里时显式指定
-miniagent --config config.json -C /path/to/repo
+agmind --config config.json -C /path/to/repo
 
 # 一次性执行（适合 CI）
-miniagent -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
+agmind -C /path/to/repo -p "跑通测试并修复失败用例" --yes --max-turns 30
 
 # 只读/计划模式：只看不改
-miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
+agmind -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 ```
 
 ### 信任与安全
@@ -90,7 +90,7 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 - `--yes` 跳过写入与普通命令的确认，建议只在受控仓库或 CI 使用；高风险命令仍逐次确认
 
 > `config.example.json` 是不含密钥的样例；`config.json` 存放真实密钥，已在 `.gitignore` 中排除。
-> 旧版放在 `.agent/config.json` 的配置仍会被读取（回退）。会话数据在 `.mini-agent/sessions/`。
+> 旧版放在 `.agent/config.json` 的配置仍会被读取（回退）。会话数据在 `.agmind/sessions/`。
 
 ### 配置项一览
 
@@ -100,7 +100,7 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `providers` | {} | 多厂商预留配置块 `{id: {base_url, api_key, model}}`，`--init` 会写入并保留其他厂商 |
 | `base_url` | OpenAI 官方 | OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）；顶层显式字段优先于厂商块 |
 | `model` | gpt-4o-mini | 模型名；`/model list` 或 `--list-models` 可从端点拉取清单 |
-| `api_key` | 空 | 密钥；厂商块内同名字段或专属环境变量（如 `TELEAI_API_KEY`）也可提供；`MINIAGENT_API_KEY` / `OPENAI_API_KEY` 优先级最高 |
+| `api_key` | 空 | 密钥；厂商块内同名字段或专属环境变量（如 `TELEAI_API_KEY`）也可提供；`agmind_API_KEY` / `OPENAI_API_KEY` 优先级最高 |
 | `temperature` | 0.1 | 采样温度 |
 | `timeout` | 120 | 单次请求超时（秒） |
 | `stream` | true | 流式输出；`--no-stream` 关闭 |
@@ -113,7 +113,7 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `auto_approve` | false | 自动批准写入与普通命令（高风险命令仍逐次确认）；`--yes` |
 | `read_only` | false | 只读/计划模式，禁止写入与修改命令；`--plan` |
 | `deny_globs` | 见样例 | 敏感路径规则，命中的读取/写入直接硬拒绝 |
-| `session_root` | .mini-agent/sessions | 会话数据目录（相对路径基于工作区） |
+| `session_root` | .agmind/sessions | 会话数据目录（相对路径基于工作区） |
 | `subagent_enabled` | true | 允许主代理用 `task` 派只读子代理 |
 | `subagent_max_turns` | 15 | 子代理自己的轮数预算（与主循环独立） |
 | `subagent_max_tokens_chars` | 4000 | 子代理摘要回灌主上下文的字符上限 |
@@ -122,12 +122,12 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
 | `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
 | `auto_review_files` | 3 | 触发审查门禁的改动文件数阈值 |
-| `mcp_enabled` | true | MCP 外部服务器总开关（服务器列表在工作区 `.mini-agent/settings.json`） |
+| `mcp_enabled` | true | MCP 外部服务器总开关（服务器列表在工作区 `.agmind/settings.json`） |
 | `mcp_call_timeout` | 60 | 单次 MCP 调用超时（秒） |
 
 以 `_` 开头的字段是注释，会被忽略；其他未知字段会在启动时提示已忽略。
 
-配置文件按字段合并：环境变量 > 工作区 `config.json` > 用户级 `~/.mini-agent/config.json` >
+配置文件按字段合并：环境变量 > 工作区 `config.json` > 用户级 `~/.agmind/config.json` >
 旧 `.agent/config.json`（仅在用户级与根配置都缺失时读取）；`/config` 会显示本次实际读到的文件。
 
 ### 模型厂商与多厂商配置
@@ -166,20 +166,20 @@ miniagent -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 - 厂商专属环境变量（如 `TELEAI_API_KEY`）按厂商自动识别，一家一个变量互不干扰
 - 会话内 `/provider` 查看与切换厂商、`/model list` 拉取端点真实模型清单（GET `/models`）、`/model <ID>` 切换模型
 - `/model status` 一屏看链路：厂商/端点/主模型/Key 来源/备用链/摘要与审查模型/最近首包延迟/连通性/清单缓存
-- 模型清单本地缓存（`~/.mini-agent/models-cache.json`，24h 内复用）：`/model list` 或
+- 模型清单本地缓存（`~/.agmind/models-cache.json`，24h 内复用）：`/model list` 或
   `--list-models` 第二次起不再联网，`--refresh` 强拉；网络失败退回旧缓存，无缓存时退回预设建议并标注
 
 临时参数（不落盘，适合 CI / 多端点；参数名兼容 OpenClaw 习惯）：
 
 ```bash
-miniagent --provider teleai --model Xing4.1-Preview   # 按预设 id 切厂商
-miniagent --custom-provider-id my-local-model \
+agmind --provider teleai --model Xing4.1-Preview   # 按预设 id 切厂商
+agmind --custom-provider-id my-local-model \
          --custom-base-url http://localhost:8000/v1 \
          --custom-model-id deepseek-coder-v2 \
          --custom-api-key "your-api-key-if-needed" \
          --custom-compatibility openai              # 与 OpenClaw 同形
-miniagent --list-models                              # 拉取当前端点模型清单后退出
-miniagent --list-models --refresh                    # 忽略本地缓存，强制重拉端点清单
+agmind --list-models                              # 拉取当前端点模型清单后退出
+agmind --list-models --refresh                    # 忽略本地缓存，强制重拉端点清单
 ```
 
 > `--compatibility` 接受 `openai`（默认，/chat/completions + Bearer）与 `anthropic`
@@ -205,7 +205,7 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；输入 `/` 自动弹�
 
 ### Hooks：把验证变成机制
 
-在 `.mini-agent/settings.json` 配置生命周期钩子，比如改完代码强制跑测试：
+在 `.agmind/settings.json` 配置生命周期钩子，比如改完代码强制跑测试：
 
 ```json
 {
@@ -226,7 +226,7 @@ Ctrl-C 清空输入或中断当前轮次；Ctrl-D 退出；输入 `/` 自动弹�
 
 ### MCP：接入外部工具生态
 
-在 `.mini-agent/settings.json` 配置 MCP 服务器（stdio 本地子进程或 StreamableHTTP 远程），
+在 `.agmind/settings.json` 配置 MCP 服务器（stdio 本地子进程或 StreamableHTTP 远程），
 工具自动出现在模型工具表：
 
 ```json
@@ -259,10 +259,10 @@ StreamableHTTP——响应 JSON/SSE 双格式解析，鉴权头透传、Mcp-Sess
 
 ### Plugins：把团队工作流打包成一个目录
 
-一个插件 = 既有四块积木的容器，拷进来即整体生效（`.mini-agent/plugins/<名>/` 或 `--plugin <路径>`）：
+一个插件 = 既有四块积木的容器，拷进来即整体生效（`.agmind/plugins/<名>/` 或 `--plugin <路径>`）：
 
 ```
-.mini-agent/plugins/release/
+.agmind/plugins/release/
   manifest.json        # {"name": "release", "description": "发版流程", "mcp_servers": {...}, "hooks": [...], "permissions": {...}}
   skills/…/SKILL.md    # 技能（同名插件胜：团队约定覆盖个人）
   commands/*.md         # 斜杠命令（同名插件胜）
@@ -274,7 +274,7 @@ allow 可免逐次确认；坏插件整体跳过不拖垮启动。
 
 ### 文件命令：团队约定不用改代码
 
-放一个 markdown 到 `.mini-agent/commands/`，就是一条斜杠命令：
+放一个 markdown 到 `.agmind/commands/`，就是一条斜杠命令：
 
 ```markdown
 ---
@@ -289,7 +289,7 @@ description: 部署到指定环境
 ### 会话管理
 
 - `/sessions` 列出历史会话（时间 + 首条消息摘要，新→旧）
-- 恢复：`miniagent --resume <序号或ID>`（序号即 /sessions 列表编号）；聊天框里直接输
+- 恢复：`agmind --resume <序号或ID>`（序号即 /sessions 列表编号）；聊天框里直接输
   `--resume <ID>` 同效——就地拦截、二次确认后切换会话，不会发给模型
 - 分叉：`/fork <序号或ID>` 复制快照，从中间另开一条探索路线，互不污染
 
@@ -304,7 +304,7 @@ description: 部署到指定环境
 | 上下文 | token 估算、工具输出头尾截断、按「不可切分单元」压缩、孤儿 tool_call 清理 |
 | 记忆 | 三级：窗口内压缩 → 会话快照 `--resume` → 跨对话长期记忆（MEMORY.md + 每日日志，新对话自动注入，闲聊拒收）；日志每轮增量落盘（强杀不丢），只记任务/动作/结果，不记流水账 |
 | **Hooks** | 5 个生命周期钩子：PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart；退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环；无配置零开销 |
-| **文件命令** | `.mini-agent/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
+| **文件命令** | `.agmind/commands/*.md` 加载为斜杠命令，frontmatter 描述 + 位置参数模板；内置同名优先 |
  | **会话管理** | `/sessions` 列表（摘要）、`--resume <序号或ID>`、聊天框直输 `--resume`（确认后切换）、`/fork` 分叉快照 |
 | 会话 | JSONL 事件日志、消息快照、`--resume`、文件级检查点与 `/undo` |
 | 输入框 | 带边框卡片、回车发送、Ctrl/Shift+回车换行（Windows 走原始键事件区分修饰键）、CJK 软折行、Tab 补全菜单、↑↓ 历史、提交后冻结为用户卡片；提示行左操作提示 + 右当前工作区路径（超长中间省略，右端与框对齐）；**输入 / 自动弹命令菜单 + 子序列模糊匹配**（/cst 命中 /cost，前缀优先） |
@@ -315,7 +315,7 @@ description: 部署到指定环境
 | **轮次快照** | 每轮对话前自动存快照；/tree 查看节点；/rewind 序号可省（缺省撤销最近一轮，连按逐步往回），默认连文件反向重放回退（有确认），chat 只回对话；新建文件也记检查点，可完整反悔 |
 | **子代理** | `task(description, agent_type)` 派只读子代理：explore（探索归纳）与 review（交叉审查，自动附本会话改动清单，返回 APPROVE / REQUEST_CHANGES + P0-P2 分级）；白名单工具、禁 shell/网络、禁套娃，独立 messages 与会话目录，轮数预算 15；explore 实测主上下文 19.0k → 6.5k tokens |
 | 提示词 | 工作方式、工具使用、记忆纪律、AGENTS.md 项目约定注入 |
-| **Skills** | 项目级 `.mini-agent/skills/<名字>/SKILL.md` 与用户级 `~/.mini-agent/skills/<名字>/SKILL.md`（跨项目共享；同名时插件 > 工作区 > 用户级 > 内置）注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看（标内置/用户级来源）；内置 **find-skills** 按方法论在 skills.sh / `npx skills find` 检索并适配引入外部技能，装前问清项目级/用户级 |
+| **Skills** | 项目级 `.agmind/skills/<名字>/SKILL.md` 与用户级 `~/.agmind/skills/<名字>/SKILL.md`（跨项目共享；同名时插件 > 工作区 > 用户级 > 内置）注册方法论；系统提示只注入一行索引，`skill_read` 按需拉正文（渐进披露，不用不占 token）；`/skills` 查看（标内置/用户级来源）；内置 **find-skills** 按方法论在 skills.sh / `npx skills find` 检索并适配引入外部技能，装前问清项目级/用户级 |
 | **MCP** | stdio + StreamableHTTP 双传输：settings.json `mcp_servers` 配置外部服务器，工具自动注册为 `mcp__<server>__<tool>`（npx 起服务器也行）；调用走与内置工具相同的审批/截断管线，默认逐次确认；服务器崩溃不打断主循环；子代理不接 MCP；`/mcp` 查看与指定使用（未配置时引导接入 /skill mcp-setup） |
 
 ## 测试
@@ -335,7 +335,7 @@ python -m unittest discover -s tests -v
 ## 目录
 
 ```
-miniagent/
+agmind/
   cli.py       命令行与 REPL
   loop.py      Agent Loop、系统提示词、审批
   llm.py       OpenAI 兼容客户端（SSE / tool_calls）
@@ -363,16 +363,38 @@ miniagent/
 
 ## 更新日志
 
-### 0.7.0（2026-12-17 · 发行基建：PyPI 上架就绪——发行名 codemist 定稿 + 发版流水线）
+### 0.8.0（2026-12-17 · 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体）
 
-- **发行名定稿 `codemist`**（PyPI 门牌，命令名仍 `miniagent`）：miniagent（2023 年
-  Flask 框架）双平台被占后，mini-agent / miniagent-cli / agentlite 三轮被 PyPI
-  相似名拦截——实际规则为去掉 `-_.` 分隔符后与现有项目归一化等价即拒
+- **品牌统一为 `agmind`**（agent + mind，智能体的心智）：v0.7.0 曾以
+  `codemist` 发行、命令叫 `miniagent`、数据目录叫 `~/.mini-agent`——三体不一致
+  容易困惑，全量统一后 **pip 包名 / GitHub 仓库 / 模块名 / 命令 / 数据目录
+  全部是 agmind**。改名前候选名经过 PyPI 全变体冲突检查（本体 + 连字符 +
+  下划线 simple URL 全 404），minicode 被他人占用、nanocode 撞 nano-code
+  均提前排除
+- **模块目录** `miniagent/` → `agmind/`，命令入口 `agmind = agmind.cli:entrypoint`，
+  环境变量前缀 `agmind_*`；仓库同步改名 `Sogrey/agmind`（旧地址 301 保留）
+- **数据目录**：`~/.agmind/` 为正统位置；旧 `~/.mini-agent/`、`~/.miniagent/`
+  保留只读回退（config 查找链自动兼容，未迁数据不断档；手动迁移一条命令：
+  `mv ~/.mini-agent ~/.agmind`）
+- **Trusted Publishing 双站重配**（agmind / Sogrey / agmind / release.yml /
+  pypi+testpypi）；release.yml 产物 glob 与 uvx 验证命令随发行名联动；
+  v0.7.0 的 codemist 项目保留在 PyPI 作历史发行，不再更新
+- 测试数不变 470（全量替换后回归全绿：模块/import/内置技能/find-skills 文案
+  一并替换，路径宽度敏感用例已适配）
+
+### 0.7.0（2026-12-17 · 发行基建：PyPI 上架——发行名 codemist 定稿 + 发版流水线）
+
+- **发行名定稿 `codemist`**（PyPI 门牌，命令名当时仍为 `miniagent`）：miniagent
+  （2023 年 Flask 框架）双平台被占后，mini-agent / miniagent-cli / agentlite
+  三轮被 PyPI 相似名拦截——实际规则为去掉 `-_.` 分隔符后与现有项目归一化等价即拒
   （`mini-agent` 撞 `miniagent`、`miniagent-cli` 撞 `mini-agent-cli`、
   `agentlite` 撞 `agent-lite`；`/pypi/X/json` 404 不代表可注册，带杠形态存在时
   API 查重必漏）。下载全量 simple index（96 万项目名）本地归一化比对预检 +
   表单实测，codemist 零碰撞落定；正式站与 TestPyPI 双站 Trusted Publishing
-  已登记（codemist / Sogrey / MiniAgent / release.yml）
+  已登记（codemist / Sogrey / MiniAgent 仓库当时名称 / release.yml）。
+  **本版五轮流水线磨合成型**：SHA256SUMS 移出发布目录、TestPyPI 装包端点
+  /simple/ 纠正、uvx --from 写法、pypi job 显式 needs、skip-existing——
+  每坑带注释入档。v0.8.0 起发行名改为 agmind（见上）
 - **pyproject 元数据补齐**：readme / license = "MIT"（PEP 639 + license-files）/
   classifiers ×10（Beta / Console / 3.10–3.13 / AI / 中文简体）/ [project.urls] ×4 /
   keywords；构建 requires setuptools >= 77
@@ -421,7 +443,7 @@ miniagent/
   摘要与审查模型/最近一次首包延迟（llm 客户端埋点，含最近错误）/连通性探测
   （GET /models 计时，顺带刷新缓存）/清单缓存年龄一屏可见——对齐 OpenClaw
   「改完配置必看 status」的验证习惯
-- **模型清单缓存**：GET /models 结果落盘 `~/.mini-agent/models-cache.json`
+- **模型清单缓存**：GET /models 结果落盘 `~/.agmind/models-cache.json`
   （跨项目共享，24h 新鲜期、条目上限 20）；`--list-models` 与 `/model list`
   默认命中缓存不再联网，`--list-models --refresh` 与 `/model list --refresh` 强拉；
   网络失败退回旧缓存并标注失败原因，无缓存退回厂商预设建议并标注「未经端点验证」；
@@ -546,7 +568,7 @@ miniagent/
 
 ### 0.6.6（2026-12-13 · 打包 A 阶段 + 模型厂商配置）
 
-- **用户级配置查找链**：`~/.mini-agent/config.json`（与用户级技能同根）打底，工作区
+- **用户级配置查找链**：`~/.agmind/config.json`（与用户级技能同根）打底，工作区
   `config.json` 按字段覆盖，旧 `.agent/config.json` 仅在两者都缺失时回退；文件间按字段
   合并，项目只写 `model` 也能继承全局密钥；`--config` 显式路径不叠加；`/config` 显示
   本次实际读到的文件；缺 Key 报错直接引导 env / `--init` / 项目配置
@@ -557,7 +579,7 @@ miniagent/
 - **`--init` 厂商向导**：编号选厂商 → base_url（回车取默认）→ Key（不回显，回车保留、
   `-` 清除）→ 从端点 `GET /models` 拉取真实模型清单选模型（拉取失败退回预设建议）；
   可反复运行配置多家厂商，旧厂商块保留
-- **模型列表获取更新**：`miniagent --list-models` 与会话内 `/model list` 实时拉取端点
+- **模型列表获取更新**：`agmind --list-models` 与会话内 `/model list` 实时拉取端点
   模型清单（OpenAI `data` / Ollama `models` 双格式，401 带鉴权提示）；`/provider <id>`
   会话内切换厂商（同端点沿用现有 key，跨厂商清空防拿错 key）
 - **OpenClaw 风格启动临时参数**（不落盘）：`--provider/--custom-provider-id`、
@@ -576,7 +598,7 @@ miniagent/
   候选表（来源/安装量/审计/适配）停下等用户选 → 只安装用户点名的那个；
   铁律「查找阶段只查找不安装」；安装前问范围：项目级（默认）/ 用户级（跨项目）；
   真实 API 冒烟两场（检索候选、引入 anthropics/skills@pdf）
-- **用户级技能目录** `~/.mini-agent/skills/`：合成顺序 内置 < 用户级 < 工作区 <
+- **用户级技能目录** `~/.agmind/skills/`：合成顺序 内置 < 用户级 < 工作区 <
   插件；/skills 列表标来源（内置/用户级/插件）
 - TUI 修复：并行工具树结果错位（结果只回填末条、前几条只剩一个勾）→ FIFO
   对号入座；Markdown 表格升级为整块缓冲按列宽对齐渲染（单元格折行、表头加粗、
@@ -594,7 +616,7 @@ miniagent/
   本地活）。修复：聊天框输入 --resume 就地拦截（裸 / 带 ID / 带「继续」
   尾巴 / =形态均识）切换会话，不发给模型
 - 切换前二次确认：展示目标会话摘要与代价（当前会话收尾），y/n 确认
-  （对齐 /rewind 惯例）；CLI 启动 miniagent --resume <id> 为显式传参，
+  （对齐 /rewind 惯例）；CLI 启动 agmind --resume <id> 为显式传参，
   仍直接恢复不问——两种入口行为分明
 - 启动提示与 README 会话管理段同步说明入口差异；测试 226 → 227
 
@@ -626,7 +648,7 @@ miniagent/
 
 ### 0.6.1（2026-12-12）
 
-- 内置技能（收官巩固）：随包分发的 `miniagent/builtin_skills/` 兑底方法库，
+- 内置技能（收官巩固）：随包分发的 `agmind/builtin_skills/` 兑底方法库，
   合并顺序 内置 < 工作区 < 插件（同名可覆盖）；首批两个引导技能——
   **skill-creator**（用户想把流程/规范沉淀成技能时，模型按方法论引导：
   信息收集 → frontmatter 规范（description 写"何时用"）→ 正文骨架 →
@@ -659,7 +681,7 @@ miniagent/
   生态面 fixture——t024/025 长期记忆（写入落盘、记忆纠正误导文档）、t026/027 技能
   （自主调用不可猜映射表、发版检查单强约束）、t028 MCP 全能力（stdio 服务器 +
   prompts + resources 进沙箱）、t029 项目权限 deny 墙、t030 审查子代理。
-  fixture 可携带 .mini-agent/ 目录，与真实项目同路径同格式
+  fixture 可携带 .agmind/ 目录，与真实项目同路径同格式
 - **修复 P0：项目 deny 墙在真实 loop 从未生效**（t029 首跑暴露）：policy.check
   命中项目 deny 的 Decision 未设 hard_deny / requires_approval，被 Approver
   （auto/--yes）当"无需确认"直接放行；v0.4.4 单测只测了 policy 层所以全绿。
@@ -673,7 +695,7 @@ miniagent/
 
 - 轨迹归档与回放（质量基建一期）：评测失败任务自动归档到 `evals/traces/<id>/`
   （task.json + verdict.json + sandbox 终态 + transcript.jsonl + checkpoints.jsonl，
-  排除 .mini-agent 会话杂物；`--keep-traces` 强制全部，同 id 只留最新）；
+  排除 .agmind 会话杂物；`--keep-traces` 强制全部，同 id 只留最新）；
   `python -m evals.replay` 渲染人类可读时间线（用户/模型/调用/钩子/检查点/压缩按时间戳合并），
   `--tools` 扫工具序列、`--repro` 出失败复现命令
 - 评测扩容 21 → 23 题：t022 验证回路门禁专项（8 用例钉住表面修复，测试即需求，
@@ -686,7 +708,7 @@ miniagent/
 
 ### 0.5.3（2026-12-12）
 
-- Plugins（三期收官）：`.mini-agent/plugins/<名>/` 或 `--plugin <路径>`（可重复）。
+- Plugins（三期收官）：`.agmind/plugins/<名>/` 或 `--plugin <路径>`（可重复）。
   manifest.json + 五积木：skills/ 与 commands/ 目目录（同名插件胜，团队约定覆盖个人），
   hooks / mcp_servers / permissions 内嵌 manifest（追加语义，deny 全生效）
 - 坏插件跳过不拖垮启动（终端提示）；仓库内插件优先于同名 --plugin；子代理不继承插件生态面
@@ -735,7 +757,7 @@ miniagent/
 
 ### 0.4.4（2026-12-12）
 
-- 项目级权限规则（二期收官项）：`.mini-agent/settings.json` 新增 `permissions.allow / deny`，
+- 项目级权限规则（二期收官项）：`.agmind/settings.json` 新增 `permissions.allow / deny`，
   条目格式 `"工具名 附加样式"`，如 `"run_shell *git push*"`（团队禁推）、`"edit_file src/**"`
   （src 下免询问）；附加样式 fnmatch 匹配路径/命令原文，只写工具名匹配全部调用。
   deny 优先于 allow；allow 只跳过逐次询问，不能越过内置硬拒绝（rm -rf）与只读模式；
@@ -744,7 +766,7 @@ miniagent/
 
 ### 0.4.3（2026-12-12）
 
-- Skills 渐进披露（团队/领域知识不用改代码）：`.mini-agent/skills/<名字>/SKILL.md`，
+- Skills 渐进披露（团队/领域知识不用改代码）：`.agmind/skills/<名字>/SKILL.md`，
   frontmatter 写 name + description 即注册一个技能。系统提示只注入一行索引（名字+一句话描述），
   新工具 `skill_read` 按需拉正文（超大截断），不用不占一个 token；属读类无审批；`/skills` 查看。
   与文件命令分工：commands = 用户触发的模板命令（/deploy填参），skills = 模型描述驱动的方法论
@@ -818,9 +840,9 @@ miniagent/
 - 生命周期钩子（Hooks）：PreToolUse / PostToolUse / Stop / UserPromptSubmit /
   SessionStart 五事件，退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环，
   无配置零开销；钩子子进程强制 UTF-8 输出，Windows 下中文不再乱码
-- 文件命令：`.mini-agent/commands/*.md` 加载为斜杠命令（frontmatter 描述 + 位置参数模板），
+- 文件命令：`.agmind/commands/*.md` 加载为斜杠命令（frontmatter 描述 + 位置参数模板），
   团队约定不用改代码
-- 会话管理：`/sessions` 列表、`miniagent --resume <序号或ID>`、`/fork <序号或ID>` 分叉快照
+- 会话管理：`/sessions` 列表、`agmind --resume <序号或ID>`、`/fork <序号或ID>` 分叉快照
 - WebFetch 工具：`web_fetch`（标准库 urllib，HTML 剥壳，本地/内网地址硬拒绝防 SSRF），
   工具总数 10→11
 - TUI：连续同工具调用合并为树形显示（`● Read × 3` + ├/└ 分支），单次保持原两行样式
@@ -831,7 +853,7 @@ miniagent/
 - 跨对话长期记忆：`memory_append` / `memory_read` 工具、`/memory` 命令，
   新对话自动注入 MEMORY.md 与近期会话日志；会话结束自动写每日日志
 - 记忆过滤（宁缺毋滥）：闲聊/寒暄拒收、重复跳过、纯闲聊会话不落日志
-- `.mini-agent/` 目录约定：memory / sessions / tmp 三类分目录，git 忽略；
+- `.agmind/` 目录约定：memory / sessions / tmp 三类分目录，git 忽略；
   旧 `.agent/sessions` 兼容回退
 - docs/ 文档四件套：开发状态、执行流程架构、三期能力路线图、能力雷达（优化优先级基准）
 - 测试 55 → 61 个

@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 MAX_READ_LINES = 600
 MAX_LINE_CHARS = 2_000
-SKIP_DIRS = {".git", "node_modules", ".agent", "__pycache__", ".venv", "dist", "build", ".next", ".mini-agent"}
+SKIP_DIRS = {".git", "node_modules", ".agent", "__pycache__", ".venv", "dist", "build", ".next", ".agmind"}
 
 
 @dataclass
@@ -517,7 +517,7 @@ tool("todo_read", "读取当前任务清单。", {"type": "object", "properties"
 
 
 # --------------------------------------------------------------------------
-# 跨对话记忆（.mini-agent/memory/，见 memory.py 的三级记忆说明）
+# 跨对话记忆（.agmind/memory/，见 memory.py 的三级记忆说明）
 # --------------------------------------------------------------------------
 
 
@@ -551,7 +551,7 @@ tool(
 
 tool(
     "memory_read",
-    "读取长期记忆（.mini-agent/memory/MEMORY.md 全文）。想不起之前约定时先查这里。",
+    "读取长期记忆（.agmind/memory/MEMORY.md 全文）。想不起之前约定时先查这里。",
     {"type": "object", "properties": {}, "required": []},
 )(memory_read)
 
@@ -638,7 +638,7 @@ def web_fetch(ctx: ToolContext, url: str, offset: int = 0, if_modified_since: st
             "\n# 避免重复抓取浪费轮数；确需刷新内容可传 if_modified_since。",
         )
 
-    headers = {"User-Agent": "miniagent/0.3", "Accept": "text/*,application/json,*/*"}
+    headers = {"User-Agent": "agmind/0.3", "Accept": "text/*,application/json,*/*"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
     if if_modified_since:
@@ -871,7 +871,7 @@ def skill_read(ctx: ToolContext, name: str) -> ToolResult:
         if ok:
             return ToolResult(True, f"# 服务器提示词 {name}\n\n{text}", {"skill": name})
         raise ToolError(text or f"提示词不存在: {name}")
-    available = "、".join(s.name for s in loaded) or "（无技能，目录 .mini-agent/skills/ 为空）"
+    available = "、".join(s.name for s in loaded) or "（无技能，目录 .agmind/skills/ 为空）"
     if ctx.mcp is not None:
         specs = ctx.mcp.all_prompt_specs()
         if specs:

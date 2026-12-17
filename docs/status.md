@@ -1,6 +1,6 @@
-# MiniAgent 开发状态
+# agmind 开发状态
 
-> 基准版本：**v0.7.0**（2026-12-17，发行基建：PyPI 上架就绪——发行名 codemist 定稿 + 发版流水线）
+> 基准版本：**v0.8.0**（2026-12-17，全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体，旧 ~/.mini-agent 只读回退）
 > 代码规模：实现 ~9,100 行 + 测试 ~5,600 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，470 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | 短期 | 当前上下文窗口内 | `context.compact`：token 超预算自动压缩，保任务头 + 最近窗口 |
 | 中期 | 单次会话跨轮次 | `session.py`：messages 快照 + `--resume` + 检查点 `/undo` + **轮次快照 `/tree` `/rewind`（默认对话+文件回退，chat 仅对话）** |
-| **长期** | **跨对话、跨进程** | `memory.py`：`.mini-agent/memory/MEMORY.md`（模型追加长期要点：决策、踩坑、用户习惯、收益）+ 每日会话日志 + 新对话启动自动注入 |
+| **长期** | **跨对话、跨进程** | `memory.py`：`.agmind/memory/MEMORY.md`（模型追加长期要点：决策、踩坑、用户习惯、收益）+ 每日会话日志 + 新对话启动自动注入 |
 
 **过滤策略（宁缺吣滥，防记忆膨胀）**：
 
@@ -77,12 +77,12 @@
   退出时 `close()` 补结果与 tokens 行
 - 注入上限：MEMORY.md 8k、近期日志 4k 字符，超出取尾保新
 
-目录约定（项目根，git 忽略）：`.mini-agent/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
+目录约定（项目根，git 忽略）：`.agmind/memory/`（长期记忆与日志）、`sessions/`（会话数据）、`tmp/`（agent 临时产物）；旧 `.agent/sessions` 兼容回退。
 
 ## 模块与行数（v0.6.15 实测）
 
 ```
-miniagent/
+agmind/
   cli.py         1353 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换、清单缓存与 /model status
   tools.py       939 行  14 个工具 + JSON Schema + 按配置门控（gated）
   editor.py      713 行  输入框（边框、原始键事件、补全、历史、软折行）
@@ -106,9 +106,9 @@ miniagent/
   commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
   skills.py      153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
   highlight.py   116 行  代码块语法高亮（py/js/ts/json/bash）
-  filecommands.py 93 行  .mini-agent/commands 文件命令加载
+  filecommands.py 93 行  .agmind/commands 文件命令加载
   __init__.py      7 行  包入口（版本号单一来源之一）
-  __main__.py      7 行  python -m miniagent 入口
+  __main__.py      7 行  python -m agmind 入口
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
@@ -119,13 +119,38 @@ miniagent/
 
 ## 已交付（按版本）
 
-**v0.7.0（2026-12-17 · 发行基建：PyPI 上架就绪——发行名 codemist 定稿 + 发版流水线）**
+**v0.8.0（2026-12-17 · 全量改名 agmind：发行名/仓库/模块/命令/数据目录五位一体）**
 
-- **发行名定稿 `codemist`**（PyPI 门牌，命令名仍 `miniagent`）：三轮相似名被拦
+- **品牌统一 `agmind`**（agent + mind，智能体的心智）：v0.7.0 的 codemist /
+  miniagent / .mini-agent 三体不一致引发困惑，全量统一后 pip 包名、GitHub 仓库
+  （Sogrey/agmind，旧地址 301 保留）、模块目录、CLI 命令、数据目录全部同名
+- **改名安全验证**：候选名全变体冲突检查（本体+连字符+下划线 simple URL
+  全 404）——minicode 已被他人占用（2025 加密工具）、nanocode 撞 nano-code、
+  agmind 全变体零碰撞；第二候选批（nanocoding/smolcode/codewisp 等 17 名
+  备查）留档以防后续改名需求
+- **兼容策略**：旧 `~/.mini-agent/`、`~/.miniagent/` 在 config 查找链保留只读
+  回退，用户未迁数据不断档；工作区 `.agmind/`（skills/commands/plugins/
+  settings）与 `~/.agmind/`（config/skills/models-cache）为正统位置
+- **全量替换范围**：源码 44 处 + 测试 180 处 + 文档 66 处 + builtin_skills
+  全文案 + release.yml（产物 glob/uvx/DEV-NOTES）+ pyproject（name/scripts/
+  urls/packages）+ tests.yml；Trusted Publishing 双站以 agmind 重配
+- **踩坑（机械替换教训）**：① 0.7.0 历史段落被替换成自指错乱（mini-agent
+  → agmind 后「agmind 撞 agmind」），历史记录须手工恢复史实；②
+  USER_CONFIG 旧回退常量被一并替换失去兼容意义，须显式恢复为旧目录字面量；
+  ③ 路径宽度敏感用例（shorten 中间省略）随字符串变长短翻车，须适配
+- **PyPI 上的 codemist 项目**：保留作历史发行（v0.7.0），不再更新；agmind
+  是正统后续
+- 测试数不变 470（全量替换后回归全绿）
+
+**v0.7.0（2026-12-17 · 发行基建：PyPI 上架——发行名 codemist 定稿 + 发版流水线）**
+
+- **发行名定稿 `codemist`**（PyPI 门牌，命令名当时仍为 `miniagent`）：三轮相似名被拦
   （mini-agent / miniagent-cli / agentlite，实际规则 = norm 归一化等价即拒，
   详见 roadmap 命名史）后，全量 simple index（96 万项目名）本地 norm 比对预检
   + 表单实测零碰撞落定；正式站与 TestPyPI 双站 Trusted Publishing 已登记
-  （codemist / Sogrey / MiniAgent / release.yml）
+  （codemist / Sogrey / MiniAgent 仓库当时名称 / release.yml）；
+  五轮流水线磨合成型（SHA256SUMS 移出发布目录、/simple/ 端点、uvx --from、
+  pypi 显式 needs、skip-existing）；v0.8.0 起发行名改为 agmind（见上）
 - **pyproject 元数据补齐**：readme / license = "MIT"（PEP 639 + license-files）/
   classifiers ×10 / [project.urls] ×4 / keywords；构建 requires setuptools >= 77
 - **发版流水线 release.yml**：tag v* 触发 → 470 单测门禁 → wheel + sdist
@@ -174,7 +199,7 @@ miniagent/
 - **/model status**：一屏看链路——厂商/端点/主模型/Key 来源（只报变量名不露值）/
   备用链/摘要模型/审查模型/最近一次首包延迟（llm 客户端埋点，含最近错误）/连通性
   探测（GET /models 计时，顺带刷新缓存）/清单缓存年龄
-- **模型清单缓存**：`~/.mini-agent/models-cache.json`（跨项目共享，24h 新鲜期，
+- **模型清单缓存**：`~/.agmind/models-cache.json`（跨项目共享，24h 新鲜期，
   条目上限 20）；`--list-models` 与 `/model list` 默认命中缓存不再联网，
   `--list-models --refresh` / `/model list --refresh` 强拉；网络失败退回旧缓存并
   标注失败原因，无缓存时退回厂商预设建议并标注「未经端点验证」；预设建议与端点
@@ -262,11 +287,11 @@ miniagent/
 
 **v0.6.6（2026-12-13 · 打包 A 阶段 + 模型厂商配置）**
 
-- **用户级配置查找链**：`~/.mini-agent/config.json` 打底（与用户级技能同根，兼容
-  `~/.miniagent/` 旧写法），工作区 `config.json` 按字段覆盖，旧 `.agent/config.json`
+- **用户级配置查找链**：`~/.agmind/config.json` 打底（与用户级技能同根，兼容
+  `~/.agmind/` 旧写法），工作区 `config.json` 按字段覆盖，旧 `.agent/config.json`
   仅在两者都缺失时回退；`--config` 显式路径不叠加；`/config` 显示实际读取的文件；
   缺 Key 报错引导 env / `--init` / 项目配置
-- **模型厂商配置**（对齐 OpenClaw 配置过程）：`miniagent/providers.py` 10 个预设
+- **模型厂商配置**（对齐 OpenClaw 配置过程）：`agmind/providers.py` 10 个预设
   （天翼AI/星辰 MaaS、DeepSeek、阿里云百炼、智谱、Kimi、硅基流动、火山方舟、OpenAI、
   Ollama、自定义）；配置 `providers` 多厂商预留 + `provider` 选择；key 解析
   块 > 厂商专属环境变量 > 通用环境变量；顶层显式字段优先于厂商块（老配置无感）
@@ -301,15 +326,15 @@ miniagent/
 - Hooks：5 生命周期钩子（PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart），
   退出码 2 拦截、1 提示回灌、0 静默；崩溃/超时不打断主循环，无配置零开销；
   钩子子进程强制 UTF-8 输出（Windows 下中文不再乱码）
-- 文件命令：`.mini-agent/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
+- 文件命令：`.agmind/commands/*.md` → 斜杠命令，frontmatter + 位置参数模板
 - 会话管理：`/sessions` 列表、`--resume <序号或ID>`、`/fork` 分叉快照
 - web_fetch 工具（防 SSRF）；TUI 工具调用树形合并；测试 61 → 94
 
 **v0.6.5（2026-12-13 · 真机反馈四轮）——内置 find-skills 与可用性修复**
 
-- `miniagent/builtin_skills/find-skills/`：第三个随包兑底技能。本地索引覆盖不了任务时，
+- `agmind/builtin_skills/find-skills/`：第三个随包兑底技能。本地索引覆盖不了任务时，
   按方法论在 skills.sh 检索（`npx skills find <关键词>`，带关键词为非交互输出）、
-  评估（来源 / 安装量 / 安全审计 / 适配度），再落到 `.mini-agent/skills/`：优先用
+  评估（来源 / 安装量 / 安全审计 / 适配度），再落到 `.agmind/skills/`：优先用
   raw.githubusercontent 直取原文，git clone 不通时不反复重试；改写 frontmatter
   （description 必须单行）与工具名映射后写入，附来源行；只读正文、不执行夹带脚本、
   不跳过审计
@@ -341,7 +366,7 @@ miniagent/
   测试 229 → 234（工具树 FIFO 回填、表格对齐/列内折行/不读灰/无分隔行兜底、
   序号契约）
 - **真机反馈修订（第三轮，三条）**：
-  ① 用户级技能目录（skills.py）：新增 `~/.mini-agent/skills/` 加载层，
+  ① 用户级技能目录（skills.py）：新增 `~/.agmind/skills/` 加载层，
   合成顺序 内置 < 用户级 < 工作区 < 插件；Skill.origin 标来源，
   /skills 列表给内置/用户级/插件打标；此前只有项目级目录，装到用户级
   的技能其他项目根本加载不到；
@@ -373,7 +398,7 @@ miniagent/
   切换（同 /switch 同进程机制），不发给模型
 - 切换前二次确认：聊天框输入属「猜测意图」（误触手滑风险），展示目标
   会话摘要与代价后 y/n 确认，取消留在当前会话；CLI 启动参数
-  miniagent --resume <id> 为用户显式传参，直接恢复不问；启动提示与
+  agmind --resume <id> 为用户显式传参，直接恢复不问；启动提示与
   /sessions 尾注、README 同步说明两种入口差异
 - MCP clientInfo.version 补同步（0.6.3 → 0.6.4）；测试 226 → 227
   （--resume 输入拦截七形态用例；y/n 确认链路为交互 input，与 /rewind
@@ -414,7 +439,7 @@ miniagent/
 
 **v0.6.1（2026-12-12）**
 
-- 内置技能（收官巩固项）：随包分发的 `miniagent/builtin_skills/` 方法论兑底库，
+- 内置技能（收官巩固项）：随包分发的 `agmind/builtin_skills/` 方法论兑底库，
   合并顺序 内置 < 工作区 < 插件（同名可覆盖——内置是兑底不是枷锁）；
   所有技能入口（loop 系统提示 / /skills / /skill / 补全）单点接入（load_skills）。
   首批两个：**skill-creator**（用户要沉淀流程时引导创建技能：信息收集 →
@@ -451,7 +476,7 @@ miniagent/
 **v0.5.5（2026-12-12）**
 
 - 质量基建二期：评测 23 → 30 题（30 题目标达成）。七道新题首次携带生态面
-  fixture（.mini-agent/ 目录直接进沙箱，与真实项目同路径同格式）：t024/025
+  fixture（.agmind/ 目录直接进沙箱，与真实项目同路径同格式）：t024/025
   长期记忆（写入落盘 / 记忆纠正误导文档）、t026/027 技能（自主调用不可猜映射 /
   发版检查单强约束）、t028 MCP 全能力（_stdio 服务器 + prompts + resources），
   t029 项目权限 deny 墙、t030 审查子代理 e2e；全量回归 30/30
@@ -468,7 +493,7 @@ miniagent/
 **v0.5.4（2026-12-12）**
 
 - 质量基建一期：评测失败任务自动归档（`evals/traces/<id>/`：题目、判定、沙箱终态
-  （排除 .mini-agent 会话杂物）、transcript.jsonl、checkpoints.jsonl；`--keep-traces` 强制全部，
+  （排除 .agmind 会话杂物）、transcript.jsonl、checkpoints.jsonl；`--keep-traces` 强制全部，
   同 id 只留最新）；`evals/replay.py` 人类可读回放（事件流与写操作记录按时间戳合并成
   时间线，`--tools` 扫工具序列，`--repro` 出失败复现命令）——首个真实用例当天兑现：
   t001 首跑 FAIL 靠回放定位为终轮空 content（采样波动），重跑即过
@@ -482,7 +507,7 @@ miniagent/
 
 **v0.5.3（2026-12-12）**
 
-- Plugins（三期收官项）：`.mini-agent/plugins/<名>/` 或 `--plugin <路径>`（可重复）；
+- Plugins（三期收官项）：`.agmind/plugins/<名>/` 或 `--plugin <路径>`（可重复）；
   manifest.json + 五积木——skills/ 与 commands/ 目录（同名插件胜，团队约定覆盖个人）、
   hooks / mcp_servers / permissions 内嵌 manifest（追加语义，deny 全生效）
 - 接线：HookRunner 接受 plugin_hooks；loop.skills 换 merged_skills（插件技能进索引）；
@@ -543,7 +568,7 @@ miniagent/
 
 **v0.4.4（2026-12-12）**
 
-- 项目级权限规则（团队约定 clone 即生效）：`.mini-agent/settings.json` 的
+- 项目级权限规则（团队约定 clone 即生效）：`.agmind/settings.json` 的
   `permissions.allow / deny`，条目 `"工具名 附加样式"`（附加样式 fnmatch 匹配路径/命令，
   只写工具名匹配全部调用）；deny 优先于 allow；allow 可跳过逐次询问但不越过内置
   硬拒绝与只读模式；解析失败静默为空不拖垮启动。roadmap 验收原题
@@ -551,7 +576,7 @@ miniagent/
 
 **v0.4.3（2026-12-12）**
 
-- Skills 渐进披露（skills.py 约 120 行）：`.mini-agent/skills/<name>/SKILL.md`，frontmatter
+- Skills 渐进披露（skills.py 约 120 行）：`.agmind/skills/<name>/SKILL.md`，frontmatter
   name + description（缺省用目录名）；系统提示只注入一行技能索引，新工具 skill_read
   按需拉正文（>12k 截断，与 AGENTS.md 同口径）；属读类（无审批）；`/skills` 命令查看。
   与文件命令分工：commands = 用户触发的模板命令，skills = 模型描述驱动的方法论
@@ -614,7 +639,7 @@ miniagent/
 - 跨对话长期记忆（`memory.py`）：`memory_append` / `memory_read` 工具、`/memory` 命令、
   新对话自动注入 MEMORY.md 与近期会话日志、会话结束自动写每日日志
 - 记忆过滤：闲聊/寒暄拒收、重复跳过、纯闲聊会话不写日志（宁缺毋滥）
-- `.mini-agent/` 目录约定：memory / sessions / tmp 三类分目录；
+- `.agmind/` 目录约定：memory / sessions / tmp 三类分目录；
   会话目录自 `.agent/sessions` 迁入并兼容回退
 
 ## 明确没有的（刻意不做，见 roadmap）
@@ -626,7 +651,7 @@ worktree 并行、LSP/tree-sitter 代码索引、OS 级沙箱、prompt caching�
 
 ## 质量基线
 
-- 470 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.mini-agent/`）
+- 470 个离线用例（`python -X utf8 -m unittest discover -s tests`），无需 API Key（t031 评测题额外需要 mypy；涉及用户级配置的用例注入临时 home，不读真机 `~/.agmind/`）
 - 评测集 32 题（`python -m evals.run`，真实 API；context 10 / verify 6 / tools 4 / hooks 3 /
   subagent 2 / memory 2 / skills 2 / state 1 / mcp 1 / permissions 1，其中 7 题携带离线回放 fixture）
 - 离线回放回归（`evals/run.py --replay`，fixtures 7 题，报告分离 last_report.replay.json，进 CI）
@@ -637,7 +662,7 @@ worktree 并行、LSP/tree-sitter 代码索引、OS 级沙箱、prompt caching�
 
 ## 仓库
 
-- 远程：github.com/Sogrey/MiniAgent（main 与 dev 同步于 `v0.6.15`，tag 至 `v0.6.15`）
+- 远程：github.com/Sogrey/agmind（main 与 dev 同步于 `v0.6.15`，tag 至 `v0.6.15`）
 - 分支约定：dev 为工作分支，main 保持稳定；提交遵循 Conventional Commits
 
 > AI生成

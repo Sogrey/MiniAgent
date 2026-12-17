@@ -1,14 +1,14 @@
 <div align="center">
 
-# 🤖 MiniAgent
+# 🤖 agmind
 
-**MiniAgent — a zero-dependency command-line coding agent skeleton.**
+**agmind — a zero-dependency command-line coding agent skeleton.**
 
 Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled terminal TUI · MCP / Skills / Hooks / Plugins / 3-level memory
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.7.0-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.8.0-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
 [![tests](https://img.shields.io/badge/tests-470%20passing-brightgreen.svg)](#tests)
@@ -17,7 +17,7 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 ---
 
-MiniAgent takes apart the core of "agent programming" and looks inside: Agent
+agmind takes apart the core of "agent programming" and looks inside: Agent
 Loop, tool layer (ACI), context compression, permission sandbox, session
 checkpoints. It is not a product — it is a field you can experiment in. Swap
 the model for any OpenAI-compatible endpoint (TeleAI MaaS, DeepSeek, Qwen,
@@ -28,12 +28,12 @@ The terminal UI is also hand-rolled — no prompt_toolkit / rich / readline:
 a bordered input box (Enter to send, Ctrl/Shift+Enter for newline, CJK soft
 wrap, Tab completion menu, history, freezes into a user message card on submit),
 streaming Markdown, CJK hanging indent, code-block syntax highlighting, and a
-collapsible reasoning panel — all in `miniagent/editor.py`, `markdown.py`,
+collapsible reasoning panel — all in `agmind/editor.py`, `markdown.py`,
 `highlight.py`, and `theme.py`.
 
 Three levels of memory: in-window auto compression (keeps the task header plus
 the recent window when over budget), session snapshots (restore with
-`--resume`), and cross-conversation long-term memory (`.mini-agent/memory/`:
+`--resume`), and cross-conversation long-term memory (`.agmind/memory/`:
 a MEMORY.md the model can append to, plus automatic per-day session logs;
 injected into every new conversation; chit-chat is rejected, duplicates
 skipped). See [docs/architecture.md](docs/architecture.md) (Chinese) for details.
@@ -50,30 +50,30 @@ Requires Python 3.10+, no third-party dependencies.
 ### Install (transition channel before PyPI)
 
 ```bash
-uv tool install git+https://github.com/Sogrey/MiniAgent
+uv tool install git+https://github.com/Sogrey/agmind
 # without uv:
-pip install git+https://github.com/Sogrey/MiniAgent
+pip install git+https://github.com/Sogrey/agmind
 ```
 
-The installed command is `miniagent`; running from source with
-`python -m miniagent` still works.
+The installed command is `agmind`; running from source with
+`python -m agmind` still works.
 
 > Once published on PyPI, networks in mainland China can use a mirror:
-> `pip install mini-agent -i https://pypi.tuna.tsinghua.edu.cn/simple` (final package name TBD).
+> `pip install agmind -i https://pypi.tuna.tsinghua.edu.cn/simple` (final package name TBD).
 
 ### First-run configuration (pick one)
 
 ```bash
-miniagent --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleAI / DeepSeek / … / custom) →
+agmind --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleAI / DeepSeek / … / custom) →
                    # paste key (echoed locally; on 401 the wizard asks again instead of proceeding) →
                    # the models available under that key are listed; ↑/↓ to pick the default model
-                   # (switchable anytime in chat with /model); writes user-level ~/.mini-agent/config.json;
+                   # (switchable anytime in chat with /model); writes user-level ~/.agmind/config.json;
                    # re-run to configure more providers (previous ones are kept)
 ```
 
-- Env vars: `MINIAGENT_API_KEY` / `OPENAI_API_KEY` (highest priority)
+- Env vars: `agmind_API_KEY` / `OPENAI_API_KEY` (highest priority)
 - Project config: `cp config.example.json config.json`, then fill in api_key (git-ignored)
-- Lookup chain: env vars > workspace `config.json` > user-level `~/.mini-agent/config.json` >
+- Lookup chain: env vars > workspace `config.json` > user-level `~/.agmind/config.json` >
   legacy `.agent/config.json` (fallback only when neither user-level nor root config exists).
   Files merge per key, so a project can override just `model` and inherit a global key;
   `--config <path>` reads only that file, no layering
@@ -82,17 +82,17 @@ miniagent --init   # interactive wizard: pick a provider with ↑/↓ arrows (Te
 
 ```bash
 # Interactive (current directory is the workspace by default)
-miniagent
-miniagent -C /path/to/repo
+agmind
+agmind -C /path/to/repo
 
 # Explicit config file outside the lookup chain
-miniagent --config config.json -C /path/to/repo
+agmind --config config.json -C /path/to/repo
 
 # One-shot execution (for CI)
-miniagent -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
+agmind -C /path/to/repo -p "run the tests and fix failures" --yes --max-turns 30
 
 # Read-only / plan mode: look but don't touch
-miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
+agmind -C /path/to/repo --plan -p "outline the auth flow of this project"
 ```
 
 ### Trust & safety
@@ -104,7 +104,7 @@ miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
 > `config.example.json` is a secret-free sample; `config.json` holds real keys
 > and is excluded via `.gitignore`. Configs at the legacy path
 > `.agent/config.json` are still read (fallback). Session data lives
-> under `.mini-agent/sessions/`.
+> under `.agmind/sessions/`.
 
 ### Configuration Reference
 
@@ -114,7 +114,7 @@ miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
 | `providers` | {} | Reserved per-provider blocks `{id: {base_url, api_key, model}}`; `--init` merges into it |
 | `base_url` | OpenAI official | OpenAI-compatible endpoint (TeleAI MaaS / DeepSeek / Qwen / Ollama / vLLM); explicit top-level beats the provider block |
 | `model` | gpt-4o-mini | Model name; fetch the real list via `/model list` or `--list-models` |
-| `api_key` | empty | Secret; can also come from the provider block or a provider-specific env var (e.g. `TELEAI_API_KEY`); `MINIAGENT_API_KEY` / `OPENAI_API_KEY` win |
+| `api_key` | empty | Secret; can also come from the provider block or a provider-specific env var (e.g. `TELEAI_API_KEY`); `agmind_API_KEY` / `OPENAI_API_KEY` win |
 | `temperature` | 0.1 | Sampling temperature |
 | `timeout` | 120 | Per-request timeout (seconds) |
 | `stream` | true | Streaming output; disable with `--no-stream` |
@@ -127,7 +127,7 @@ miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
 | `auto_approve` | false | Auto-approve writes and routine commands (high-risk commands still confirmed one by one); `--yes` |
 | `read_only` | false | Read-only / plan mode, no writes or mutating commands; `--plan` |
 | `deny_globs` | see sample | Sensitive-path rules; matches are hard-denied for read and write |
-| `session_root` | .mini-agent/sessions | Session data directory (relative paths resolve against the workspace) |
+| `session_root` | .agmind/sessions | Session data directory (relative paths resolve against the workspace) |
 | `subagent_enabled` | true | Allow the main agent to dispatch read-only subagents via `task` |
 | `subagent_max_turns` | 15 | The subagent's own turn budget (independent of the main loop) |
 | `subagent_max_tokens_chars` | 4000 | Char cap of the subagent summary fed back to the main context |
@@ -136,14 +136,14 @@ miniagent -C /path/to/repo --plan -p "outline the auth flow of this project"
 | `default_hooks` | auto | Zero-config default hooks (verification loop): auto = don't inject if the user configured hooks; on = always append; off = disabled |
 | `auto_review` | auto | Automatic review gate: blocks once when changed files reach the threshold and no review subagent was dispatched (then lets it pass to avoid loops); on treats the threshold as 1; off disables |
 | `auto_review_files` | 3 | Changed-file threshold that triggers the review gate |
-| `mcp_enabled` | true | Master switch for MCP external servers (server list lives in workspace `.mini-agent/settings.json`) |
+| `mcp_enabled` | true | Master switch for MCP external servers (server list lives in workspace `.agmind/settings.json`) |
 | `mcp_call_timeout` | 60 | Per-call MCP timeout (seconds) |
 
 Fields starting with `_` are comments and ignored; other unknown fields are
 reported as ignored at startup.
 
 Config files merge per key: env vars > workspace `config.json` > user-level
-`~/.mini-agent/config.json` > legacy `.agent/config.json` (read only when neither
+`~/.agmind/config.json` > legacy `.agent/config.json` (read only when neither
 user-level nor root config exists); `/config` shows which files were actually loaded.
 
 ### Model providers
@@ -186,21 +186,21 @@ picked by `provider`:
 - In-session: `/provider` lists/switches providers, `/model list` fetches the real model list from the endpoint (GET `/models`), `/model <ID>` switches
 - `/model status` shows the whole chain at a glance: provider, endpoint, primary model, key source,
   fallback chain, summary/review models, last first-byte latency, connectivity and list-cache age
-- Model list cache (`~/.mini-agent/models-cache.json`, reused for 24h): `/model list` and `--list-models`
+- Model list cache (`~/.agmind/models-cache.json`, reused for 24h): `/model list` and `--list-models`
   stop hitting the network after the first call; `--refresh` forces a fetch; on network failure the stale
   cache is used with a note, falling back to preset suggestions when no cache exists
 
 One-shot overrides (not persisted; flag names follow the OpenClaw habit):
 
 ```bash
-miniagent --provider teleai --model Xing4.1-Preview
-miniagent --custom-provider-id my-local-model \
+agmind --provider teleai --model Xing4.1-Preview
+agmind --custom-provider-id my-local-model \
          --custom-base-url http://localhost:8000/v1 \
          --custom-model-id deepseek-coder-v2 \
          --custom-api-key "your-api-key-if-needed" \
          --custom-compatibility openai
-miniagent --list-models   # fetch and print the endpoint's model list, then exit
-miniagent --list-models --refresh   # ignore the local cache and refetch
+agmind --list-models   # fetch and print the endpoint's model list, then exit
+agmind --list-models --refresh   # ignore the local cache and refetch
 ```
 
  > `--compatibility` accepts `openai` (default, /chat/completions + Bearer) or `anthropic`
@@ -228,7 +228,7 @@ Ctrl-D exits; typing `/` auto-opens the command menu (Tab also works).
 
 ### Hooks: Making Verification a Mechanism
 
-Configure lifecycle hooks in `.mini-agent/settings.json` — e.g. force tests
+Configure lifecycle hooks in `.agmind/settings.json` — e.g. force tests
 after every code change:
 
 ```json
@@ -252,7 +252,7 @@ configuration.
 
 ### MCP: Plugging into the External Tool Ecosystem
 
-Configure MCP servers in `.mini-agent/settings.json` (stdio local subprocess or
+Configure MCP servers in `.agmind/settings.json` (stdio local subprocess or
 StreamableHTTP remote) and their tools appear in the model's tool table:
 
 ```json
@@ -293,10 +293,10 @@ completes server names; with nothing configured it points you to
 ### Plugins: Packing a Team Workflow into One Directory
 
 A plugin = a container of existing building blocks; drop it in and everything
-takes effect (`.mini-agent/plugins/<name>/` or `--plugin <path>`):
+takes effect (`.agmind/plugins/<name>/` or `--plugin <path>`):
 
 ```
-.mini-agent/plugins/release/
+.agmind/plugins/release/
   manifest.json        # {"name": "release", "description": "release flow", "mcp_servers": {...}, "hooks": [...], "permissions": {...}}
   skills/…/SKILL.md    # skills (same-name plugin wins: team conventions override personal)
   commands/*.md         # slash commands (same-name plugin wins)
@@ -308,7 +308,7 @@ broken plugin is skipped entirely without breaking startup.
 
 ### File Commands: Team Conventions Without Code Changes
 
-Drop a markdown file into `.mini-agent/commands/` and it becomes a slash
+Drop a markdown file into `.agmind/commands/` and it becomes a slash
 command:
 
 ```markdown
@@ -325,7 +325,7 @@ auto-opened command menu lists file commands too.
 ### Session Management
 
 - `/sessions` lists past sessions (time + first-user-message summary, new → old)
-- Restore: `miniagent --resume <index-or-ID>` (index = the /sessions list
+- Restore: `agmind --resume <index-or-ID>` (index = the /sessions list
   number); typing `--resume <ID>` directly in the chat box works the same —
   intercepted in place, confirmed with a prompt, then switches sessions; never
   sent to the model
@@ -343,7 +343,7 @@ auto-opened command menu lists file commands too.
 | Context | Token estimation, head/tail truncation of tool output, compression by "indivisible units", orphan tool_call cleanup |
 | Memory | Three levels: in-window compression → session snapshots `--resume` → cross-conversation long-term memory (MEMORY.md + daily logs, auto-injected into new conversations, chit-chat rejected); logs flushed per turn (kill-safe), recording only task/action/result, no noise |
 | **Hooks** | 5 lifecycle hooks: PreToolUse/PostToolUse/Stop/UserPromptSubmit/SessionStart; exit 2 blocks, 1 feeds back, 0 silent; crashes/timeouts never break the main loop; zero overhead with no config |
-| **File commands** | `.mini-agent/commands/*.md` loaded as slash commands, frontmatter description + positional-arg templates; built-ins win name collisions |
+| **File commands** | `.agmind/commands/*.md` loaded as slash commands, frontmatter description + positional-arg templates; built-ins win name collisions |
 | **Sessions** | `/sessions` list (summaries), `--resume <index-or-ID>`, chat-box `--resume` (confirmed switch), `/fork` snapshot fork |
 | Session internals | JSONL event log, message snapshots, `--resume`, file-level checkpoints and `/undo` |
 | Input box | Bordered card, Enter to send, Ctrl/Shift+Enter newline (raw key events on Windows), CJK soft wrap, Tab completion menu, ↑↓ history, freezes into user card on submit; hint line with operation tips on the left and the current workspace path on the right (middle-ellipsized when long, right-aligned to the box); **typing / auto-opens the command menu + subsequence fuzzy matching** (/cst hits /cost, prefix first) |
@@ -354,7 +354,7 @@ auto-opened command menu lists file commands too.
 | **Turn snapshots** | A snapshot before every conversational turn; /tree lists nodes; /rewind (index optional, defaults to the latest turn, repeat to step back), by default replays file writes in reverse (with confirmation), chat-only mode rolls back just the conversation; new files are check pointed too, so you can undo fully |
 | **Subagents** | `task(description, agent_type)` dispatches read-only subagents: explore (survey and summarize) and review (cross-examination, automatically gets this session's change list, returns APPROVE / REQUEST_CHANGES + P0-P2 grading); whitelisted tools, no shell/network/nesting, independent messages and session directories, 15-turn budget; explore measured main context 19.0k → 6.5k tokens |
 | System prompt | Working style, tool usage, memory discipline, AGENTS.md project conventions |
-| **Skills** | Project-level `.mini-agent/skills/<name>/SKILL.md` and user-level `~/.mini-agent/skills/<name>/SKILL.md` (shared across projects; same name: plugins > workspace > user > builtin) register methodologies; the system prompt injects only a one-line index, `skill_read` pulls the body on demand (progressive disclosure, costs no tokens when unused); `/skills` to view (builtin/user origin tagged); built-in **find-skills** searches skills.sh / `npx skills find` and adapts a found skill, asking project vs user scope before install |
+| **Skills** | Project-level `.agmind/skills/<name>/SKILL.md` and user-level `~/.agmind/skills/<name>/SKILL.md` (shared across projects; same name: plugins > workspace > user > builtin) register methodologies; the system prompt injects only a one-line index, `skill_read` pulls the body on demand (progressive disclosure, costs no tokens when unused); `/skills` to view (builtin/user origin tagged); built-in **find-skills** searches skills.sh / `npx skills find` and adapts a found skill, asking project vs user scope before install |
 | **MCP** | stdio + StreamableHTTP dual transport: configure external servers in settings.json `mcp_servers`, tools auto-register as `mcp__<server>__<tool>` (npx-launched servers work too); calls go through the same approval/truncation pipeline as built-in tools, confirmed per call by default; server crashes never break the main loop; subagents don't touch MCP; `/mcp` to view and pin servers (guided to /skill mcp-setup when unconfigured) |
 
 ## Tests
@@ -378,7 +378,7 @@ ellipsis) — no API key needed. Non-TTY environments (pipes, CI) fall back to
 ## Layout
 
 ```
-miniagent/
+agmind/
   cli.py       CLI and REPL
   loop.py      Agent Loop, system prompt, approval
   llm.py       OpenAI-compatible client (SSE / tool_calls)
@@ -405,9 +405,28 @@ miniagent/
 
 ## Changelog
 
-### 0.7.0 (2026-12-17 · Release infrastructure: PyPI-ready — codemist distribution name + release pipeline)
+### 0.8.0 (2026-12-17 · Full rename to agmind: distribution / repo / module / command / data dir in one)
 
-- **Distribution name finalized as `codemist`** (the PyPI handle; the command stays `miniagent`): after
+- **Brand unified as `agmind`** (agent + mind): v0.7.0 shipped as `codemist` on PyPI with
+  the `miniagent` command and a `~/.mini-agent` data dir — three names confused users.
+  Now the **PyPI package, GitHub repo, module, CLI command and data directory are all agmind**.
+  The name survived a full variant collision check (bare + hyphen + underscore simple URLs
+  all 404); minicode (taken by another project) and nanocode (collides with nano-code)
+  were ruled out beforehand
+- **Module directory** `miniagent/` → `agmind/`, entry point `agmind = agmind.cli:entrypoint`,
+  env prefix `agmind_*`; GitHub repo renamed to `Sogrey/agmind` (old URLs 301-redirect)
+- **Data directory**: `~/.agmind/` is canonical; legacy `~/.mini-agent/` and `~/.miniagent/`
+  remain as read-only fallbacks in the config lookup chain (no data loss before manual
+  migration: `mv ~/.mini-agent ~/.agmind`)
+- **Trusted Publishing re-registered on both PyPI sites** (agmind / Sogrey / agmind /
+  release.yml / pypi+testpypi); release.yml artifact globs and uvx verification updated;
+  the v0.7.0 codemist project stays on PyPI as a historical release, no longer updated
+- Test count unchanged at 470 (full-replace regression green: module/imports/builtin
+  skills/find-skills wording replaced; path-width-sensitive test adapted)
+
+### 0.7.0 (2026-12-17 · Release infrastructure: PyPI launch — codemist distribution name + release pipeline)
+
+- **Distribution name finalized as `codemist`** (the PyPI handle at the time; the command stayed `miniagent`): after
   `miniagent` (a 2023 Flask framework) proved taken on both platforms, three candidates were rejected
   by PyPI's similar-name check — `mini-agent` → collides with `miniagent`, `miniagent-cli` →
   collides with `mini-agent-cli`, `agentlite` → collides with `agent-lite`. The real rule: names
@@ -415,7 +434,10 @@ miniagent/
   a 404 from `/pypi/X/json` does not mean the name is free (hyphenated variants slip past API
   checks). We downloaded the full simple index (~960k project names), compared normalized forms
   locally, then verified in the form: codemist passed with zero collisions. Trusted Publishing
-  registered on both pypi.org and test.pypi.org (codemist / Sogrey / MiniAgent / release.yml)
+  registered on both pypi.org and test.pypi.org (codemist / Sogrey / MiniAgent, the repo's name
+  at the time / release.yml). The pipeline needed five rounds to mature (SHA256SUMS moved out of
+  the publish dir; /simple/ vs /legacy/ endpoints; uvx --from; explicit needs; skip-existing).
+  From v0.8.0 the distribution name changed to agmind (see above)
 - **pyproject metadata filled in**: readme / license = "MIT" (PEP 639 + license-files) /
   10 classifiers (Beta / Console / 3.10–3.13 / AI / Simplified Chinese) / [project.urls] ×4 /
   keywords; build requires setuptools >= 77
@@ -478,7 +500,7 @@ miniagent/
   first-byte latency (client instrumentation incl. last error), connectivity probe (timed
   GET /models that also refreshes the cache), list-cache age — matching the OpenClaw habit
   of checking status after every config change
-- **Model list cache**: GET /models results persist to `~/.mini-agent/models-cache.json`
+- **Model list cache**: GET /models results persist to `~/.agmind/models-cache.json`
   (shared across projects, 24h freshness, max 20 entries); `--list-models` and `/model list`
   reuse the cache by default, `--refresh` forces a fetch; on network failure the stale cache
   is used with a note, and with no cache the preset suggestions are shown marked as
@@ -630,7 +652,7 @@ miniagent/
 
 ### 0.6.6 (2026-12-13 · packaging phase A + model providers)
 
-- User-level config lookup chain: `~/.mini-agent/config.json` as the base layer, workspace `config.json` merges on top per key; legacy `.agent/config.json` only as a fallback; explicit `--config` reads a single file; `/config` shows which files were loaded; missing-key errors guide you to env / `--init`
+- User-level config lookup chain: `~/.agmind/config.json` as the base layer, workspace `config.json` merges on top per key; legacy `.agent/config.json` only as a fallback; explicit `--config` reads a single file; `/config` shows which files were loaded; missing-key errors guide you to env / `--init`
 - Model providers: ten presets (TeleAI/Xingchen MaaS, DeepSeek, Bailian, Zhipu, Kimi, SiliconFlow, Volcano Ark, OpenAI, Ollama, custom); `providers` blocks reserve multiple vendors and `provider` selects the active one; key resolution: block > provider-specific env var > generic env var
 - `--init` wizard: numbered provider menu → base_url (Enter = default) → key (not echoed; Enter keeps the saved one, `-` clears) → fetch the real model list via GET `/models` and pick from it (falls back to preset suggestions on failure); re-run to add providers, existing blocks kept
 - Model list fetching: `--list-models` and in-session `/model list`; `/provider <id>` switches the active provider in-session (same endpoint keeps the current key, cross-provider clears it)
@@ -650,7 +672,7 @@ miniagent/
   the user to pick** → install only the one the user names; iron rule: search
   never installs; ask project (default) vs user scope before writing; verified
   with two real-API smoke runs (candidate search, importing anthropics/skills@pdf)
-- **User-level skills directory** `~/.mini-agent/skills/` with merge order
+- **User-level skills directory** `~/.agmind/skills/` with merge order
   builtin < user < workspace < plugins; `/skills` now tags each entry's origin
 - TUI fixes: parallel tool-tree results used to overwrite the last pending slot
   (earlier calls showed only a checkmark) — now backfilled FIFO; Markdown tables
@@ -675,7 +697,7 @@ miniagent/
 - Confirmation before switching: chat-box input is a "guessed intent" (typo
   risk), so the target session summary and cost (current session gets closed)
   are shown for a y/n confirm (matching /rewind conventions); the CLI startup
-  flag `miniagent --resume <id>` is explicit user intent and still restores
+  flag `agmind --resume <id>` is explicit user intent and still restores
   directly without asking — the two entrances now behave distinctly
 - Startup hint and session-management docs updated for both entrances;
   tests 226 → 227
@@ -719,7 +741,7 @@ miniagent/
 ### 0.6.1 (2026-12-12)
 
 - Built-in skills (consolidation): a fallback methodology library shipped in
-  `miniagent/builtin_skills/`; merge order builtin < workspace < plugin
+  `agmind/builtin_skills/`; merge order builtin < workspace < plugin
   (same-name overridable); first two guided skills — **skill-creator** (when
   the user wants to turn a process into a skill, the model guides: info
   gathering → frontmatter spec (description says "when to use") → body
@@ -756,7 +778,7 @@ miniagent/
 ### 0.5.5 (2026-12-12)
 
 - Evals 23 → 30 tasks (quality infrastructure phase 2 complete): seven new
-  tasks carry ecosystem fixtures (a .mini-agent/ directory goes into the
+  tasks carry ecosystem fixtures (a .agmind/ directory goes into the
   sandbox, same paths and formats as a real project): t024/025 long-term
   memory, t026/027 skills, t028 full MCP, t029 project permission deny wall,
   t030 review subagent; full run 30/30
@@ -789,7 +811,7 @@ miniagent/
 
 ### 0.5.3 (2026-12-12)
 
-- Plugins (phase 3 finale): `.mini-agent/plugins/<name>/` or `--plugin <path>`
+- Plugins (phase 3 finale): `.agmind/plugins/<name>/` or `--plugin <path>`
   (repeatable); manifest.json + five building blocks — skills/ and commands/
   directories (same-name plugin wins), hooks / mcp_servers / permissions
   embedded in the manifest (append semantics, all denies effective)
@@ -849,14 +871,14 @@ miniagent/
 ### 0.4.4 (2026-12-12)
 
 - Project-level permission rules: `permissions.allow / deny` in
-  `.mini-agent/settings.json`; entries are `"tool-name extra-pattern"`
+  `.agmind/settings.json`; entries are `"tool-name extra-pattern"`
   (fnmatch against path/command, tool name alone matches everything); deny
   over allow; allow only skips per-call confirmation and cannot override hard
   denials or read-only mode. Tests 144 → 151
 
 ### 0.4.3 (2026-12-12)
 
-- Skills progressive disclosure (~120 lines): `.mini-agent/skills/<name>/SKILL.md`
+- Skills progressive disclosure (~120 lines): `.agmind/skills/<name>/SKILL.md`
   with frontmatter name + description; the system prompt injects only a
   one-line index; the new skill_read tool pulls the body on demand (>12k
   truncated); read-class (no approval); `/skills` to view.

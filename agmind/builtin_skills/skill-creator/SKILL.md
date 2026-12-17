@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: 为 MiniAgent 创建新技能的方法论。当用户想把一套流程/规范/操作步骤沉淀为可复用技能时使用——触发词如"做个技能""把这个流程记成技能""以后遇到 X 都按这个来"。
+description: 为 agmind 创建新技能的方法论。当用户想把一套流程/规范/操作步骤沉淀为可复用技能时使用——触发词如"做个技能""把这个流程记成技能""以后遇到 X 都按这个来"。
 ---
 
 # 创建技能（SKILL.md）
@@ -20,7 +20,7 @@ description: 为 MiniAgent 创建新技能的方法论。当用户想把一套�
    - 技能名字：kebab-case（如 deploy-guide）。用户没给就按内容拟一个
    - 适用时机：什么任务/什么信号出现时该用这个技能
    - 流程本身：步骤、命令、检查点、容易踩的坑
-2. **写 SKILL.md** 到 `.mini-agent/skills/<名字>/SKILL.md`：
+2. **写 SKILL.md** 到 `.agmind/skills/<名字>/SKILL.md`：
 
    ```markdown
    ---

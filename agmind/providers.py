@@ -170,7 +170,7 @@ def resolve_provider_defaults(provider_id: str, block: dict | None, env: dict | 
     """把一个厂商块解析成 base_url / api_key / model 默认值（不覆盖调用方已有字段）。
 
     block 是配置 `providers.<id>` 的内容；缺失字段用预设补。key 依次取
-    block.api_key → 预设专属环境变量 → 通用 MINIAGENT_API_KEY / OPENAI_API_KEY。
+    block.api_key → 预设专属环境变量 → 通用 agmind_API_KEY / OPENAI_API_KEY。
     """
     preset = get_provider(provider_id)
     block = block if isinstance(block, dict) else {}
@@ -181,7 +181,7 @@ def resolve_provider_defaults(provider_id: str, block: dict | None, env: dict | 
     if not key and preset and preset.env_key:
         key = str(env.get(preset.env_key) or "").strip()
     if not key:
-        key = str(env.get("MINIAGENT_API_KEY") or env.get("OPENAI_API_KEY") or "").strip()
+        key = str(env.get("agmind_API_KEY") or env.get("OPENAI_API_KEY") or "").strip()
     return {"base_url": base_url, "api_key": key, "model": model}
 
 
@@ -199,7 +199,7 @@ def fetch_models(base_url: str, api_key: str = "", timeout: float = 15.0, compat
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         raise ProviderError(f"base_url 必须是 http/https 地址: {base_url}")
-    headers = {"Accept": "application/json", "User-Agent": "miniagent/models"}
+    headers = {"Accept": "application/json", "User-Agent": "agmind/models"}
     if compatibility == "anthropic":
         if api_key:
             headers["x-api-key"] = api_key
@@ -340,9 +340,9 @@ class ModelsResult(NamedTuple):
 
 
 def default_cache_path(home: Path | None = None) -> Path:
-    """用户级缓存位置：与用户级配置同根（~/.mini-agent/），跨项目共享。"""
+    """用户级缓存位置：与用户级配置同根（~/.agmind/），跨项目共享。"""
     base = Path(home).expanduser() if home is not None else Path.home()
-    return base / ".mini-agent" / "models-cache.json"
+    return base / ".agmind" / "models-cache.json"
 
 
 def _cache_key(base_url: str) -> str:

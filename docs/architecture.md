@@ -1,4 +1,4 @@
-# MiniAgent 当前执行流程与架构
+# agmind 当前执行流程与架构
 
 > 基准版本：v0.6.4。本文按代码实测描述，非设计意图——每个环节都标注了所在模块。
 
@@ -80,7 +80,7 @@ Stop 钩子 → 审查门禁
         ├─ PreToolUse 钩子（exit 2 拦截本次调用）
         ├─ 重复熔断：同一 (tool, args) 连续 3 次 → [error] 提示换策略
         ├─ tools.execute / MCP tools/call（同一审批与截断管线）
-        │    写文件前 session.checkpoint() 快照到 .mini-agent/sessions/<id>/backup/
+        │    写文件前 session.checkpoint() 快照到 .agmind/sessions/<id>/backup/
         │    read_file 追踪已读（edit_file 强制先读）
         │    write/edit .py 后内置 compile 快检，失败回灌 [verify]
         │    task 工具派只读子代理（独立 messages/Session，摘要回灌）
@@ -115,8 +115,8 @@ Stop 钩子 → 审查门禁
 新对话启动
   └─ loop.build_system_prompt
        ├─ memory.load_prompt_section
-       │    ├─ .mini-agent/memory/MEMORY.md        ← 长期要点（模型 memory_append 攒的）
-       │    └─ .mini-agent/memory/sessions/近2天   ← 自动会话日志（尾部注入）
+       │    ├─ .agmind/memory/MEMORY.md        ← 长期要点（模型 memory_append 攒的）
+       │    └─ .agmind/memory/sessions/近2天   ← 自动会话日志（尾部注入）
        ├─ AGENTS.md                                 ← 人工维护的项目约定
        └─ skills 索引 / MCP 提示词与资源索引         ← 只注入一行描述，正文按需 skill_read
               ↓ 拼接为系统提示
@@ -129,7 +129,7 @@ Stop 钩子 → 审查门禁
 会话结束（/exit、Ctrl-D、-p 跑完）
   └─ memory.log_session_end
        └─ 把本次会话确定性摘录（任务/步骤/结果/tokens）追加到
-          .mini-agent/memory/sessions/YYYY-MM-DD.md —— 下次新对话可见
+          .agmind/memory/sessions/YYYY-MM-DD.md —— 下次新对话可见
 ```
 
 设计要点：日志摘录复用 `context._summarize_unit`（谁调用了什么、结果如何），

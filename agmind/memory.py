@@ -6,7 +6,7 @@
 3. 本模块——跨对话长期记忆：换对话、重启进程后仍然可用。
 
 目录约定（workspace 根，git 应忽略）：
-  .mini-agent/
+  .agmind/
     memory/MEMORY.md               长期要点：模型经 memory_append 追加，人工可编辑
     memory/sessions/YYYY-MM-DD.md  每日会话自动日志：每轮增量落盘（不调模型）
     tmp/                           agent 工作临时目录（系统提示告知模型可用）
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import context
 
-ROOT_NAME = ".mini-agent"
+ROOT_NAME = ".agmind"
 MEMORY_LIMIT = 8_000  # MEMORY.md 注入上限（字符）
 LOG_LIMIT = 4_000  # 单次注入的历史日志上限
 MIN_MEANINGFUL = 6  # 过短的用户消息按闲聊丢弃，不逃日志
@@ -92,12 +92,12 @@ def load_prompt_section(workspace: Path) -> str:
         if text:
             if len(text) > MEMORY_LIMIT:
                 text = text[-MEMORY_LIMIT:] + "\n…（更早的记忆已截断）"
-            parts.append("# 长期记忆（来自 .mini-agent/memory/MEMORY.md，模型与人工共同维护）\n" + text)
+            parts.append("# 长期记忆（来自 .agmind/memory/MEMORY.md，模型与人工共同维护）\n" + text)
 
     tail = _recent_log_tail(workspace)
     if tail:
         parts.append(
-            "# 近期会话记录（自动摘录，来自 .mini-agent/memory/sessions/）\n" + tail
+            "# 近期会话记录（自动摘录，来自 .agmind/memory/sessions/）\n" + tail
         )
     return "\n\n".join(parts)
 

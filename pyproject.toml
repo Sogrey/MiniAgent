@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "codemist"
-version = "0.7.0"
+name = "agmind"
+version = "0.8.0"
 description = "一个零依赖的命令行编程智能体骨架，用于理解 Agent Loop / 工具 / 上下文 / 权限"
 readme = "README.md"
 license = "MIT"
@@ -26,19 +26,19 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Sogrey/MiniAgent"
-Source = "https://github.com/Sogrey/MiniAgent"
-Issues = "https://github.com/Sogrey/MiniAgent/issues"
-Changelog = "https://github.com/Sogrey/MiniAgent/blob/main/README.md#更新日志"
+Homepage = "https://github.com/Sogrey/agmind"
+Source = "https://github.com/Sogrey/agmind"
+Issues = "https://github.com/Sogrey/agmind/issues"
+Changelog = "https://github.com/Sogrey/agmind/blob/main/README.md#更新日志"
 
 [project.scripts]
-miniagent = "miniagent.cli:entrypoint"
+agmind = "agmind.cli:entrypoint"
 
 [tool.setuptools.packages.find]
-include = ["miniagent*"]
+include = ["agmind*"]
 
 [tool.setuptools.package-data]
-miniagent = ["builtin_skills/*/SKILL.md"]
+agmind = ["builtin_skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

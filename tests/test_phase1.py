@@ -9,16 +9,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from miniagent import filecommands, tools
-from miniagent.commands import SlashCompleter
-from miniagent.session import Session, fork_session, latest, list_sessions
+from agmind import filecommands, tools
+from agmind.commands import SlashCompleter
+from agmind.session import Session, fork_session, latest, list_sessions
 
 
 class FileCommandTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.ws = Path(self.tmp.name).resolve()
-        self.cmds_dir = self.ws / ".mini-agent" / "commands"
+        self.cmds_dir = self.ws / ".agmind" / "commands"
         self.cmds_dir.mkdir(parents=True)
 
     def tearDown(self) -> None:
@@ -129,9 +129,9 @@ class SessionManageTests(unittest.TestCase):
 
 class _Ctx(tools.ToolContext):
     def __init__(self, ws: Path):
-        from miniagent.config import Config
+        from agmind.config import Config
 
-        session = Session(ws, ws / ".mini-agent" / "sessions")
+        session = Session(ws, ws / ".agmind" / "sessions")
         session.policy = None
         super().__init__(workspace=ws, session=session, config=Config(workspace=ws))
 
@@ -244,7 +244,7 @@ class WebFetchRobustnessTests(unittest.TestCase):
             opener.open.side_effect = opener_exc
         else:
             opener.open.return_value = opener_cm
-        with patch("miniagent.tools._make_safe_opener", return_value=opener):
+        with patch("agmind.tools._make_safe_opener", return_value=opener):
             result = tools.execute(self.ctx, "web_fetch", {"url": "https://example.com/doc", **args})
         return result, opener
 

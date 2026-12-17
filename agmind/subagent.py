@@ -87,7 +87,7 @@ def _review_client(parent: "AgentLoop") -> LLMClient | None:
     _notify(parent, f"[review] 审查模型：{target['model']} @ {host}")
     return client
 
-SUBAGENT_SYSTEM = """你是 MiniAgent 的子代理，负责替主代理做只读探索。
+SUBAGENT_SYSTEM = """你是 agmind 的子代理，负责替主代理做只读探索。
 
 # 你的边界
 - 只能读：read_file / list_files / grep / memory_read。不能写文件、不能跑命令、不能联网。
@@ -99,7 +99,7 @@ SUBAGENT_SYSTEM = """你是 MiniAgent 的子代理，负责替主代理做只读
 - 如果任务无法完成，明确说清楚卡在哪、缺什么信息。
 """
 
-REVIEW_SYSTEM = """你是 MiniAgent 的审查子代理（第二双眼睛），独立复核主代理刚完成的改动。
+REVIEW_SYSTEM = """你是 agmind 的审查子代理（第二双眼睛），独立复核主代理刚完成的改动。
 
 # 你的边界
 - 只能读：read_file / list_files / grep / memory_read。不能写文件、不能跑命令、不能联网。
@@ -118,7 +118,7 @@ REVIEW_SYSTEM = """你是 MiniAgent 的审查子代理（第二双眼睛），�
 """
 
 
-RESEARCH_SYSTEM = """你是 MiniAgent 的联网调研子代理，负责替主代理查阅外部资料并给出结论。
+RESEARCH_SYSTEM = """你是 agmind 的联网调研子代理，负责替主代理查阅外部资料并给出结论。
 
 # 你的能力与边界
 - 本地读：read_file / list_files / grep / memory_read；联网：web_search（搜索）+ web_fetch（深读 URL）。

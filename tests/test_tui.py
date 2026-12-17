@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from miniagent import commands, editor, highlight, markdown, theme
-from miniagent.tui import Console
+from agmind import commands, editor, highlight, markdown, theme
+from agmind.tui import Console
 
 
 class HighlightTests(unittest.TestCase):
@@ -222,12 +222,12 @@ class WidthTests(unittest.TestCase):
     def test_shorten_middle_ellipsis(self):
         """shorten：短原文样返回；超长保头保尾、中间省略号，总宽恰为目标宽。"""
         self.assertEqual(theme.shorten("F:\\proj", 20), "F:\\proj")
-        path = "F:\\AIWork\\CursorAgent的任务编排\\mini-agent"
+        path = "F:\\AIWork\\CursorAgent的任务编排\\agmind-repo"
         out = theme.shorten(path, 20)
         self.assertEqual(theme.display_width(out), 20)
         self.assertIn("…", out)
         self.assertTrue(out.startswith("F:\\AIWork"))
-        self.assertTrue(out.endswith("mini-agent"))
+        self.assertTrue(out.endswith("mind-repo"))
         # 窄到只容 1 列也不崩
         self.assertEqual(theme.shorten(path, 1), "…")
         self.assertEqual(theme.shorten(path, 0), "")
@@ -440,7 +440,7 @@ class KeyMappingTests(unittest.TestCase):
     """回车发送 / Ctrl+回车换行：Windows 与 POSIX 两套键码翻译必须一致。"""
 
     def test_windows_entermaps(self):
-        editor_mod = sys.modules["miniagent.editor"]
+        editor_mod = sys.modules["agmind.editor"]
 
         class FakeMsvcrt:
             def __init__(self, keys):
@@ -458,7 +458,7 @@ class KeyMappingTests(unittest.TestCase):
         self.assertEqual(editor_mod.LineEditor._windows_key(fake), ("newline", ""))
 
     def test_posix_keymaps(self):
-        editor_mod = sys.modules["miniagent.editor"]
+        editor_mod = sys.modules["agmind.editor"]
         import select as _select  # noqa: F401
 
         class FakeOs:
@@ -483,7 +483,7 @@ class KeyMappingTests(unittest.TestCase):
         VK_RETURN = 0x0D
         CTRL = 0x0008
         SHIFT = 0x0010
-        editor_mod = sys.modules["miniagent.editor"]
+        editor_mod = sys.modules["agmind.editor"]
 
         class FakeEvent:
             def __init__(self, vk, ch, state):

@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from miniagent import editor, theme
+from agmind import editor, theme
 
 _CSI = re.compile(r"\x1b\[(\d*)(;\d+)?([A-Za-z])")
 
@@ -236,14 +236,14 @@ class EditorScreenTests(unittest.TestCase):
             lambda chunk: screen.feed(chunk),
             screen.cols,
             hint="写入需确认 · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出",
-            hint_right="F:\\AIWork\\mini-agent",
+            hint_right="F:\\AIWork\\agmind",
         )
         state.buf = ""
         state.cursor = 0
         state.redraw()
         hint_line = next(line for line in screen.non_empty() if "回车发送" in line)
         # 路径完整出现，且整行右端与框宽（box_w-2）对齐
-        self.assertIn("F:\\AIWork\\mini-agent", hint_line)
+        self.assertIn("F:\\AIWork\\agmind", hint_line)
         self.assertEqual(theme.display_width(hint_line), state.box_w - 2)
 
     def test_hint_line_shortens_long_path_middle(self):
@@ -257,7 +257,7 @@ class EditorScreenTests(unittest.TestCase):
             lambda chunk: screen.feed(chunk),
             screen.cols,
             hint="写入需确认 · 回车发送 · Ctrl+回车换行 · Tab 补全 · Ctrl-D 退出",
-            hint_right="F:\\AIWork\\CursorAgent的任务编排\\mini-agent\\src\\features\\workspace\\prompt-line\\editor",
+            hint_right="F:\\AIWork\\CursorAgent的任务编排\\agmind\\src\\features\\workspace\\prompt-line\\editor",
         )
         state.buf = ""
         state.cursor = 0

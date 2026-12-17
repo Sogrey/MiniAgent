@@ -10,12 +10,12 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from miniagent.config import Config
-from miniagent.llm import FallbackTarget, LLMClient, LLMError
-from miniagent.loop import AgentLoop, Approver
+from agmind.config import Config
+from agmind.llm import FallbackTarget, LLMClient, LLMError
+from agmind.loop import AgentLoop, Approver
 
 CLEAN_ENV = {
-    "MINIAGENT_API_KEY": "",
+    "agmind_API_KEY": "",
     "OPENAI_API_KEY": "",
     "TELEAI_API_KEY": "",
     "DEEPSEEK_API_KEY": "",
@@ -108,7 +108,7 @@ class FallbackConfigTests(unittest.TestCase):
         self.assertEqual([t["model"] for t in targets], ["deepseek-reasoner"])
 
     def test_cli_targets_build(self):
-        from miniagent import cli
+        from agmind import cli
 
         cfg = self._cfg(["deepseek-reasoner"])
         targets = cli._fallback_targets(cfg)
@@ -142,8 +142,8 @@ class FallbackClientTests(unittest.TestCase):
         fb = FallbackTarget(base_url="https://backup.example/v1", api_key="sk-b", model="backup-model")
         notes = []
         client = self._client([fb], on_fallback=lambda f, t, r: notes.append((f, t, r)))
-        with patch("miniagent.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
-             patch("miniagent.llm.time.sleep"):
+        with patch("agmind.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
+             patch("agmind.llm.time.sleep"):
             resp = client.chat([{"role": "user", "content": "hi"}])
         self.assertEqual(resp.content, "hi")
         self.assertEqual(json.loads(calls[0].data)["model"], "main-model")
@@ -162,8 +162,8 @@ class FallbackClientTests(unittest.TestCase):
 
         fb = FallbackTarget(base_url="https://backup.example/v1", api_key="sk-b", model="backup-model")
         client = self._client([fb])
-        with patch("miniagent.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
-             patch("miniagent.llm.time.sleep"):
+        with patch("agmind.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
+             patch("agmind.llm.time.sleep"):
             with self.assertRaises(LLMError):
                 client.chat([{"role": "user", "content": "hi"}])
         self.assertEqual(len(calls), 1)  # 鉴权失败不降级：备用一次都没试
@@ -181,8 +181,8 @@ class FallbackClientTests(unittest.TestCase):
 
         fb = FallbackTarget(base_url="https://backup.example/v1", api_key="sk-b", model="backup-model")
         client = self._client([fb])
-        with patch("miniagent.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
-             patch("miniagent.llm.time.sleep"):
+        with patch("agmind.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
+             patch("agmind.llm.time.sleep"):
             resp = client.chat([{"role": "user", "content": "hi"}])
         self.assertEqual(resp.content, "hi")
 
@@ -197,8 +197,8 @@ class FallbackClientTests(unittest.TestCase):
         fb2 = FallbackTarget(base_url="https://b2.example/v1", api_key="sk-2", model="b2")
         notes = []
         client = self._client([fb1, fb2], on_fallback=lambda f, t, r: notes.append((f, t)))
-        with patch("miniagent.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
-             patch("miniagent.llm.time.sleep"):
+        with patch("agmind.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
+             patch("agmind.llm.time.sleep"):
             with self.assertRaises(LLMError):
                 client.chat([{"role": "user", "content": "hi"}])
         self.assertEqual(len(calls), 3)  # 主 + 两个备用各一次（max_retries=0）
@@ -218,8 +218,8 @@ class FallbackClientTests(unittest.TestCase):
 
         fb = FallbackTarget(base_url="https://backup.example/v1", api_key="sk-b", model="backup-model")
         client = self._client([fb])
-        with patch("miniagent.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
-             patch("miniagent.llm.time.sleep"):
+        with patch("agmind.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
+             patch("agmind.llm.time.sleep"):
             events = list(client.stream([{"role": "user", "content": "hi"}]))
         done = [e for e in events if e["type"] == "done"][0]
         self.assertEqual(done["response"].content, "hello")
@@ -234,8 +234,8 @@ class FallbackClientTests(unittest.TestCase):
         def fake_urlopen(req, timeout=None):
             raise _http_error(429, body=b'{"error": {"message": "rate limited"}}')
 
-        with patch("miniagent.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
-             patch("miniagent.llm.time.sleep"):
+        with patch("agmind.llm.urllib.request.urlopen", side_effect=fake_urlopen), \
+             patch("agmind.llm.time.sleep"):
             with self.assertRaises(LLMError):
                 client.chat([{"role": "user", "content": "hi"}])
         self.assertEqual(len(notes), 1)
@@ -310,9 +310,9 @@ class SummaryModelTests(unittest.TestCase):
             self.assertIsNone(cfg.resolved_review_model())
 
     def test_session_cache_hit_variants(self):
-        from miniagent.session import Session
+        from agmind.session import Session
 
-        session = Session(self.ws, self.ws / ".mini-agent" / "sessions")
+        session = Session(self.ws, self.ws / ".agmind" / "sessions")
         session.add_usage({"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
                            "prompt_cache_hit_tokens": 7})
         session.add_usage({"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
@@ -324,8 +324,8 @@ class SummaryModelTests(unittest.TestCase):
 
     def test_loop_compact_uses_summary_model_and_falls_back(self):
         """辅助模型正常时摘要用它；调用失败退回规则摘要，压缩不被堵死。"""
-        from miniagent.llm import LLMError, LLMResponse
-        from miniagent.session import Session
+        from agmind.llm import LLMError, LLMResponse
+        from agmind.session import Session
 
         class _Silent:
             def text(self, c): pass
@@ -342,7 +342,7 @@ class SummaryModelTests(unittest.TestCase):
             cfg = self._cfg(summary_model)
             cfg.context_budget_tokens = 100   # 强制触发压缩
             cfg.keep_recent_tokens = 10
-            session = Session(self.ws, self.ws / ".mini-agent" / "sessions")
+            session = Session(self.ws, self.ws / ".agmind" / "sessions")
             loop = AgentLoop(cfg, _FakeLLM(), session, Approver(auto=True, console=_Silent()), _Silent())
             long_text = "这是很长的一行内容。" * 30
             loop.messages = [
@@ -352,7 +352,7 @@ class SummaryModelTests(unittest.TestCase):
                     {"role": "assistant", "content": f"回复 {i} {long_text}"},
                 )],
             ]
-            with patch("miniagent.llm.LLMClient.chat", side_effect=chat_behavior):
+            with patch("agmind.llm.LLMClient.chat", side_effect=chat_behavior):
                 loop._maybe_compact()
             return loop
 
@@ -367,7 +367,7 @@ class SummaryModelTests(unittest.TestCase):
 
     def test_loop_no_summary_model_uses_rules(self):
         """未配辅助模型：行为与旧版一致（规则摘要），不建客户端。"""
-        from miniagent.session import Session
+        from agmind.session import Session
 
         class _Silent:
             def text(self, c): pass
@@ -383,12 +383,12 @@ class SummaryModelTests(unittest.TestCase):
         cfg = self._cfg(None)
         cfg.context_budget_tokens = 100
         cfg.keep_recent_tokens = 10
-        session = Session(self.ws, self.ws / ".mini-agent" / "sessions")
+        session = Session(self.ws, self.ws / ".agmind" / "sessions")
         loop = AgentLoop(cfg, _FakeLLM(), session, Approver(auto=True, console=_Silent()), _Silent())
         long_text = "很长。" * 40
         loop.messages = [{"role": "system", "content": "sys"},
                          {"role": "user", "content": long_text},
                          {"role": "assistant", "content": long_text}]
-        with patch("miniagent.llm.LLMClient.chat") as fake_chat:
+        with patch("agmind.llm.LLMClient.chat") as fake_chat:
             loop._maybe_compact()
         fake_chat.assert_not_called()  # 没配辅助模型就不发请求

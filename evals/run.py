@@ -36,10 +36,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from miniagent.config import Config  # noqa: E402
-from miniagent.llm import LLMError, LLMResponse  # noqa: E402
-from miniagent.loop import AgentLoop, Approver  # noqa: E402
-from miniagent.session import Session  # noqa: E402
+from agmind.config import Config  # noqa: E402
+from agmind.llm import LLMError, LLMResponse  # noqa: E402
+from agmind.loop import AgentLoop, Approver  # noqa: E402
+from agmind.session import Session  # noqa: E402
 
 TASKS_DIR = ROOT / "evals" / "tasks"
 FIXTURES_DIR = ROOT / "evals" / "fixtures"
@@ -62,7 +62,7 @@ def build_env(task: dict, sandbox: Path) -> Config:
     """按 fixture 准备沙箱，返回该沙箱的 Config。"""
     prepare_fixture(task, sandbox)
     cfg = Config.load(sandbox, {}, config_path=ROOT / "config.json")
-    cfg.session_root = sandbox / ".mini-agent" / "sessions"
+    cfg.session_root = sandbox / ".agmind" / "sessions"
     cfg.workspace = sandbox
     cfg.auto_approve = True          # 评测不开交互审批
     cfg.stream = False               # 更稳，丢包率低
@@ -278,7 +278,7 @@ def run_task_e2e(task: dict, keep_trace: bool = False, record: bool = False) -> 
     keep_trace（v0.5.4）：任务目录（沙箱终态 + transcript.jsonl + 判定报告）复制到
     evals/traces/<id>/，供 replay.py 人类可读回放与失败复现。失败任务自动保留。
     """
-    from miniagent.llm import LLMClient
+    from agmind.llm import LLMClient
 
     # ignore_cleanup_errors：MCP server 子进程以沙箱为 cwd，Windows 下若进程
     # 略晚于 cleanup 退出会让 TemporaryDirectory 清理抛 PermissionError 毁掉
@@ -339,7 +339,7 @@ def _replay_env(task: dict, sandbox: Path) -> Config:
     """回放模式的沙箱 Config：不读任何真实配置（CI 里没有 config.json / Key）。"""
     prepare_fixture(task, sandbox)
     cfg = Config(workspace=sandbox)
-    cfg.session_root = sandbox / ".mini-agent" / "sessions"
+    cfg.session_root = sandbox / ".agmind" / "sessions"
     cfg.workspace = sandbox
     cfg.auto_approve = True
     cfg.stream = False
@@ -397,11 +397,11 @@ def _save_trace(task: dict, sandbox: Path, session: Session, ok: bool, detail: s
     dest.mkdir(parents=True)
     (dest / "task.json").write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     (dest / "verdict.json").write_text(json.dumps({"ok": ok, "detail": detail, **meta}, ensure_ascii=False, indent=2), encoding="utf-8")
-    # 沙箱终态（fixture + agent 改动）。整个 .mini-agent/ 不归档：
+    # 沙箱终态（fixture + agent 改动）。整个 .agmind/ 不归档：
     # 会话产物里只有 transcript / checkpoints 摘要有用，文件本体下面单独拷
     for item in sorted(sandbox.rglob("*")):
         rel = item.relative_to(sandbox)
-        if ".mini-agent" in rel.parts:
+        if ".agmind" in rel.parts:
             continue
         target = dest / "sandbox" / rel
         if item.is_dir():

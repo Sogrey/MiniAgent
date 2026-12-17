@@ -10,13 +10,13 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from miniagent import cli, context, memory, tools
-from miniagent.config import Config, save_user_config
-from miniagent.llm import LLMResponse
-from miniagent.loop import AgentLoop, Approver
-from miniagent.policy import Policy
-from miniagent.providers import ProviderError
-from miniagent.session import Session, recent_other
+from agmind import cli, context, memory, tools
+from agmind.config import Config, save_user_config
+from agmind.llm import LLMResponse
+from agmind.loop import AgentLoop, Approver
+from agmind.policy import Policy
+from agmind.providers import ProviderError
+from agmind.session import Session, recent_other
 
 
 class SilentConsole:
@@ -33,9 +33,9 @@ class SanityTests(unittest.TestCase):
 
     def test_all_modules_compile(self):
         import ast
-        import miniagent
+        import agmind
 
-        pkg_dir = Path(miniagent.__file__).parent
+        pkg_dir = Path(agmind.__file__).parent
         modules = sorted(pkg_dir.glob("*.py"))
         self.assertGreater(len(modules), 10)
         for path in modules:
@@ -215,9 +215,9 @@ class ToolTests(unittest.TestCase):
         self.assertIn("app.ts", result.content)
 
     def test_shell_echo(self):
-        result = tools.execute(self.env.ctx, "run_shell", {"command": "echo hello-miniagent"})
+        result = tools.execute(self.env.ctx, "run_shell", {"command": "echo hello-agmind"})
         self.assertTrue(result.ok, result.content)
-        self.assertIn("hello-miniagent", result.content)
+        self.assertIn("hello-agmind", result.content)
 
     def test_todo(self):
         result = tools.execute(
@@ -234,9 +234,9 @@ class ConfigTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.ws = Path(self.tmp.name).resolve()
-        # 用户级配置隔离：绝不读真机 ~/.mini-agent，避免测试被本机配置污染
+        # 用户级配置隔离：绝不读真机 ~/.agmind，避免测试被本机配置污染
         self.home = self.ws / "home"
-        self.user_file = self.home / ".mini-agent" / "config.json"
+        self.user_file = self.home / ".agmind" / "config.json"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -290,8 +290,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.model, "user-model")
 
     def test_legacy_user_dir_name_still_read(self):
-        """兼容 roadmap 早期写法 ~/.miniagent/config.json。"""
-        old = self.home / ".miniagent" / "config.json"
+        """兼容 roadmap 早期写法 ~/.agmind/config.json。"""
+        old = self.home / ".agmind" / "config.json"
         self._write(old, {"model": "old-dir-model"})
         cfg = self._load()
         self.assertEqual(cfg.model, "old-dir-model")
@@ -320,7 +320,7 @@ class ConfigTests(unittest.TestCase):
             cfg.require_api_key()
         message = str(ctx.exception)
         self.assertIn("--init", message)
-        self.assertIn("MINIAGENT_API_KEY", message)
+        self.assertIn("agmind_API_KEY", message)
         self.assertIn("config.example.json", message)
 
 
@@ -337,12 +337,12 @@ class InitCommandTests(unittest.TestCase):
     def test_init_writes_user_config(self):
         # 厂商向导：菜单选 1（天翼AI）→ base_url 回车取默认 → 模型回车取默认
         with patch("builtins.input", side_effect=["1", "", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="sk-test"), \
-             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]), \
+             patch("agmind.cli._prompt_api_key", return_value="sk-test"), \
+             patch("agmind.cli.fetch_models", return_value=["Xing4.1-Preview", "tele-chat"]), \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 0)
-        path = self.home / ".mini-agent" / "config.json"
+        path = self.home / ".agmind" / "config.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["provider"], "teleai")
         entries = {e["id"]: e for e in data["providers"]}  # 落盘为数组（每条带 id）
@@ -356,12 +356,12 @@ class InitCommandTests(unittest.TestCase):
     def test_init_existing_file_no_entry_confirm(self):
         """进门不再有确认：已有配置文件直接进厂商菜单（第五轮反馈删旧确认），
         且合并写入时保留其他顶层设置。"""
-        path = self.home / ".mini-agent" / "config.json"
+        path = self.home / ".agmind" / "config.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"max_turns": 8}), encoding="utf-8")
         with patch("builtins.input", side_effect=["1", "", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value="sk-test"), \
-             patch("miniagent.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
+             patch("agmind.cli._prompt_api_key", return_value="sk-test"), \
+             patch("agmind.cli.fetch_models", return_value=["Xing4.1-Preview"]), \
              redirect_stdout(io.StringIO()) as out:
             code = cli.init_config(home=self.home)
         self.assertEqual(code, 0)
@@ -372,13 +372,13 @@ class InitCommandTests(unittest.TestCase):
 
     def test_init_blank_key_stays_out_of_file(self):
         with patch("builtins.input", side_effect=["ollama", "", ""]), \
-             patch("miniagent.cli._prompt_api_key", return_value=""), \
-             patch("miniagent.cli.fetch_models", side_effect=ProviderError("连接失败：offline")), \
+             patch("agmind.cli._prompt_api_key", return_value=""), \
+             patch("agmind.cli.fetch_models", side_effect=ProviderError("连接失败：offline")), \
              redirect_stdout(io.StringIO()):
             code = cli.init_config(home=self.home)  # 选 ollama（Ollama 本地）：Key 留空不落盘
             # 按预设 id 选而非序号：菜单顺序调整（anthropic 前移）不该让本条用例失效
         self.assertEqual(code, 0)
-        data = json.loads((self.home / ".mini-agent" / "config.json").read_text(encoding="utf-8"))
+        data = json.loads((self.home / ".agmind" / "config.json").read_text(encoding="utf-8"))
         entries = {e["id"]: e for e in data["providers"]}
         self.assertNotIn("api_key", entries["ollama"])
         self.assertEqual(data["provider"], "ollama")
@@ -507,7 +507,7 @@ class LoopTests(unittest.TestCase):
 
     def test_interrupt_rolls_back_and_reports_prompt(self):
         """中断续跑（④）：Ctrl-C → messages 回滚到轮前 + 会话留 interrupt 事件 + 带出 prompt。"""
-        from miniagent.loop import InterruptedTurn
+        from agmind.loop import InterruptedTurn
 
         llm = FakeLLM([{"calls": [("read_file", {"path": "f.py"})]}, {"text": "done"}])
         # 第一次模型调用就打断：轮次整体未完成
@@ -1041,7 +1041,7 @@ class SubagentTests(unittest.TestCase):
         self.assertEqual(len(tools.schemas()), 14)  # 11 老工具 + task + skill_read + web_search
 
     def test_unknown_agent_type_rejected(self):
-        from miniagent import subagent as sa
+        from agmind import subagent as sa
 
         loop = self._loop([{"text": "x"}])
         result = sa.run_subagent(loop, "描述", agent_type="general")
@@ -1105,7 +1105,7 @@ class SubagentTests(unittest.TestCase):
             self.env.cfg, main, self.env.session,
             Approver(auto=True, console=SilentConsole()), SilentConsole(),
         )
-        with patch("miniagent.subagent.LLMClient", _ReviewFake):
+        with patch("agmind.subagent.LLMClient", _ReviewFake):
             loop.run("改完自查")
         client = created["client"]
         self.assertEqual(client.kwargs["model"], "Xing4.1-Preview")
@@ -1134,7 +1134,7 @@ class SubagentTests(unittest.TestCase):
 
     def test_research_whitelist_and_task_schema(self):
         """research 白名单含网络两件套；explore/review 仍禁网络；task 枚举含 research。"""
-        from miniagent.subagent import EXPLORE_TOOLS, RESEARCH_TOOLS
+        from agmind.subagent import EXPLORE_TOOLS, RESEARCH_TOOLS
 
         self.assertIn("web_search", RESEARCH_TOOLS)
         self.assertIn("web_fetch", RESEARCH_TOOLS)
@@ -1248,7 +1248,7 @@ class SubagentTests(unittest.TestCase):
 
     def test_research_has_own_turn_budget(self):
         """research 用独立轮数预算（subagent_research_max_turns），不套用 explore 的 15。"""
-        from miniagent.subagent import RESEARCH_SYSTEM
+        from agmind.subagent import RESEARCH_SYSTEM
 
         self.assertIn("{turns}", RESEARCH_SYSTEM)  # 提示词里带上轮数预算
         self.env.cfg.subagent_research_max_turns = 2
@@ -1291,14 +1291,14 @@ class SkillsTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.env = Env()
-        from miniagent import skills as sk
+        from agmind import skills as sk
         self.sk = sk
 
     def tearDown(self) -> None:
         self.env.close()
 
     def _put_skill(self, dirname: str, name: str | None, description: str, body: str) -> None:
-        d = self.env.workspace / ".mini-agent" / "skills" / dirname
+        d = self.env.workspace / ".agmind" / "skills" / dirname
         d.mkdir(parents=True, exist_ok=True)
         fm = "---\n"
         if name:
@@ -1328,9 +1328,9 @@ class SkillsTests(unittest.TestCase):
             self.assertEqual(self.sk.load_skills(self.env.workspace), [])
 
     def test_user_level_skills_visible_and_tagged(self):
-        """用户级 ~/.mini-agent/skills（真机反馈补齐）：可见、origin 标「用户级」、
+        """用户级 ~/.agmind/skills（真机反馈补齐）：可见、origin 标「用户级」、
         同名时用户级胜过内置。"""
-        home = self.env.workspace / "fake-home" / ".mini-agent" / "skills"
+        home = self.env.workspace / "fake-home" / ".agmind" / "skills"
         for name, desc, body in [
             ("global-guide", "用户级技能", "全局正文"),
             ("mcp-setup", "用户级覆盖内置", "我改过的接入流程"),
@@ -1348,7 +1348,7 @@ class SkillsTests(unittest.TestCase):
 
     def test_workspace_overrides_user_level(self):
         """同名三级覆盖链：工作区 > 用户级 > 内置。"""
-        home = self.env.workspace / "fake-home" / ".mini-agent" / "skills"
+        home = self.env.workspace / "fake-home" / ".agmind" / "skills"
         d = home / "global-guide"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text(
@@ -1376,11 +1376,11 @@ class SkillsTests(unittest.TestCase):
         self.assertIn("npx -y skills find", skill.body)  # -y 跳过 npx 首次装包确认
         self.assertIn("只查找，不安装", skill.body)  # 铁律：查找阶段禁 add/use，用户确认后才装
         self.assertIn(".claude/skills/", skill.body)  # 先盘点其他 Agent 已装技能
-        self.assertIn("~/.mini-agent/skills", skill.body)  # 用户级也在盘点与安装范围里
+        self.assertIn("~/.agmind/skills", skill.body)  # 用户级也在盘点与安装范围里
         self.assertIn("安装范围", skill.body)  # 项目级/用户级先问清，默认项目级
         self.assertIn("最多 10 条", skill.body)  # 候选表汇总后等用户选，不擅自引入
         self.assertIn("序号", skill.body)  # 首列序号：用户可直接回「装 2」选择
-        self.assertIn(".mini-agent/skills/", skill.body)
+        self.assertIn(".agmind/skills/", skill.body)
         self.assertIn("来源：", skill.body)
 
     def test_load_and_defaults(self):
@@ -1438,7 +1438,7 @@ class SkillReadToolTests(unittest.TestCase):
         self.assertFalse(decision.requires_approval)
 
     def test_end_to_end_progressive_disclosure(self):
-        d = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        d = self.env.workspace / ".agmind" / "skills" / "deploy"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text(
             "---\nname: deploy\ndescription: 部署到天翼 MaaS\n---\n\n步骤一：先跑构建\n步骤二：再推镜像",
@@ -1459,7 +1459,7 @@ class SkillReadToolTests(unittest.TestCase):
         self.assertNotIn("步骤一", sys_prompt)
 
     def test_unknown_skill_lists_available(self):
-        d = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        d = self.env.workspace / ".agmind" / "skills" / "deploy"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text("---\nname: deploy\ndescription: x\n---\n\n内容", encoding="utf-8")
         loop = self._load_loop([
@@ -1530,7 +1530,7 @@ class ToolExecHookTests(unittest.TestCase):
 
 
 class ProjectPermissionTests(unittest.TestCase):
-    """项目级权限规则：.mini-agent/settings.json 的 permissions.allow / deny。"""
+    """项目级权限规则：.agmind/settings.json 的 permissions.allow / deny。"""
 
     def setUp(self) -> None:
         self.env = Env()
@@ -1539,7 +1539,7 @@ class ProjectPermissionTests(unittest.TestCase):
         self.env.close()
 
     def _write_settings(self, allow=None, deny=None, raw=None):
-        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path = self.env.workspace / ".agmind" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         if raw is not None:
             path.write_text(raw, encoding="utf-8")
@@ -1629,7 +1629,7 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertTrue(policy.check("run_shell", {"command": "ls"}).allowed)
 
     def test_rule_matches_unit(self):
-        from miniagent.policy import _rule_matches
+        from agmind.policy import _rule_matches
         self.assertTrue(_rule_matches("run_shell *git push*", "run_shell", "git push origin main"))
         self.assertFalse(_rule_matches("run_shell *git push*", "run_shell", "git status"))
         self.assertFalse(_rule_matches("run_shell *git push*", "edit_file", "git push"))
@@ -1638,14 +1638,14 @@ class ProjectPermissionTests(unittest.TestCase):
 
 
     def test_skill_command_registered(self):
-        from miniagent import commands as cmd_mod
+        from agmind import commands as cmd_mod
 
         command = cmd_mod.find("/skill")
         self.assertIsNotNone(command)
         self.assertEqual(cmd_mod.find("/skills").name, "/skills")  # 两个命令共存不冲突
 
     def test_build_skill_prompt(self):
-        from miniagent import skills as sk
+        from agmind import skills as sk
 
         with_task = sk.build_skill_prompt("deploy", "发布到测试环境")
         self.assertIn('skill_read', with_task)
@@ -1655,9 +1655,9 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertIn("确认要做什么", without_task)
 
     def test_skill_name_completion(self):
-        from miniagent import commands as cmd_mod
+        from agmind import commands as cmd_mod
 
-        d = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        d = self.env.workspace / ".agmind" / "skills" / "deploy"
         d.mkdir(parents=True, exist_ok=True)
         (d / "SKILL.md").write_text("---\nname: deploy\ndescription: 部署流程\n---\n\nx", encoding="utf-8")
         completer = cmd_mod.SlashCompleter(self.env.workspace)
@@ -1694,7 +1694,7 @@ class MCPTests(unittest.TestCase):
         self.env.close()
 
     def _settings(self, servers: dict | None = None, raw: str | None = None):
-        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path = self.env.workspace / ".agmind" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         if raw is not None:
             path.write_text(raw, encoding="utf-8")
@@ -1704,14 +1704,14 @@ class MCPTests(unittest.TestCase):
         path.write_text(_json.dumps({"mcp_servers": servers}, ensure_ascii=False), encoding="utf-8")
 
     def _manager(self):
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         manager = mcp_mod.MCPManager(self.env.workspace)
         manager.start_all()
         return manager
 
     def test_load_config_shapes(self):
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         self._settings({"demo": {"command": self.python, "args": [str(self.SERVER)]}})
         cfg = mcp_mod.load_mcp_config(self.env.workspace)
@@ -1725,7 +1725,7 @@ class MCPTests(unittest.TestCase):
 
     def test_camelcase_mcpServers_compatible(self):
         """v0.6.1：用户从 Claude Code 等工具贴整段配置（mcpServers 驼峰 + sse type）。"""
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         self._settings(raw=json.dumps({
             "mcpServers": {
@@ -1795,7 +1795,7 @@ class MCPTests(unittest.TestCase):
 
     def test_mcp_command_registered(self):
         """v0.6.2：/mcp 进命令表（列表 + 指定服务器执行一体）。"""
-        from miniagent import commands as cmd_mod
+        from agmind import commands as cmd_mod
 
         command = cmd_mod.find("/mcp")
         self.assertIsNotNone(command)
@@ -1803,7 +1803,7 @@ class MCPTests(unittest.TestCase):
         self.assertTrue(any(m[0].startswith("/mcp ") for m in matches))
 
     def test_build_mcp_prompt(self):
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         tools = ["mcp__demo__echo", "mcp__demo__calc"]
         with_task = mcp_mod.build_mcp_prompt("demo", tools, "列出文件")
@@ -1839,7 +1839,7 @@ class MCPTests(unittest.TestCase):
             manager.close()
 
     def test_mcp_name_completion(self):
-        from miniagent import commands as cmd_mod
+        from agmind import commands as cmd_mod
 
         self._settings({
             "demo": {"command": self.python, "args": [str(self.SERVER)]},
@@ -1872,7 +1872,7 @@ class MCPTests(unittest.TestCase):
         policy_ro = Policy(self.env.workspace, auto_approve=True, read_only=True)
         self.assertFalse(policy_ro.check("mcp__demo__echo", {"text": "x"}).allowed)
         # 项目权限 allow 放行 / deny 禁掉某个工具（deny 优先）
-        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path = self.env.workspace / ".agmind" / "settings.json"
         import json as _json
 
         data = _json.loads(path.read_text(encoding="utf-8"))
@@ -1937,7 +1937,7 @@ class MCPHTTPTests(unittest.TestCase):
     def _settings(self):
         import json as _json
 
-        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path = self.env.workspace / ".agmind" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_json.dumps({"mcp_servers": {
             "web": {"url": f"http://127.0.0.1:{self.port}/mcp"}
@@ -1945,7 +1945,7 @@ class MCPHTTPTests(unittest.TestCase):
 
     def test_http_handshake_and_session(self):
         self._settings()
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         manager = mcp_mod.MCPManager(self.env.workspace)
         manager.start_all()
@@ -1964,7 +1964,7 @@ class MCPHTTPTests(unittest.TestCase):
     def test_http_call_sse_with_noise(self):
         """SSE 响应里先推通知再推结果：客户端按 id 取响应。"""
         self._settings()
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         manager = mcp_mod.MCPManager(self.env.workspace)
         manager.start_all()
@@ -1985,9 +1985,9 @@ class MCPHTTPTests(unittest.TestCase):
         """配置归一：type=http / 裸 url 都识别；坏 URL 忽略。"""
         import json as _json
 
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
-        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path = self.env.workspace / ".agmind" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_json.dumps({"mcp_servers": {
             "a": {"type": "http", "url": "http://127.0.0.1:1/mcp"},
@@ -2008,7 +2008,7 @@ class MCPHTTPTests(unittest.TestCase):
         # 先弄死服务器：连接必然失败但不抛异常
         self.proc.terminate()
         self.proc.wait(timeout=5)
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         manager = mcp_mod.MCPManager(self.env.workspace)
         failures = manager.start_all()
@@ -2030,7 +2030,7 @@ class MCPPromptsResourcesTests(unittest.TestCase):
         import json as _json
         import sys as _sys
 
-        path = self.env.workspace / ".mini-agent" / "settings.json"
+        path = self.env.workspace / ".agmind" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_json.dumps({"mcp_servers": {
             "demo": {"command": _sys.executable, "args": [str(self.SERVER)]}
@@ -2050,8 +2050,8 @@ class MCPPromptsResourcesTests(unittest.TestCase):
         )
 
     def test_prompts_listed_and_merged_into_skill_index(self):
-        from miniagent import mcp as mcp_mod
-        from miniagent import skills as skills_mod
+        from agmind import mcp as mcp_mod
+        from agmind import skills as skills_mod
 
         manager = mcp_mod.MCPManager(self.env.workspace)
         manager.start_all()
@@ -2081,7 +2081,7 @@ class MCPPromptsResourcesTests(unittest.TestCase):
             loop.close()
 
     def test_resources_exposed_as_readonly_tools(self):
-        from miniagent import mcp as mcp_mod
+        from agmind import mcp as mcp_mod
 
         manager = mcp_mod.MCPManager(self.env.workspace)
         manager.start_all()
@@ -2129,7 +2129,7 @@ class PluginTests(unittest.TestCase):
                      command_md: str | None = None) -> Path:
         import json as _json
 
-        root = self.env.workspace / ".mini-agent" / "plugins" / name
+        root = self.env.workspace / ".agmind" / "plugins" / name
         root.mkdir(parents=True, exist_ok=True)
         data = manifest if manifest is not None else {"name": name, "description": f"{name} 插件"}
         (root / "manifest.json").write_text(_json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -2144,7 +2144,7 @@ class PluginTests(unittest.TestCase):
         return root
 
     def test_load_manifest_blocks(self):
-        from miniagent import plugins as pm
+        from agmind import plugins as pm
 
         self._make_plugin("release", {
             "name": "release",
@@ -2171,13 +2171,13 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(plugin.deny_rules, ["run_shell *git push*"])
 
     def test_local_skills_and_commands_override(self):
-        from miniagent import plugins as pm
+        from agmind import plugins as pm
 
         # 工作区同名技能/命令先建，插件后建：插件胜（团队约定覆盖个人）
-        own = self.env.workspace / ".mini-agent" / "skills" / "deploy"
+        own = self.env.workspace / ".agmind" / "skills" / "deploy"
         own.mkdir(parents=True)
         (own / "SKILL.md").write_text("---\nname: deploy\ndescription: 个人的\n---\n\n个人版本", encoding="utf-8")
-        cmds = self.env.workspace / ".mini-agent" / "commands"
+        cmds = self.env.workspace / ".agmind" / "commands"
         cmds.mkdir(parents=True)
         (cmds / "rel.md").write_text("---\ndescription: 旧的\n---\n旧命令", encoding="utf-8")
 
@@ -2193,7 +2193,7 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(fcs[0].description, "新命令")
 
     def test_mcp_config_merge_and_normalize(self):
-        from miniagent import plugins as pm
+        from agmind import plugins as pm
 
         self._make_plugin("net", manifest={
             "name": "net",
@@ -2211,13 +2211,13 @@ class PluginTests(unittest.TestCase):
         self.assertNotIn("junk", cfg)
 
     def test_permissions_and_hooks_merge(self):
-        from miniagent import plugins as pm
-        from miniagent.policy import Policy
+        from agmind import plugins as pm
+        from agmind.policy import Policy
 
         # 工作区自己有 hooks + permissions；插件追加
         import json as _json
 
-        settings = self.env.workspace / ".mini-agent" / "settings.json"
+        settings = self.env.workspace / ".agmind" / "settings.json"
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text(_json.dumps({
             "hooks": [{"event": "Stop", "command": "echo ws"}],
@@ -2241,10 +2241,10 @@ class PluginTests(unittest.TestCase):
         self.assertFalse(policy.check("run_shell", {"command": "psql drop table t"}).allowed)  # 插件 deny 生效
 
     def test_bad_plugins_skipped_not_fatal(self):
-        from miniagent import plugins as pm
+        from agmind import plugins as pm
 
         # 坏 manifest + 好 manifest 并存：好的照常加载
-        bad = self.env.workspace / ".mini-agent" / "plugins" / "zz-broken"
+        bad = self.env.workspace / ".agmind" / "plugins" / "zz-broken"
         bad.mkdir(parents=True)
         (bad / "manifest.json").write_text("{oops", encoding="utf-8")
         self._make_plugin("good")
@@ -2257,7 +2257,7 @@ class PluginTests(unittest.TestCase):
     def test_path_plugin_repo_wins(self):
         import json as _json
 
-        from miniagent import plugins as pm
+        from agmind import plugins as pm
 
         # 仓库内同名先注册 → 外部 --plugin 同名不覆盖
         self._make_plugin("release", manifest={"name": "release", "description": "仓内"})

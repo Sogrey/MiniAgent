@@ -1,4 +1,4 @@
-"""文件命令：.mini-agent/commands/*.md 加载为自定义斜杠命令。
+"""文件命令：.agmind/commands/*.md 加载为自定义斜杠命令。
 
 团队约定（部署流程、发布检查单、周报模板）不再需要改代码——放一个 markdown
 文件就是一条命令。格式：
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from .commands import Command
 
-COMMANDS_DIR = ".mini-agent/commands"
+COMMANDS_DIR = ".agmind/commands"
 
 _FM = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
@@ -39,7 +39,7 @@ class FileCommand:
 
 
 def load_file_commands(workspace: Path) -> list[FileCommand]:
-    """扫描 .mini-agent/commands/*.md。目录不存在返回空列表。"""
+    """扫描 .agmind/commands/*.md。目录不存在返回空列表。"""
     directory = workspace / COMMANDS_DIR
     if not directory.is_dir():
         return []

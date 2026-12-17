@@ -178,12 +178,12 @@ class MainTests(unittest.TestCase):
 
 class SaveTraceTests(unittest.TestCase):
     """run._save_trace 归档契约：session 目录里的产物只挑 transcript/checkpoints，
-    沙箱终态不能把 .mini-agent 拖进来。"""
+    沙箱终态不能把 .agmind 拖进来。"""
 
     def test_archive_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
             sandbox = Path(tmp) / "sandbox"
-            session_dir = sandbox / ".mini-agent" / "sessions" / "sess01"
+            session_dir = sandbox / ".agmind" / "sessions" / "sess01"
             session_dir.mkdir(parents=True)
             (sandbox / "fixture.py").write_text("def alpha(): pass", encoding="utf-8")
             (sandbox / "out.txt").write_text("结果", encoding="utf-8")
@@ -210,7 +210,7 @@ class SaveTraceTests(unittest.TestCase):
             # 沙箱终态：fixture 与 agent 产物在，会话杂物不在
             self.assertTrue((dest / "sandbox" / "fixture.py").is_file())
             self.assertTrue((dest / "sandbox" / "out.txt").is_file())
-            self.assertFalse((dest / "sandbox" / ".mini-agent").exists())
+            self.assertFalse((dest / "sandbox" / ".agmind").exists())
             # verdict 带 meta（回放头部显示轮数/tokens 依赖它）
             verdict = json.loads((dest / "verdict.json").read_text(encoding="utf-8"))
             self.assertEqual(verdict["turns"], 2)
@@ -219,7 +219,7 @@ class SaveTraceTests(unittest.TestCase):
     def test_rerun_clears_old_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
             sandbox = Path(tmp) / "sandbox"
-            session_dir = sandbox / ".mini-agent" / "sessions" / "s1"
+            session_dir = sandbox / ".agmind" / "sessions" / "s1"
             session_dir.mkdir(parents=True)
             traces_dir = Path(tmp) / "traces"
             task = {"id": "tX01", "prompt": "p"}
@@ -309,7 +309,7 @@ class ReplayRoundTripTests(unittest.TestCase):
         self.assertEqual(events[-1]["response"].content, "已创建 hello.txt")
 
     def test_serialize_roundtrip(self):
-        from miniagent.llm import LLMResponse
+        from agmind.llm import LLMResponse
 
         resp = LLMResponse(content="a", reasoning="r",
                            tool_calls=[{"id": "1", "type": "function", "function": {"name": "x", "arguments": "{}"}}],

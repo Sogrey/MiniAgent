@@ -1,6 +1,6 @@
 """MCP 客户端（v0.5.0 stdio / v0.5.1 StreamableHTTP）：外部工具生态入口。
 
-配置（.mini-agent/settings.json，workspace 根，团队共享）。两种传输：
+配置（.agmind/settings.json，workspace 根，团队共享）。两种传输：
 
     {
       "mcp_servers": {
@@ -51,12 +51,12 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SETTINGS_FILE = ".mini-agent/settings.json"
+SETTINGS_FILE = ".agmind/settings.json"
 MCP_PREFIX = "mcp__"
 HANDSHAKE_TIMEOUT = 15.0
 CALL_TIMEOUT = 60.0
 PROTOCOL_VERSION = "2024-11-05"
-CLIENT_INFO = {"name": "MiniAgent", "version": "0.7.0"}
+CLIENT_INFO = {"name": "agmind", "version": "0.8.0"}
 
 
 @dataclass

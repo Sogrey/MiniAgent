@@ -7,7 +7,7 @@
   python -m evals.replay t005 --repro  打印失败复现命令
 
 轨迹来源：evals.run 在任务失败时自动归档（--keep-traces 强制全部归档）。
-归档内容：task.json（题目）、verdict.json（判定）、sandbox/（终态文件，不含 .mini-agent）、
+归档内容：task.json（题目）、verdict.json（判定）、sandbox/（终态文件，不含 .agmind）、
 transcript.jsonl（事件流）、checkpoints.jsonl（写操作记录）。
 """
 from __future__ import annotations
