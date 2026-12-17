@@ -86,6 +86,8 @@ agmind --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleA
                    # re-run to configure more providers (previous ones are kept)
 ```
 
+![--init provider wizard: ↑/↓ selection, configured providers highlighted, key hints in the footer](docs/screenshot-init.png)
+
 - Env vars: `agmind_API_KEY` / `OPENAI_API_KEY` (highest priority)
 - Project config: `cp config.example.json config.json`, then fill in api_key (git-ignored)
 - Lookup chain: env vars > workspace `config.json` > user-level `~/.agmind/config.json` >

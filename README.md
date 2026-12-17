@@ -71,6 +71,8 @@ agmind --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自
                    # 写入用户级 ~/.agmind/config.json，之后任意目录可用；可反复运行配置多家厂商
 ```
 
+![--init 厂商向导：↑↓ 单选、已配置厂商标注、底部操作提示](docs/screenshot-init.png)
+
 - 环境变量：`agmind_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
 - 项目配置：`cp config.example.json config.json`，在 `providers` 块内填 api_key（config.json 已被 git 忽略）
 - 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.agmind/config.json` >
