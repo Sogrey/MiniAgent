@@ -420,6 +420,24 @@ agmind/
 
 ## Changelog
 
+### 0.8.2 (2026-12-17 · Stability fix + single version source: status-bar geometry sentinel)
+
+- **Occasional input-box / status-bar disappearance fixed** (real-machine feedback): once the
+  terminal geometry changes mid-session (Windows Terminal Ctrl+scroll font zoom, window drag,
+  maximize/restore all change the row count), the previously set DECSTBM scroll region falls
+  out of sync with the new size — output lands directly on the real bottom row, the status bar
+  gets pushed off screen, and nothing repairs it for minutes-long turns, leaving overprinting
+  artifacts when the next input round arrives. Fix (self-healing, three redundant paths):
+  every keystroke redraw carries a geometry sentinel that fully re-lays-out on terminal
+  size change; the execution spinner thread checks every 0.2s so geometry changes during
+  long turns self-heal within 200ms; and a cursor guard before approval input() pulls the
+  cursor back inside the region so the "允许执行？" prompt and its echo always land in the
+  body area
+- **Single version source, dynamic** (B-phase wrap-up): pyproject's static version field
+  removed in favor of reading `__version__` dynamically — releases now touch two code
+  locations instead of three (tools/release.py and tests adapted)
+- Tests 470 → 475 (five cases for the geometry sentinel and cursor guard)
+
 ### 0.8.1 (2026-12-17 · Branding finalized & install channel: PyPI page refresh)
 
 - **Official copy landed**: title Agmind, slogan "Agent mind for your codebase.",

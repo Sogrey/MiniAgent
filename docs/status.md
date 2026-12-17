@@ -1,7 +1,7 @@
 # agmind 开发状态
 
-> 基准版本：**v0.8.1**（2026-12-17，品牌定稿：官方文案落地 + PyPI 页面换装 + 安装段切正式渠道）
-> 代码规模：实现 ~9,100 行 + 测试 ~5,600 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，470 个离线用例全绿
+> 基准版本：**v0.8.2**（2026-12-17，稳定性修复：状态栏几何哨兵 + 版本单一来源 dynamic 化）
+> 代码规模：实现 ~9,100 行 + 测试 ~5,700 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，475 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -113,11 +113,25 @@ agmind/
 ```
 
 测试（runner 实测）：`test_core.py` 134 / `test_providers.py` 58 / `test_anthropic.py` 20（新）/
-`test_tui.py` 60 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
+`test_tui.py` 65 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
 `test_phase1.py` 24 / `test_fallbacks.py` 20 / `test_release.py` 17 /
-`test_editor_screen.py` 10 / `test_websearch.py` 23，共 470 用例。
+`test_editor_screen.py` 10 / `test_websearch.py` 23，共 475 用例。
 
 ## 已交付（按版本）
+
+**v0.8.2（2026-12-17 · 稳定性修复 + 版本单一来源：状态栏几何哨兵）**
+
+- **输入框/状态栏偶现消失修复**（真机反馈）：终端窗口几何变化（WT Ctrl+滚轮
+  字体缩放/拖拽/最大化还原改行数）后 DECSTBM 滚动区失步，内容写到真实底行、
+  状态栏被挤出屏幕，长 turn 期间无人修复。自愈型三路兜底：① StatusBar.redraw
+  （editor 每键路径）附几何哨兵，尺寸变化即完整重布；② tool_exec 转圈线程
+  每 0.2s check_geometry——长 turn 中 200ms 内自愈；③ Approver.ask 的 input()
+  前 Console.guard_region() 光标守卫（v0.6.15 检查下沉为 rescue_cursor 公共方法）
+- **版本单一来源 dynamic 化**（B 阶段收官）：pyproject 静态 version 删除，改
+  [tool.setuptools.dynamic] 从 agmind/__version__ 取；tools/release.py 三处制
+  → 两处制（fixture 与断言同步适配），终结历史三处漏改事故
+- 测试 470 → 475（几何哨兵/光标守卫专项 5 例：变化触发完整重布 1;23r→1;29r、
+  稳定不重布、check_geometry 布尔语义、守卫区外拉回/区内零输出）
 
 **v0.8.1（2026-12-17 · 品牌定稿与安装渠道：PyPI 页面换装）**
 
