@@ -133,6 +133,7 @@ agmind -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `subagent_research_max_turns` | 25 | research 联网调研子代理的轮数预算（联网试错比本地探索费轮数） |
 | `subagent_write_max_turns` | 20 | write 可写子代理的轮数预算（读文件+改代码+跑测试自验，比只读探索长） |
 | `subagent_parallel_max_jobs` | 4 | 一次 `task(parallel=[...])` 派工的任务数上限（每任务一份 git worktree 副本） |
+| `model_meta` | {} | 模型元数据声明：`{"模型名或前缀*": {context_window, max_output, reasoning, vision, cost_in, cost_out}}`，字段级覆盖内置表；声明 cost_in/cost_out（美元/1M tokens）后 /cost 可计价 |
 | `websearch` | engine=bing | 网页搜索：默认 bing（无 key，国内直连）；engine 可选 searxng（base_url + 可选 api_key）/ custom（url_template 含 {q} + JSON 字段映射）；enabled=false 时 web_search 不注册 |
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
 | `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
@@ -379,6 +380,24 @@ agmind/
 ```
 
 ## 更新日志
+
+### 0.10.0（2026-12-18 · 模型元数据：预算自适应 + /cost 计价 + status 溯源）
+
+- **模型元数据双层数据源**：内置表只收高置信经典规格（窗口/最大输出/推理/多模态，
+  不含价格——时效性太强）；`config.model_meta` 是主渠道：按模型名或 `前缀*` 通配声明，
+  字段级覆盖内置表（配置轨内部通配打底、精确键覆盖）；解析带溯源，
+  /model status 标注「内置·2026-12 / 配置覆盖 / 未收录」——数字从哪来永远可见
+- **上下文预算自动推导**：模型窗口已知且用户未显式配置 `context_budget_tokens` 时，
+  budget = min(96k, 窗口*85%)、不低于 16k（只收缩不扩张）；未显式配置
+  `keep_recent_tokens` 时联动 clamp 到 budget*40%；未知模型保持 96000 现状不发猜测；
+  /model 与 /provider 切换后自动重推
+- **/cost 按价估算**：声明 `cost_in`/`cost_out`（美元/1M tokens）后展示 `≈ $x.xxxx`
+  （缓存折扣未计入）；未声明时给出配置指引——不内置价目防误导
+- **/model status 扩展**：元数据行（窗口/最大输出/推理/多模态/价目 + 来源）与预算行
+  （数值 + 自动推导/显式/默认）；config.example.json 补 model_meta 样例，并移除显式
+  budget/keep_recent（照抄样例会让自动推导失效）
+- 测试 509 → 527（解析优先级/通配合并/预算三态与联动/展示面计价 18 例）；
+  雷达上下文路由 8.5 → 9.0
 
 ### 0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）
 
