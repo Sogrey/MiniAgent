@@ -510,12 +510,32 @@ def _key_status_note(cfg: Config) -> str:
     return "未配置（远端端点会鉴权失败）"
 
 
+def _usage_cost_line(cfg: Config, usage: dict) -> str:
+    """/cost 的计价行（v0.10.0）：有价目算估算，无价目给出配置指引。
+
+    价目只认 config.model_meta（内置表刻意不收价格——时效性太强），
+    模型元数据解析带来源标注在 /model status。
+    """
+    from . import modelmeta
+
+    meta = modelmeta.resolve(cfg.model, getattr(cfg, "model_meta", None))
+    if not modelmeta.has_price(meta):
+        return "  费用     （未配置价目：config.model_meta 下加该模型的 cost_in/cost_out（美元/1M tokens）即可估算）"
+    cost = modelmeta.estimate_cost(meta, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+    return (
+        f"  费用     ≈ ${cost:.4f}（估算·{meta.cost_in}/${meta.cost_out} 每 1M；"
+        "缓存折扣未计入）"
+    )
+
+
 def _model_status_lines(cfg: Config, llm, cache_path: Path | None = None, probe: bool = True) -> list[str]:
     """/model status：当前模型链路一屏可见（厂商/端点/主备/分工/延迟/连通性/缓存）。
 
     probe=True 时强拉一次 GET /models 验连通（顺带刷新清单缓存）；离线也能看，
     只把失败原因写进连通性行。
     """
+    from . import modelmeta
+
     path = _models_cache_path() if cache_path is None else cache_path
     preset = get_provider(cfg.provider)
     provider_txt = cfg.provider or "（未选择，走顶层字段）"
@@ -525,6 +545,34 @@ def _model_status_lines(cfg: Config, llm, cache_path: Path | None = None, probe:
     lines.append(f"  厂商     {provider_txt}")
     lines.append(f"  端点     {cfg.base_url} · 协议 {cfg.compatibility}")
     lines.append(f"  主模型   {theme.sgr(theme.CYAN, cfg.model)}")
+    meta = getattr(cfg, "model_meta_resolved", None)
+    if meta is None:
+        meta = modelmeta.resolve(cfg.model, getattr(cfg, "model_meta", None))
+    _SOURCE_LABEL = {
+        "builtin": f"内置·{modelmeta.BUILTIN_VERIFIED}",
+        "builtin-prefix": f"内置·族·{modelmeta.BUILTIN_VERIFIED}",
+        "config": "配置覆盖",
+        "config-prefix": "配置覆盖·族",
+        "unknown": "未收录（窗口未知）",
+    }
+    bits = []
+    if meta.context_window:
+        bits.append(f"窗口 {meta.context_window:,}")
+    if meta.max_output:
+        bits.append(f"最大输出 {meta.max_output:,}")
+    if meta.reasoning:
+        bits.append("推理模型")
+    if meta.vision:
+        bits.append("多模态")
+    if modelmeta.has_price(meta):
+        bits.append(f"价目 ${meta.cost_in}/${meta.cost_out} 每 1M")
+    meta_txt = " · ".join(bits) if bits else "—"
+    lines.append(f"  元数据   {meta_txt}（{_SOURCE_LABEL.get(meta.source, meta.source)}；"
+                 "config.model_meta 可声明/覆盖，含 cost_in/cost_out 后 /cost 可计价）")
+    budget_src = "自动推导" if cfg.context_budget_auto else ("显式配置" if cfg.context_budget_explicit else "默认")
+    lines.append(
+        f"  预算     {cfg.context_budget_tokens:,} tokens（{budget_src}）· 保留最近 {cfg.keep_recent_tokens:,}"
+    )
     lines.append(f"  Key      {_key_status_note(cfg)}")
 
     fallbacks = cfg.resolved_fallbacks()
@@ -997,6 +1045,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 f"completion={session.usage['completion_tokens']}  "
                 f"total={session.usage['total_tokens']}{cache_note}  轮次={session.turn}"
             )
+            console.info(theme.sgr(theme.GREY, _usage_cost_line(cfg, session.usage)))
             return True
 
         if command.name == "/todo":
@@ -1016,7 +1065,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 f"shell      {cfg.effective_shell}\n"
                 f"max_turns  {cfg.max_turns}\n"
                 f"mode       {mode_text(cfg)}\n"
-                f"context    budget={cfg.context_budget_tokens}  keep_recent={cfg.keep_recent_tokens}"
+                f"context    budget={cfg.context_budget_tokens}" + ("（自动推导）" if cfg.context_budget_auto else "") + f"  keep_recent={cfg.keep_recent_tokens}"
             )
             return True
 
@@ -1060,6 +1109,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                 return True
             cfg.model = name
             llm.model = name
+            cfg.apply_model_meta()  # 切换模型 → 预算按新模型元数据重推（显式配置时不动）
             console.info(f"模型已切换为 {name}（本会话生效；备用模型不变）")
             return True
 
@@ -1073,6 +1123,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
                     llm.api_key = cfg.api_key
                     llm.model = cfg.model
                     llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
+                    cfg.apply_model_meta()  # 厂商切换带默认模型，预算同步重推
                 return True
             try:
                 display = cfg.select_provider(arg)
@@ -1082,6 +1133,7 @@ def _repl(cfg: Config, args, resume: str | None) -> tuple[int | None, str | None
             llm.base_url = cfg.base_url.rstrip("/")
             llm.api_key = cfg.api_key
             llm.model = cfg.model
+            cfg.apply_model_meta()  # 厂商切换带默认模型，预算同步重推
             llm.fallbacks = _fallback_targets(cfg)  # 厂商变了，备用重新解析
             key_hint = ""
             if not cfg.api_key and "localhost" not in cfg.base_url and "127.0.0.1" not in cfg.base_url:

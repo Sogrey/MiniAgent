@@ -68,6 +68,7 @@ MODULE_DESC = {
     "subagent.py": "子代理（explore/review/research/write 四角色、白名单工具、轮数预算、审查模型分工、worktree 并行编排）",
     "worktree.py": "git worktree 隔离：可写子代理沙箱、副本改动收集、冲突判定与合并、清理",
     "websearch.py": "网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）",
+    "modelmeta.py": "模型元数据（经典规格内置表 + config.model_meta 字段级覆盖、族前缀、溯源）",
     "highlight.py": "代码块语法高亮（py/js/ts/json/bash/diff，diff 为行级语义着色）",
     "filecommands.py": ".agmind/commands 文件命令加载",
     "__init__.py": "包入口（版本号单一来源之一）",
