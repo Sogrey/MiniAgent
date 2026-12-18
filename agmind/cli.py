@@ -38,6 +38,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agmind", description="命令行编程智能体（最小实现）")
     p.add_argument("-C", "--workspace", default=".", help="工作区目录，默认当前目录")
     p.add_argument("--config", help="配置文件路径；指定后只读该文件，默认按 工作区 config.json > ~/.agmind/config.json > .agent/config.json 合并查找")
+    p.add_argument("--import-openclaw", nargs="?", const="", metavar="PATH", help="从 OpenClaw 迁移：导入 openclaw.json（默认 ~/.openclaw/openclaw.json）→ 合并进用户级 ~/.agmind/config.json（providers/model_meta/默认模型，写前备份 .bak）后退出")
+    # OpenClaw 兼容：脚本直接复用时避免 argparse 报未知参数；值接收后忽略（roadmap）
+    p.add_argument("--auth-choice", "--custom-auth-choice", dest="auth_choice", help=argparse.SUPPRESS)
     p.add_argument("--init", action="store_true", help="首次配置：交互式生成用户级 ~/.agmind/config.json（选厂商、填 key、拉取模型列表）")
     p.add_argument("-m", "--model", "--custom-model-id", dest="model", help="模型名，临时覆盖配置")
     p.add_argument("--base-url", "--custom-base-url", dest="base_url", help="OpenAI 兼容端点，如 https://api.example.com/v1；临时覆盖")
@@ -718,6 +721,27 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.init:
         return init_config(provider_hint=args.provider)
+    # OpenClaw 迁移：不依赖工作区（用户级配置写入），与 --init 同位早退
+    if args.import_openclaw is not None:
+        from .openclaw import import_openclaw
+
+        try:
+            result, written = import_openclaw(args.import_openclaw or None)
+        except (ValueError, FileNotFoundError) as exc:
+            print(f"[import] {exc}")
+            return 1
+        print(f"[import] OpenClaw → {written}")
+        for entry in result.providers:
+            proto = entry.get("compatibility", "openai")
+            print(f"  厂商 {entry['id']:<16} {entry['base_url']}  默认 {entry['model']}  协议 {proto}")
+        if result.model_meta:
+            print(f"  模型元数据 {len(result.model_meta)} 条 → config.model_meta（预算自适应随之生效）")
+        if result.primary_provider:
+            print(f"  默认模型 {result.primary_provider}/{result.primary_model}（provider/model 已设）")
+        for warning in result.warnings:
+            print(f"  注意 {warning}")
+        print("[import] 完成。对话内可用 /model status 验证链路；本导入按 OpenClaw 公开文档实现，字段如有出入请反馈样例。")
+        return 0
     workspace = Path(args.workspace).expanduser().resolve()
     if not workspace.is_dir():
         raise SystemExit(f"工作区不存在: {workspace}")
