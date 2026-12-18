@@ -73,6 +73,9 @@ agmind --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自
 
 ![--init 厂商向导：↑↓ 单选、已配置厂商标注、底部操作提示](docs/screenshot-init.png)
 
+**从 OpenClaw 迁移**（已有一份 openclaw.json）：`agmind --import-openclaw`（可传路径）——
+厂商、协议、模型元数据、默认模型一键并入 `~/.agmind/config.json`，原有配置自动备份 `.bak`。
+
 - 环境变量：`agmind_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
 - 项目配置：`cp config.example.json config.json`，在 `providers` 块内填 api_key（config.json 已被 git 忽略）
 - 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.agmind/config.json` >
@@ -394,10 +397,18 @@ agmind/
 - **/cost 按价估算**：声明 `cost_in`/`cost_out`（美元/1M tokens）后展示 `≈ $x.xxxx`
   （缓存折扣未计入）；未声明时给出配置指引——不内置价目防误导
 - **/model status 扩展**：元数据行（窗口/最大输出/推理/多模态/价目 + 来源）与预算行
-  （数值 + 自动推导/显式/默认）；config.example.json 补 model_meta 样例，并移除显式
-  budget/keep_recent（照抄样例会让自动推导失效）
-- 测试 509 → 527（解析优先级/通配合并/预算三态与联动/展示面计价 18 例）；
-  雷达上下文路由 8.5 → 9.0
+  （数值 + 自动推导/显式/默认）；config.example.json 补 model_meta 样例、移除显式
+  budget/keep_recent（照抄样例曾会使自动推导失效）
+- **OpenClaw 一键迁移**：`agmind --import-openclaw [路径]`（默认 ~/.openclaw/openclaw.json）
+  ——JSON5 容忍解析（注释/尾逗号/单引号，零依赖小扫描器）；models.providers 转
+  providers 数组（baseUrl/apiKey/api 映射，anthropic-messages → anthropic 协议），
+  模型规格（contextWindow/maxTokens/reasoning/多模态/cost）进 model_meta 与
+  预算自适应联动；agents.defaults.model.primary 设默认模型；apiKey 为空时按
+  providerAuthEnvVars 声明探测环境变量；合并写入用户级配置（同 id 导入覆盖、
+  既有其他字段保留、写前备份 .bak）；`--auth-choice` 接收并忽略（OpenClaw 脚本
+  直接复用）。实现按官方公开文档口径，待真实样例校验
+- 测试 509 → 543（模型元数据 18 例 + OpenClaw 导入 16 例）；
+  雷达上下文路由 8.5 → 9.0（生态接入维持 9.0：导入按文档口径实现，真样例校验后再议）
 
 ### 0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）
 

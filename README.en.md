@@ -88,6 +88,10 @@ agmind --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleA
 
 ![--init provider wizard: ↑/↓ selection, configured providers highlighted, key hints in the footer](docs/screenshot-init.png)
 
+**Migrating from OpenClaw** (with an existing openclaw.json): `agmind --import-openclaw [path]` —
+providers, protocol, model metadata and the default model merge into `~/.agmind/config.json`
+in one step; the previous config is backed up as `.bak`.
+
 - Env vars: `agmind_API_KEY` / `OPENAI_API_KEY` (highest priority)
 - Project config: `cp config.example.json config.json`, then fill in api_key (git-ignored)
 - Lookup chain: env vars > workspace `config.json` > user-level `~/.agmind/config.json` >
@@ -444,7 +448,17 @@ agmind/
 - **`/model status` extension**: metadata row (window / max output / reasoning / vision / price +
   provenance) and budget row (value + auto / explicit / default); config.example.json gains a
   `model_meta` sample and drops explicit budget/keep_recent (copying the sample used to disable auto)
-- Tests 509 → 527 (18 cases); radar "context routing" 8.5 → 9.0
+- **OpenClaw one-step migration**: `agmind --import-openclaw [path]` (default
+  ~/.openclaw/openclaw.json) — JSON5-tolerant parsing (comments / trailing commas / single quotes,
+  zero-dep scanner); models.providers converts to the providers array (baseUrl/apiKey/api mapping,
+  anthropic-messages → the anthropic protocol); model specs (contextWindow/maxTokens/reasoning/
+  image input/cost) land in model_meta and feed the adaptive budget; the default model comes from
+  agents.defaults.model.primary; an empty apiKey falls back to providerAuthEnvVars env probing;
+  merged into the user-level config (same-id entries overridden, everything else preserved,
+  `.bak` backup before writing); `--auth-choice` is accepted and ignored (OpenClaw scripts reuse
+  as-is). Implemented per public docs, pending validation against a real sample
+- Tests 509 → 543 (18 model-metadata cases + 16 OpenClaw import cases); radar "context routing"
+  8.5 → 9.0 (ecosystem access stays 9.0 until real-sample validation)
 
 ### 0.9.0 (2026-12-17 · Writable subagents + worktree parallelism + colored diff view)
 

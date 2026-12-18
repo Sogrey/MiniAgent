@@ -1,7 +1,7 @@
 # agmind 开发状态
 
-> 基准版本：**v0.10.0（开发完成待发版）**（2026-12-18，模型元数据：预算自适应 + /cost 计价 + status 溯源）
-> 代码规模：实现 ~10,200 行 + 测试 ~6,900 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，527 个离线用例全绿
+> 基准版本：**v0.10.0（开发完成待发版）**（2026-12-18，模型元数据 + OpenClaw 一键迁移）
+> 代码规模：实现 ~10,600 行 + 测试 ~7,200 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，543 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -29,7 +29,7 @@
 状态与隔离     9.0    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry/write 子代理 worktree 沙箱+并行+merge(v0.9.0)  无容器/VM 级隔离（沙箱依赖 git worktree + 路径策略）
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
 终端交互       9.0    9.0   自绘 TUI 全套/思考直显/工具树形合并/write+edit 彩色 diff 视图(v0.9.0)  无图片类内容展示
-质量基建       9.0    9.0   527 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   543 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       9.0    9.5   web_fetch/web_search(三引擎)/Skills/MCP/Plugins/research 子代理  检索结果深验证靠提示词纪律（无自动事实核查）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -85,7 +85,7 @@
 
 ```
 agmind/
-  cli.py         1405 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、/provider 交互切换、/model status、/cost 计价
+  cli.py         1429 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、/provider 交互切换、/model status、/cost 计价、OpenClaw 导入入口
   tools.py       1025 行  15 个工具 + JSON Schema + 按配置门控（gated）
   loop.py        777 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   editor.py      713 行  输入框（边框、原始键事件、补全、历史、软折行）
@@ -94,6 +94,7 @@ agmind/
   llm.py         559 行  双协议模型客户端（OpenAI Chat Completions / Anthropic Messages，SSE / tool_calls / 主备 fallbacks）
   subagent.py    543 行  子代理（explore/review/research/write 四角色、白名单工具、轮数预算、审查模型分工、worktree 并行编排）
   config.py      504 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + 模型元数据预算推导）
+  openclaw.py    368 行  OpenClaw 迁移（openclaw.json JSON5 解析 → providers/model_meta/默认模型一键导入用户级配置）
   providers.py   442 行  厂商预设、多厂商配置合并、模型清单缓存与 /models 清单拉取
   memory.py      384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
   session.py     355 行  JSONL 事件日志、快照、检查点、列表/fork
@@ -108,6 +109,7 @@ agmind/
   websearch.py   231 行  网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）
   modelmeta.py   212 行  模型元数据（经典规格内置表 + config.model_meta 字段级覆盖、族前缀、溯源）
   commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
+  commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
   skills.py      153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
   highlight.py   139 行  代码块语法高亮（py/js/ts/json/bash/diff，diff 为行级语义着色）
   filecommands.py 93 行  .agmind/commands 文件命令加载
@@ -119,12 +121,13 @@ agmind/
 测试（runner 实测）：`test_core.py` 139 / `test_tui.py` 72 / `test_providers.py` 58 /
 `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 / `test_phase1.py` 24 /
 `test_websearch.py` 23 / `test_parallel.py` 22（worktree 专项）/ `test_anthropic.py` 20 /
-`test_fallbacks.py` 20 / `test_modelmeta.py` 18（新，模型元数据专项）/ `test_release.py` 17 /
-`test_editor_screen.py` 10，共 527 用例。
+`test_fallbacks.py` 20 / `test_modelmeta.py` 18（新，模型元数据专项）/
+`test_openclaw.py` 16（新，OpenClaw 导入专项）/ `test_release.py` 17 /
+`test_editor_screen.py` 10，共 543 用例。
 
 ## 已交付（按版本）
 
-**v0.10.0（2026-12-18 · 开发完成待发版 · 模型元数据：预算自适应 + /cost 计价 + status 溯源）**
+**v0.10.0（2026-12-18 · 开发完成待发版 · 模型元数据 + OpenClaw 一键迁移）**
 
 - **modelmeta.py（新模块）**：双层数据源——内置表只收高置信经典规格（窗口/最大输出/
   推理/多模态，不含价格：时效性太强）；config.model_meta 主渠道（精确键 + `前缀*` 通配，
@@ -139,7 +142,16 @@ agmind/
 - **/model status 扩展**：元数据行（窗口/最大输出/推理/多模态/价目 + 来源标注·内置验证
   日期）+ 预算行（数值 + 自动推导/显式/默认）；config.example.json 补 model_meta 样例
   并移除显式 budget/keep_recent（照抄样例曾会使自动推导失效）
-- 测试 509 → 527（解析四层优先级/通配合并/预算三态与联动/展示面计价 18 例）
+- **OpenClaw 一键迁移**（openclaw.py 新模块，**按公开文档口径实现、待真实样例校验**）：
+  `agmind --import-openclaw [路径]`（默认 ~/.openclaw/openclaw.json）——JSON5 容忍解析
+  （注释/尾逗号/单引号，零依赖扫描器，字符串内容不误伤）；models.providers →
+  providers 数组（api: openai-completions/anthropic-messages → compatibility），模型规格
+  进 model_meta（与预算自适应联动）、cost>0 按 OpenRouter 口径导入并提示核对单位；
+  providerAuthEnvVars 环境变量探测；primary 设默认模型；合并写入用户级配置
+  （同 id 导入覆盖、其他字段保留、写前备份 .bak、坏原配置不阻塞）；`--auth-choice`
+  接收并忽略（兼容 OpenClaw 脚本复用）
+- 测试 509 → 543（解析优先级/通配合并/预算三态与联动/展示面计价 18 例；
+  JSON5/字段映射/env 探测/合并保留/备份/坏配置兑底 16 例）
 
 **v0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）**
 

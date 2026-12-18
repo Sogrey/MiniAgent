@@ -78,7 +78,7 @@ merge_worktree 合并链路；② edit/write 后的彩色 diff 观感；③ v0.8
 
 | 版本 | 内容 | 来源 |
 | --- | --- | --- |
-| v0.10.0（攒批中） | 模型元数据：经典规格内置表 + config.model_meta 字段级覆盖（精确键 + 前缀* 通配，配置轨内部通配打底精确覆盖）+ 溯源；上下文预算随模型窗口自适应（只收缩不扩张、keep_recent 联动、切换重推）；/cost 按声明价目估算（内置表刻意不收价格）；/model status 元数据与预算行；测试 509 → 527，雷达上下文路由 8.5 → 9.0 | roadmap 模型元数据（数据源定稿：内置经典表 + 配置主渠道） |
+| v0.10.0（攒批中） | 模型元数据（内置经典表 + config.model_meta 覆盖 + 预算自适应 + /cost 计价 + status 溯源）+ OpenClaw 一键迁移（--import-openclaw：JSON5 解析/字段映射/env 探测/合并备份，--auth-choice 接收忽略）；测试 509 → 543，雷达上下文路由 8.5 → 9.0 | roadmap 模型元数据与 OpenClaw 待办双清（导入按公开文档口径，待真机样例校验） |
 | v0.9.0（已发） | 可写子代理 + worktree 并行 + diff 着色视图：write 角色（副本沙箱内写/跑测试）+ parallel 数组（每任务一副本、线程池并发）+ merge_worktree（检查点合并、git diff 冲突判定不自动 rebase、需用户审批）+ edit/write 彩色 diff（meta 仅进展示层零膨胀）与 ```diff 围栏着色；测试 475 → 509，雷达状态隔离与终端交互双 8.5 → 9.0 | roadmap 二期定稿方案 + radar 终端交互失分点 |
 | v0.8.2 | 状态栏几何哨兵三路兑底（终端缩放 DECSTBM 失步自愈）+ pyproject 版本 dynamic 化（三处制→两处制）；测试 470 → 475 | 真机反馈（稳定性收官） |
 | v0.8.1 | 品牌定稿与安装渠道：Slogan/读音词源/前身说明进 README 双版；PyPI 页英文换装；安装段切 pip install agmind；纯文档版 | 品牌收官 |
@@ -173,9 +173,10 @@ merge_worktree 合并链路；② edit/write 后的彩色 diff 观感；③ v0.8
 
 ## 当前待办快照
 
-- **v0.10.0 开发完成、攒批中（2026-12-18）**：模型元数据（内置经典表 + 配置主渠道 + 预算
-  自适应 + /cost 计价 + status 溯源）已落地，527 全绿，文档五件套已同步；
-  未发版（用户未指定窗口，发版前需确认）；三笔提交在本地 dev
+- **v0.10.0 开发完成、攒批中（2026-12-18）**：模型元数据 + OpenClaw 一键迁移双落地，
+  543 全绿，文档五件套已同步，六笔提交在本地 dev；未发版（用户未指定窗口，发版前需确认）
+- **OpenClaw 导入实现口径待校验**：按官方公开文档构造 fixture 验证，尚未见过真实
+  openclaw.json；真机迁移后如遇字段不符，以报告提示为准修 openclaw.py
 - **v0.9.0 已发（2026-12-18 凌晨）**：可写子代理 + worktree 并行 + diff 着色上线
  （CI 三绿、PyPI 0.9.0、Release 三件产物、uvx 真装验证）；
  真机验证建议：task(parallel=[...]) + merge_worktree 链路、edit/write 彩色 diff 观感
@@ -183,10 +184,9 @@ merge_worktree 合并链路；② edit/write 后的彩色 diff 观感；③ v0.8
   窗口拖拽场景（预期 0.2s 内状态栏自愈），未回报结果
 - **PyPI 三包现状**：agmind（正统，0.9.0+）、codemist（v0.7.0 历史发行保留不再更新）、
   miniagent（他人 Flask 包，无关联）
-- **下一步候选**：① OpenClaw 配置导入（按官方公开文档实现 + 文档口径 fixture，
-  标注待真样例校验；可捎带 --auth-choice 顺手件）；② 真机观察子代理选择准确性 +
-  write/parallel/彩色 diff/模型元数据展示真机手感；③ 本地工作区目录要不要改名
-  agmind 待用户定；④ 按真机反馈继续攒批
+- **下一步候选**：① 真机验证窗口（v0.8.2 状态栏 / v0.9.0 worktree+diff / v0.10.0
+  模型元数据与导入，可一波全验后再发 0.10.0）；② 本地工作区目录要不要改名
+  agmind 待用户定；③ 按真机反馈继续攒批
 
 ## 接手新对话的推荐开场
 
