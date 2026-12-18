@@ -1,7 +1,7 @@
 # agmind 开发状态
 
-> 基准版本：**v0.9.0**（2026-12-17，可写子代理 + worktree 并行 + diff 着色视图：write 角色 + parallel 数组 + merge_worktree + 彩色 diff 展示）
-> 代码规模：实现 ~9,800 行 + 测试 ~6,500 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，509 个离线用例全绿
+> 基准版本：**v0.10.0（开发完成待发版）**（2026-12-18，模型元数据 + OpenClaw 一键迁移）
+> 代码规模：实现 ~10,600 行 + 测试 ~7,200 行 + 评测/工具 ~1,000 行 / 32 题任务，零第三方依赖，543 个离线用例全绿
 > 本文记录"现在在哪"，当前执行流程见 [architecture.md](architecture.md)，
 > 下一步去哪见 [roadmap.md](roadmap.md)，能力短板基准见 [radar.md](radar.md)。
 
@@ -11,24 +11,25 @@
 权限沙箱、会话检查点、生命周期钩子、长期记忆）摊开在约 7,000 行标准库代码里，
 用来理解、教学与二次开发。不是产品；模型可随意换任意 OpenAI 兼容端点（天翼 MaaS / DeepSeek / Qwen / Ollama / vLLM）。
 
-## 能力雷达（八维，2026-12-17 复评 · v0.9.0）
+## 能力雷达（八维，2026-12-18 复评 · v0.10.0）
 
 > 10 分制，对标 Claude Code 同维度能力（9-9.5 分档）。每个大版本（0.x.0）发布后复评一次；
 > 历次变化与复评记录见 [radar.md](radar.md)，当前基准数据如下：
 > v0.4.x 编排能力补齐（子代理 / 默认钩子 + verifier / Skills）→ v0.5.x 生态接入 2.0 → 7.5
 > （MCP stdio + HTTP + 资源/提示词、Plugins）→ v0.5.4 质量基建 +0.5 → v0.6.0 验证回路 8.5 → 9.0
-> （类型检查钩子 + auto-review 门禁）→ v0.6.12 生态接入 9.0 → **v0.9.0 状态与隔离 8.5 → 9.0（可写子代理 + worktree 并行）**。
+> （类型检查钩子 + auto-review 门禁）→ v0.6.12 生态接入 9.0 → v0.9.0 状态与隔离与终端交互双 9.0
+> （可写子代理 + worktree 并行 + diff 着色）→ **v0.10.0 上下文路由 8.5 → 9.0（模型元数据 + 预算自适应）**。
 
 ```
 维度          得分   对标   已达标                              失分点
 ────────────────────────────────────────────────────────────────────────────
-上下文路由     8.5    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治/辅助模型摘要(v0.6.8)  prompt caching（已确认前缀稳定可命中）、无对照实验
-工具暴露       9.0    9.5   13 内置+MCP 动态注册（tools/prompts/resources）/三层权限+项目级规则  未暴露图片类结果给模型
+上下文路由     9.0    9.5   已读追踪/截断/单元压缩/记忆注入/子代理分治/辅助模型摘要/模型元数据预算自适应(v0.10.0)  prompt caching 未实现、无对照实验
+工具暴露       9.0    9.5   15 内置+MCP 动态注册（tools/prompts/resources）/三层权限+项目级规则  未暴露图片类结果给模型
 验证回路       9.0    9.0   5 钩子/默认测试钩子/verifier 交叉审查/类型检查钩子/auto-review 门禁  审查门禁仅拦一次（防死循环的代价）
 状态与隔离     9.0    9.5   检查点/undo/轮次快照/rewind/fork/switch/子代理隔离/中断续跑+/retry/write 子代理 worktree 沙箱+并行+merge(v0.9.0)  无容器/VM 级隔离（沙箱依赖 git worktree + 路径策略）
 记忆系统       8.0    8.0   三级记忆闭环/增量落盘/读写过滤/归并去重/滚动遗忘(v0.6.8)  无语义级归并（需模型）、无访问频率统计
 终端交互       9.0    9.0   自绘 TUI 全套/思考直显/工具树形合并/write+edit 彩色 diff 视图(v0.9.0)  无图片类内容展示
-质量基建       9.0    9.0   509 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
+质量基建       9.0    9.0   543 单测 + 32 题评测集 + 轨迹回放 + 离线回放子集进 CI(v0.6.9)  生态面依赖真实任务长期观测、无对照实验跑批
 生态接入       9.0    9.5   web_fetch/web_search(三引擎)/Skills/MCP/Plugins/research 子代理  检索结果深验证靠提示词纪律（无自动事实核查）
 ────────────────────────────────────────────────────────────────────────────
 ```
@@ -84,15 +85,16 @@
 
 ```
 agmind/
-  cli.py         1353 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、--resume 就地拦截、/provider 交互切换、清单缓存与 /model status
+  cli.py         1429 行  命令行与 REPL、斜杠命令分发、--init 厂商向导、/provider 交互切换、/model status、/cost 计价、OpenClaw 导入入口
   tools.py       1025 行  15 个工具 + JSON Schema + 按配置门控（gated）
   loop.py        777 行  Agent Loop、系统提示词、审批、钩子接入、Stop 门禁、中断续跑   ← 编排心脏
   editor.py      713 行  输入框（边框、原始键事件、补全、历史、软折行）
   mcp.py         646 行  MCP 客户端（stdio + StreamableHTTP、动态注册、生命周期）
+  tui.py         569 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏、diff 着色视图）
   llm.py         559 行  双协议模型客户端（OpenAI Chat Completions / Anthropic Messages，SSE / tool_calls / 主备 fallbacks）
   subagent.py    543 行  子代理（explore/review/research/write 四角色、白名单工具、轮数预算、审查模型分工、worktree 并行编排）
-  tui.py         569 行  终端输出层（banner、工具树形合并、思考直显、执行期转圈、footer、状态栏、diff 着色视图）
-  config.py      462 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + --init 写盘）
+  config.py      504 行  配置加载（用户级/工作区按字段合并 + 厂商解析 + 模型元数据预算推导）
+  openclaw.py    368 行  OpenClaw 迁移（openclaw.json JSON5 解析 → providers/model_meta/默认模型一键导入用户级配置）
   providers.py   442 行  厂商预设、多厂商配置合并、模型清单缓存与 /models 清单拉取
   memory.py      384 行  跨对话长期记忆（MEMORY.md + 每日日志 + 归并遗忘）
   session.py     355 行  JSONL 事件日志、快照、检查点、列表/fork
@@ -105,6 +107,8 @@ agmind/
   markdown.py    250 行  流式 Markdown 渲染
   context.py     241 行  token 估算、截断、压缩（含辅助模型摘要底稿）、协议清理
   websearch.py   231 行  网页搜索引擎层（bing HTML 解析 / searxng JSON / custom 模板+字段映射，零 key 默认可用）
+  modelmeta.py   212 行  模型元数据（经典规格内置表 + config.model_meta 字段级覆盖、族前缀、溯源）
+  commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
   commands.py    193 行  斜杠命令表与补全（子序列模糊匹配）
   skills.py      153 行  技能渐进披露（内置兑底库 + 用户级 + 工作区索引 + skill_read）
   highlight.py   139 行  代码块语法高亮（py/js/ts/json/bash/diff，diff 为行级语义着色）
@@ -114,12 +118,40 @@ agmind/
   builtin_skills/         随包内置技能（find-skills / skill-creator / mcp-setup，工作区/插件同名可覆盖）
 ```
 
-测试（runner 实测）：`test_core.py` 139 / `test_providers.py` 58 / `test_tui.py` 72 /
-`test_anthropic.py` 20 / `test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 /
-`test_phase1.py` 24 / `test_fallbacks.py` 20 / `test_release.py` 17 /
-`test_parallel.py` 22（新，worktree 专项）/ `test_editor_screen.py` 10 / `test_websearch.py` 23，共 509 用例。
+测试（runner 实测）：`test_core.py` 139 / `test_tui.py` 72 / `test_providers.py` 58 /
+`test_menu.py` 43 / `test_hooks.py` 37 / `test_evals.py` 24 / `test_phase1.py` 24 /
+`test_websearch.py` 23 / `test_parallel.py` 22（worktree 专项）/ `test_anthropic.py` 20 /
+`test_fallbacks.py` 20 / `test_modelmeta.py` 18（新，模型元数据专项）/
+`test_openclaw.py` 16（新，OpenClaw 导入专项）/ `test_release.py` 17 /
+`test_editor_screen.py` 10，共 543 用例。
 
 ## 已交付（按版本）
+
+**v0.10.0（2026-12-18 · 开发完成待发版 · 模型元数据 + OpenClaw 一键迁移）**
+
+- **modelmeta.py（新模块）**：双层数据源——内置表只收高置信经典规格（窗口/最大输出/
+  推理/多模态，不含价格：时效性太强）；config.model_meta 主渠道（精确键 + `前缀*` 通配，
+  字段级覆盖内置表，配置轨内部通配打底精确覆盖）；解析带 source 溯源
+  （builtin / builtin-prefix / config / config-prefix / unknown）
+- **上下文预算自动推导**（config.apply_model_meta）：用户未显式配置 context_budget_tokens
+  且模型窗口已知 → budget = min(96k, 窗口*85%)，floor 16k，只收缩不扩张；未显式
+  keep_recent 时联动 clamp 到 budget*40%；未知模型保持 96000；/model 与 /provider 切换
+  后重推（显式配置时不动）；/config 展示标注（自动推导）
+- **/cost 计价**（_usage_cost_line）：价目只认配置声明（cost_in/cost_out 美元/1M tokens），
+  有价算 ≈$x.xxxx（缓存折扣未计入），无价给配置指引；内置表刻意不收价防误导
+- **/model status 扩展**：元数据行（窗口/最大输出/推理/多模态/价目 + 来源标注·内置验证
+  日期）+ 预算行（数值 + 自动推导/显式/默认）；config.example.json 补 model_meta 样例
+  并移除显式 budget/keep_recent（照抄样例曾会使自动推导失效）
+- **OpenClaw 一键迁移**（openclaw.py 新模块，**按公开文档口径实现、待真实样例校验**）：
+  `agmind --import-openclaw [路径]`（默认 ~/.openclaw/openclaw.json）——JSON5 容忍解析
+  （注释/尾逗号/单引号，零依赖扫描器，字符串内容不误伤）；models.providers →
+  providers 数组（api: openai-completions/anthropic-messages → compatibility），模型规格
+  进 model_meta（与预算自适应联动）、cost>0 按 OpenRouter 口径导入并提示核对单位；
+  providerAuthEnvVars 环境变量探测；primary 设默认模型；合并写入用户级配置
+  （同 id 导入覆盖、其他字段保留、写前备份 .bak、坏原配置不阻塞）；`--auth-choice`
+  接收并忽略（兼容 OpenClaw 脚本复用）
+- 测试 509 → 543（解析优先级/通配合并/预算三态与联动/展示面计价 18 例；
+  JSON5/字段映射/env 探测/合并保留/备份/坏配置兑底 16 例）
 
 **v0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）**
 

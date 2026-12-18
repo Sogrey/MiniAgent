@@ -8,10 +8,10 @@ Python 3.10+ · 标准库实现 · 任意 OpenAI 兼容端点 · 自绘终端 TU
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.9.0-olive.svg)](#更新日志)
+[![version](https://img.shields.io/badge/version-0.10.0-olive.svg)](#更新日志)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-509%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-543%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -73,6 +73,9 @@ agmind --init   # 交互向导：↑↓ 单选厂商（天翼AI/DeepSeek/…/自
 
 ![--init 厂商向导：↑↓ 单选、已配置厂商标注、底部操作提示](docs/screenshot-init.png)
 
+**从 OpenClaw 迁移**（已有一份 openclaw.json）：`agmind --import-openclaw`（可传路径）——
+厂商、协议、模型元数据、默认模型一键并入 `~/.agmind/config.json`，原有配置自动备份 `.bak`。
+
 - 环境变量：`agmind_API_KEY` / `OPENAI_API_KEY`（或厂商专属变量如 `TELEAI_API_KEY`），优先级最高
 - 项目配置：`cp config.example.json config.json`，在 `providers` 块内填 api_key（config.json 已被 git 忽略）
 - 配置查找链：环境变量 > 工作区 `config.json` > 用户级 `~/.agmind/config.json` >
@@ -133,6 +136,7 @@ agmind -C /path/to/repo --plan -p "梳理这个项目的鉴权流程"
 | `subagent_research_max_turns` | 25 | research 联网调研子代理的轮数预算（联网试错比本地探索费轮数） |
 | `subagent_write_max_turns` | 20 | write 可写子代理的轮数预算（读文件+改代码+跑测试自验，比只读探索长） |
 | `subagent_parallel_max_jobs` | 4 | 一次 `task(parallel=[...])` 派工的任务数上限（每任务一份 git worktree 副本） |
+| `model_meta` | {} | 模型元数据声明：`{"模型名或前缀*": {context_window, max_output, reasoning, vision, cost_in, cost_out}}`，字段级覆盖内置表；声明 cost_in/cost_out（美元/1M tokens）后 /cost 可计价 |
 | `websearch` | engine=bing | 网页搜索：默认 bing（无 key，国内直连）；engine 可选 searxng（base_url + 可选 api_key）/ custom（url_template 含 {q} + JSON 字段映射）；enabled=false 时 web_search 不注册 |
 | `default_hooks` | auto | 零配置默认钩子（验证回路）：auto = 用户配置了钩子则不注入；on = 强制追加；off = 关闭 |
 | `auto_review` | auto | 自动审查门禁：改动文件数达阈值且未派过 review 时拦一次（拦后放行防死循环）；on 档阈值视为 1；off 关闭 |
@@ -379,6 +383,32 @@ agmind/
 ```
 
 ## 更新日志
+
+### 0.10.0（2026-12-18 · 模型元数据：预算自适应 + /cost 计价 + status 溯源）
+
+- **模型元数据双层数据源**：内置表只收高置信经典规格（窗口/最大输出/推理/多模态，
+  不含价格——时效性太强）；`config.model_meta` 是主渠道：按模型名或 `前缀*` 通配声明，
+  字段级覆盖内置表（配置轨内部通配打底、精确键覆盖）；解析带溯源，
+  /model status 标注「内置·2026-12 / 配置覆盖 / 未收录」——数字从哪来永远可见
+- **上下文预算自动推导**：模型窗口已知且用户未显式配置 `context_budget_tokens` 时，
+  budget = min(96k, 窗口*85%)、不低于 16k（只收缩不扩张）；未显式配置
+  `keep_recent_tokens` 时联动 clamp 到 budget*40%；未知模型保持 96000 现状不发猜测；
+  /model 与 /provider 切换后自动重推
+- **/cost 按价估算**：声明 `cost_in`/`cost_out`（美元/1M tokens）后展示 `≈ $x.xxxx`
+  （缓存折扣未计入）；未声明时给出配置指引——不内置价目防误导
+- **/model status 扩展**：元数据行（窗口/最大输出/推理/多模态/价目 + 来源）与预算行
+  （数值 + 自动推导/显式/默认）；config.example.json 补 model_meta 样例、移除显式
+  budget/keep_recent（照抄样例曾会使自动推导失效）
+- **OpenClaw 一键迁移**：`agmind --import-openclaw [路径]`（默认 ~/.openclaw/openclaw.json）
+  ——JSON5 容忍解析（注释/尾逗号/单引号，零依赖小扫描器）；models.providers 转
+  providers 数组（baseUrl/apiKey/api 映射，anthropic-messages → anthropic 协议），
+  模型规格（contextWindow/maxTokens/reasoning/多模态/cost）进 model_meta 与
+  预算自适应联动；agents.defaults.model.primary 设默认模型；apiKey 为空时按
+  providerAuthEnvVars 声明探测环境变量；合并写入用户级配置（同 id 导入覆盖、
+  既有其他字段保留、写前备份 .bak）；`--auth-choice` 接收并忽略（OpenClaw 脚本
+  直接复用）。实现按官方公开文档口径，待真实样例校验
+- 测试 509 → 543（模型元数据 18 例 + OpenClaw 导入 16 例）；
+  雷达上下文路由 8.5 → 9.0（生态接入维持 9.0：导入按文档口径实现，真样例校验后再议）
 
 ### 0.9.0（2026-12-17 · 可写子代理 + worktree 并行 + diff 着色视图）
 

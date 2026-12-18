@@ -8,10 +8,10 @@ Python 3.10+ · stdlib only · any OpenAI-compatible endpoint · hand-rolled ter
 
 [English](README.en.md) | [简体中文](README.md)
 
-[![version](https://img.shields.io/badge/version-0.9.0-olive.svg)](#changelog)
+[![version](https://img.shields.io/badge/version-0.10.0-olive.svg)](#changelog)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![deps](https://img.shields.io/badge/dependencies-0-green.svg)](pyproject.toml)
-[![tests](https://img.shields.io/badge/tests-509%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-543%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -88,6 +88,10 @@ agmind --init   # interactive wizard: pick a provider with ↑/↓ arrows (TeleA
 
 ![--init provider wizard: ↑/↓ selection, configured providers highlighted, key hints in the footer](docs/screenshot-init.png)
 
+**Migrating from OpenClaw** (with an existing openclaw.json): `agmind --import-openclaw [path]` —
+providers, protocol, model metadata and the default model merge into `~/.agmind/config.json`
+in one step; the previous config is backed up as `.bak`.
+
 - Env vars: `agmind_API_KEY` / `OPENAI_API_KEY` (highest priority)
 - Project config: `cp config.example.json config.json`, then fill in api_key (git-ignored)
 - Lookup chain: env vars > workspace `config.json` > user-level `~/.agmind/config.json` >
@@ -151,6 +155,7 @@ agmind -C /path/to/repo --plan -p "outline the auth flow of this project"
 | `subagent_research_max_turns` | 25 | Turn budget of the research web subagent (network trial-and-error costs more turns) |
 | `subagent_write_max_turns` | 20 | Turn budget of the write subagent (read files + edit code + run tests, longer than read-only) |
 | `subagent_parallel_max_jobs` | 4 | Max jobs per `task(parallel=[...])` dispatch (one git worktree copy per job) |
+| `model_meta` | {} | Model metadata declarations: `{"model-or-prefix*": {context_window, max_output, reasoning, vision, cost_in, cost_out}}`, field-level overrides of the built-in table; declaring cost_in/cost_out (USD / 1M tokens) enables `/cost` estimation |
 | `websearch` | engine=bing | Web search: bing by default (keyless, reachable from CN); engine also searxng (base_url + optional api_key) / custom (url_template with {q} + JSON field mapping); enabled=false unregisters web_search |
 | `default_hooks` | auto | Zero-config default hooks (verification loop): auto = don't inject if the user configured hooks; on = always append; off = disabled |
 | `auto_review` | auto | Automatic review gate: blocks once when changed files reach the threshold and no review subagent was dispatched (then lets it pass to avoid loops); on treats the threshold as 1; off disables |
@@ -425,6 +430,35 @@ agmind/
 ```
 
 ## Changelog
+
+### 0.10.0 (2026-12-18 · Model metadata: adaptive context budget + /cost pricing + status provenance)
+
+- **two-layer model metadata**: the built-in table only carries high-confidence classic specs
+  (context window / max output / reasoning / vision — no prices); `config.model_meta` is the
+  primary channel: declare by model name or `prefix*` wildcard, field-level overrides of the
+  built-in table (wildcard base + exact-key overlay within the config track); every resolution
+  is tagged with provenance — `/model status` shows built-in / config override / not covered
+- **adaptive context budget**: when the model window is known and `context_budget_tokens` was
+  not set explicitly, budget = min(96k, window*85%), floor 16k (shrink-only); `keep_recent_tokens`
+  is clamped to budget*40% unless set explicitly; unknown models keep the 96000 default with no
+  guesswork; re-derived after `/model` and `/provider` switches
+- **`/cost` pricing**: declaring `cost_in`/`cost_out` (USD / 1M tokens) yields `≈ $x.xxxx`
+  (cache discounts not included); without prices it shows how to configure — built-in prices
+  are deliberately omitted to avoid misleading staleness
+- **`/model status` extension**: metadata row (window / max output / reasoning / vision / price +
+  provenance) and budget row (value + auto / explicit / default); config.example.json gains a
+  `model_meta` sample and drops explicit budget/keep_recent (copying the sample used to disable auto)
+- **OpenClaw one-step migration**: `agmind --import-openclaw [path]` (default
+  ~/.openclaw/openclaw.json) — JSON5-tolerant parsing (comments / trailing commas / single quotes,
+  zero-dep scanner); models.providers converts to the providers array (baseUrl/apiKey/api mapping,
+  anthropic-messages → the anthropic protocol); model specs (contextWindow/maxTokens/reasoning/
+  image input/cost) land in model_meta and feed the adaptive budget; the default model comes from
+  agents.defaults.model.primary; an empty apiKey falls back to providerAuthEnvVars env probing;
+  merged into the user-level config (same-id entries overridden, everything else preserved,
+  `.bak` backup before writing); `--auth-choice` is accepted and ignored (OpenClaw scripts reuse
+  as-is). Implemented per public docs, pending validation against a real sample
+- Tests 509 → 543 (18 model-metadata cases + 16 OpenClaw import cases); radar "context routing"
+  8.5 → 9.0 (ecosystem access stays 9.0 until real-sample validation)
 
 ### 0.9.0 (2026-12-17 · Writable subagents + worktree parallelism + colored diff view)
 

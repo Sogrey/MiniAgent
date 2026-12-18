@@ -305,8 +305,13 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       input_json_delta → 内部同形事件），max_tokens 默认 8192；anthropic 预设入列
       （末位，不打乱既有菜单序号），/provider 切换自动换协议，fallbacks/summary/review
       条目可声明协议（混合协议备用链）；离线用本地假 /v1/messages 全覆盖，真 key 冒烟待补
-- [ ] **模型元数据**：每模型 contextWindow / maxTokens / reasoning 开关 / 多模态输入
-      / cost 字段，配合 fallbacks 做上下文预算与成本估算（/cost 可按价计费）
+- [x] **模型元数据**（2026-12-18 落地，v0.10.0 攒批）：每模型 contextWindow / maxTokens /
+      reasoning 开关 / 多模态输入 / 可选价目。数据源定稿：**内置表只收高置信经典规格（不收价格，
+      时效性太强）+ config.model_meta 配置声明主渠道**（字段级覆盖、精确键 + 前缀* 通配、
+      配置轨内部通配打底精确覆盖）；端点探测不做（OpenAI 兼容端点普遍不返回规格）；
+      溯源标注内置/配置/未收录。消费：上下文预算自动推导（仅未显式配置时，只收缩不扩张，
+      keep_recent 联动 clamp，/model 与 /provider 切换后重推）、/cost 按价估算（价目只认配置声明）、
+      /model status 元数据与来源一屏可见
 - [x] **模型别名与多模型分工**（2026-12-13 起，2026-12-16 补全）：辅助模型摘要
       `summary_model` + 主备模型 + 审查模型 `review_model`（v0.6.13，review 子代理
       独立客户端，不可用回落主模型）——主/便宜/审查三模型分工齐备；上下文压缩摘要
@@ -344,10 +349,15 @@ stderr，命令必须 1>&2 重定向（否则拦而不报）——t029 同源教
       第九轮反馈：长列表视口滚动（max_view，只渲染窗口内项、光标移出即滚动、
       上下「… 还有 N 项」提示、选中项始终可见）+ 帧高恒定防残影（上下提示行
       恒定占位，滚动瞬间高度变化不会越界覆盖上方旧内容）
-- [ ] **--auth-choice 兼容**：接收并忽略 OpenClaw 的 --auth-choice custom-api-key，
-      脚本可直接复用；providerAuthEnvVars 声明式鉴权探测
-- [ ] **配置导入**：从 OpenClaw openclaw.json 的 models.providers 结构一键转换
-      （baseUrl/apiKey/api/models 字段名不同）
+- [x] **--auth-choice 兼容**（2026-12-18 落地，v0.10.0 攒批）：接收并忽略 OpenClaw 的
+      `--auth-choice custom-api-key`（argparse SUPPRESS，不进 help），脚本可直接复用
+- [x] **配置导入**（2026-12-18 落地，v0.10.0 攒批，**按公开文档口径实现、待真实样例校验**）：
+      `agmind --import-openclaw [路径]` 从 openclaw.json 一键转换——models.providers 的
+      baseUrl/apiKey/api/models 字段映射（anthropic-messages → anthropic 协议）；模型
+      规格（contextWindow/maxTokens/reasoning/多模态/cost）进 config.model_meta（与预算
+      自适应联动）；providerAuthEnvVars 环境变量探测；默认模型取 agents.defaults.model.primary；
+      JSON5 容忍解析（注释/尾逗号/单引号，零依赖扫描器）；合并写入用户级配置
+      （同 id 覆盖、写前备份 .bak）；别名映射不支持已提示
 
 ## 待办：打包分发（发行名已定 agmind，2026-12-17 表单实测登记成功）
 

@@ -113,6 +113,9 @@ class Config:
     summary_model: object = None
     # 审查模型（v0.6.13）：review 子代理用哪个模型（写法同上）；未配则跟随主模型
     review_model: object = None
+    # 模型元数据（v0.10.0）：每模型规格/价目的配置声明（字段级覆盖内置表）——
+    # {"模型名或前缀*": {context_window, max_output, reasoning, vision, cost_in, cost_out}}
+    model_meta: dict = field(default_factory=dict)
     temperature: float = 0.1
     timeout: int = 120
 
@@ -126,6 +129,11 @@ class Config:
     max_output_chars: int = 12_000  # 单次工具结果进上下文的字符上限
     context_budget_tokens: int = 96_000  # 触发压缩的估算阈值
     keep_recent_tokens: int = 24_000  # 压缩时保留的最近窗口
+    # 以下两项是加载/切换时的推导状态（非配置文件字段，用户误写也无害）
+    context_budget_explicit: bool = False  # 用户显式配置过 context_budget_tokens
+    keep_recent_explicit: bool = False  # 用户显式配置过 keep_recent_tokens
+    context_budget_auto: bool = False  # 当前预算来自模型元数据自动推导
+    model_meta_resolved: object = None  # apply_model_meta 解析结果（展示用）
 
     # 子代理（只读探索，隔离上下文，只把摘要带回主对话）
     subagent_enabled: bool = True
@@ -301,6 +309,11 @@ class Config:
         cfg.subagent_write_max_turns = int(cfg.subagent_write_max_turns)
         cfg.subagent_parallel_max_jobs = max(1, int(cfg.subagent_parallel_max_jobs or 4))
         cfg.subagent_enabled = bool(cfg.subagent_enabled)
+        if not isinstance(cfg.model_meta, dict):
+            cfg.model_meta = {}
+        cfg.context_budget_explicit = "context_budget_tokens" in data
+        cfg.keep_recent_explicit = "keep_recent_tokens" in data
+        cfg.apply_model_meta()  # 预算自动推导（显式配置时不覆盖，见方法注释）
         cfg.mcp_enabled = bool(cfg.mcp_enabled)
         if not isinstance(cfg.plugin_paths, list):
             cfg.plugin_paths = [cfg.plugin_paths]
@@ -322,6 +335,35 @@ class Config:
             cfg.session_root = legacy
         cfg.config_files = files
         return cfg
+
+    def apply_model_meta(self) -> None:
+        """按当前模型元数据推导上下文预算（v0.10.0）。
+
+        规则（保守，只做“收缩”不做扩张）：
+        - 用户显式配置 context_budget_tokens → 不动（显式优先，只标 auto=False）；
+        - 模型窗口已知 → budget = min(96k, 窗口*85%)，不低于 16k；
+          窗口很大的模型保持 96k（压缩策略已按此稳定，无需扩大）；
+        - 未显式配置 keep_recent 时联动上限：budget 收缩后 keep_recent
+          clamp 到 budget*40%（不低于 4k），避免最近窗口吃掉预算大头。
+        /model 与 /provider 切换后由调用方再次调用（幂等）。
+        """
+        from . import modelmeta  # 避免包级循环导入
+
+        meta = modelmeta.resolve(self.model, self.model_meta)
+        self.model_meta_resolved = meta
+        if self.context_budget_explicit:
+            self.context_budget_auto = False
+            return
+        window = meta.context_window
+        if not window:
+            # 未知模型：保持默认预算（现状不变），不发猜测
+            self.context_budget_auto = False
+            return
+        budget = min(96_000, max(16_000, window * 85 // 100))
+        self.context_budget_tokens = budget
+        self.context_budget_auto = True
+        if not self.keep_recent_explicit:
+            self.keep_recent_tokens = min(self.keep_recent_tokens, max(4_000, budget * 40 // 100))
 
     def select_provider(self, provider_id: str) -> str:
         """切换当前厂商（CLI --provider / /provider）：覆盖端点、模型与 key。
